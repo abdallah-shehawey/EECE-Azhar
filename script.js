@@ -2636,24 +2636,128 @@ function renderProjects(animate = true) {
     if (!project.description) card.appendChild(comingSoonEl);
     card.appendChild(teamSection);
 
-    // ── Make the card clickable → open leader's profile on the GP tab ──
-    const leader = sortedTeam.find((m) => m.leader) || sortedTeam[0];
-    const leaderStudent = leader ? STUDENTS.find((s) => s.name === leader.name) : null;
-    if (leaderStudent) {
-      card.classList.add("project-card-clickable");
-      card.addEventListener("click", (e) => {
-        // Don't hijack clicks on member pills (they open their own modal)
-        if (e.target.closest(".project-member-pill")) return;
-        openFullProfile(leaderStudent);
-        // Auto-switch to the GP tab after a tick (profile renders on next frame)
-        setTimeout(() => fpShowTab("project"), 60);
-      });
-    }
+    // ── Make the card clickable → open a full project detail modal ──
+    card.classList.add("project-card-clickable");
+    card.addEventListener("click", (e) => {
+      // Don't hijack clicks on member pills (they open their own modal)
+      if (e.target.closest(".project-member-pill")) return;
+      openProjectDetailModal(project, sortedTeam);
+    });
 
     grid.appendChild(card);
   });
 
   updateProjectDiscussionCountdowns();
+}
+
+// ===== Project Detail Modal =====
+// Opened when a user clicks a project card in the GP grid. Shows all project
+// info in a scrollable overlay: name, category, tracks, full description,
+// supervisor, GitHub repo, and clickable team members.
+function openProjectDetailModal(project, sortedTeam) {
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+
+  // Remove any existing modal
+  document.querySelector(".proj-detail-overlay")?.remove();
+
+  const catKey = categoryFamily(project.category);
+  const iconObj = categoryIcon(project.category);
+  const catLabel = CAT_LABELS[project.category] || project.category || "Project";
+
+  // Tracks
+  const tracks = projectTracks(project);
+  const tracksHtml = tracks.length
+    ? `<div class="project-tracks pd-tracks">${tracks
+        .map((t, i) => `<span class="project-track-chip${i === 0 ? " is-primary" : ""}">${esc(t)}</span>`)
+        .join("")}</div>`
+    : "";
+
+  // Description (full, no clamp)
+  const descHtml = project.description
+    ? `<div class="pd-desc md-rendered">${renderMarkdown(project.description)}</div>`
+    : `<p class="pd-desc pd-muted">No description yet.</p>`;
+
+  // Supervisor
+  const supervisorHtml = project.supervisor
+    ? `<div class="pd-detail"><span class="pd-detail-icon">👨‍🏫</span><span class="pd-detail-label">Supervisor</span><span class="pd-detail-val">${esc(project.supervisor)}</span></div>`
+    : "";
+
+  // GitHub
+  const repoHtml = project.repo
+    ? `<div class="pd-detail"><span class="pd-detail-icon">🔗</span><span class="pd-detail-label">Repository</span><a href="${esc(project.repo)}" target="_blank" rel="noopener noreferrer" class="pd-repo-link">${esc(project.repo.replace(/^https?:\/\/(www\.)?/, ""))}</a></div>`
+    : "";
+
+  // Meta line
+  const metaBits = [
+    project.university || DEFAULT_UNIVERSITY,
+    project.department || DEFAULT_DEPARTMENT,
+    project.classYear || DEFAULT_CLASS_YEAR,
+  ].filter(Boolean);
+
+  // Team members
+  const membersHtml = sortedTeam.map((m) => {
+    const student = STUDENTS.find((s) => s.name === m.name);
+    const initials = getInitials(m.name);
+    const isLeader = m.leader;
+    let avatarHtml;
+    if (student && student.photo) {
+      avatarHtml = `<img class="pd-member-av" src="${student.photo}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span class="pd-member-av pd-member-initials" style="display:none;background:${student.color || "var(--gradient-2)"}">${initials}</span>`;
+    } else {
+      avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${student ? student.color : "linear-gradient(135deg,#8b5cf6,#ec4899)"}">${initials}</span>`;
+    }
+    return `<button type="button" class="pd-member${isLeader ? " is-leader" : ""}${student ? "" : " pd-member-static"}" data-name="${esc(m.name)}">
+      ${isLeader ? '<span class="pd-leader-star">★</span>' : ""}${avatarHtml}<span class="pd-member-name">${esc(m.name)}</span>
+    </button>`;
+  }).join("");
+
+  const overlay = document.createElement("div");
+  overlay.className = "proj-detail-overlay";
+  overlay.innerHTML = `
+    <div class="pd-panel glass-panel">
+      <button type="button" class="pd-close" aria-label="Close">&times;</button>
+      <div class="pd-header">
+        <span class="pd-icon cat-${catKey}">${iconObj.html}</span>
+        <div class="pd-header-text">
+          <span class="pd-cat-label">${esc(catLabel)}</span>
+          <span class="pd-meta">${esc(metaBits.join(" · "))}</span>
+        </div>
+      </div>
+      ${tracksHtml}
+      ${project.name ? `<h2 class="pd-name">${esc(project.name)}</h2>` : ""}
+      ${descHtml}
+      <div class="pd-details">
+        ${supervisorHtml}
+        ${repoHtml}
+      </div>
+      <div class="pd-team-section">
+        <h4 class="pd-team-title">Team</h4>
+        <div class="pd-member-grid">${membersHtml}</div>
+      </div>
+    </div>`;
+
+  document.body.appendChild(overlay);
+  document.body.style.overflow = "hidden";
+
+  // Animate in
+  requestAnimationFrame(() => overlay.classList.add("is-open"));
+
+  // Close handlers
+  const close = () => {
+    overlay.classList.remove("is-open");
+    setTimeout(() => { overlay.remove(); document.body.style.overflow = ""; }, 280);
+  };
+  overlay.querySelector(".pd-close").addEventListener("click", close);
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+
+  // Clicking a team member → open their photo modal (same as the yearbook card)
+  overlay.querySelectorAll(".pd-member:not(.pd-member-static)").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const student = STUDENTS.find((s) => s.name === btn.dataset.name);
+      if (student) openPhotoModal(student);
+    });
+  });
 }
 
 // ===== GP Projects filtering (search + University/Faculty/Department/Class/Track) =====
