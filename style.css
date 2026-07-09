@@ -2201,6 +2201,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     z-index: 0;
 }
 
+.project-card-clickable { cursor: pointer; }
+
 .project-card:hover {
     transform: translateY(-6px);
     border-color: rgba(139, 92, 246, 0.45);
@@ -4891,6 +4893,19 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 .fp-proj-year { margin-left: auto; color: var(--text-muted); font-size: 0.85rem; }
 .fp-proj-meta { margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.8rem; }
 .fp-proj-card .project-tracks { margin-top: 0.6rem; }
+.fp-proj-name { margin: 0.8rem 0 0.2rem; font-size: 1.2rem; font-weight: 700; color: var(--text-primary); }
+.fp-proj-detail { margin: 0.4rem 0; font-size: 0.88rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.5rem; }
+.fp-proj-detail-label {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--text-muted);
+    font-weight: 600;
+    background: rgba(255, 255, 255, 0.05);
+    padding: 0.15rem 0.5rem;
+    border-radius: 6px;
+    flex-shrink: 0;
+}
 .fp-proj-desc { margin: 0.7rem 0; color: var(--text-secondary); line-height: 1.6; }
 
 /* ── Rendered Markdown inside project description ── */

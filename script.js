@@ -1127,10 +1127,17 @@ function openFullProfile(student, opts = {}) {
         p.classYear || DEFAULT_CLASS_YEAR,
       ].filter(Boolean);
       const metaHtml = `<p class="fp-proj-meta">${esc(metaBits.join(" · "))}</p>`;
+      // Project name (if set)
+      const nameHtml = p.name ? `<h3 class="fp-proj-name">${esc(p.name)}</h3>` : "";
+      // Supervisor
+      const supervisorHtml = p.supervisor ? `<p class="fp-proj-detail"><span class="fp-proj-detail-label">Supervisor</span> ${esc(p.supervisor)}</p>` : "";
       return `<div class="fp-proj-card">
         <div class="fp-proj-head">${icon} <strong>${esc(catLabel)}</strong> <span class="fp-proj-year">${esc(p.classYear || "")}</span>${editBtn}</div>
         ${tracksHtml}${metaHtml}
-        ${desc}${repo}
+        ${nameHtml}
+        ${desc}
+        ${supervisorHtml}
+        ${repo}
         <h4 class="fp-proj-team-title">Team</h4>
         <div class="fp-member-grid">${members}</div>
       </div>`;
@@ -2625,8 +2632,23 @@ function renderProjects(animate = true) {
     card.appendChild(cardTop);
     if (tracksEl) card.appendChild(tracksEl);
     if (descEl) card.appendChild(descEl);
-    card.appendChild(comingSoonEl);
+    // Only show "Coming Soon" if the project has no description yet
+    if (!project.description) card.appendChild(comingSoonEl);
     card.appendChild(teamSection);
+
+    // ── Make the card clickable → open leader's profile on the GP tab ──
+    const leader = sortedTeam.find((m) => m.leader) || sortedTeam[0];
+    const leaderStudent = leader ? STUDENTS.find((s) => s.name === leader.name) : null;
+    if (leaderStudent) {
+      card.classList.add("project-card-clickable");
+      card.addEventListener("click", (e) => {
+        // Don't hijack clicks on member pills (they open their own modal)
+        if (e.target.closest(".project-member-pill")) return;
+        openFullProfile(leaderStudent);
+        // Auto-switch to the GP tab after a tick (profile renders on next frame)
+        setTimeout(() => fpShowTab("project"), 60);
+      });
+    }
 
     grid.appendChild(card);
   });
