@@ -4858,6 +4858,88 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 .fp-proj-card .project-tracks { margin-top: 0.6rem; }
 .fp-proj-desc { margin: 0.7rem 0; color: var(--text-secondary); line-height: 1.6; }
 
+/* ── Rendered Markdown inside project description ── */
+.fp-proj-desc.md-rendered { font-size: 0.92rem; }
+.fp-proj-desc.md-rendered > *:first-child { margin-top: 0; }
+.fp-proj-desc.md-rendered > *:last-child { margin-bottom: 0; }
+.fp-proj-desc.md-rendered p { margin: 0.5em 0; }
+
+/* Headings */
+.fp-proj-desc .md-heading { color: var(--text-primary); font-weight: 700; line-height: 1.35; margin: 1em 0 0.4em; }
+.fp-proj-desc .md-h1 { font-size: 1.45rem; }
+.fp-proj-desc .md-h2 { font-size: 1.25rem; }
+.fp-proj-desc .md-h3 { font-size: 1.1rem; }
+.fp-proj-desc .md-h4 { font-size: 1rem; }
+.fp-proj-desc .md-h5 { font-size: 0.92rem; }
+.fp-proj-desc .md-h6 { font-size: 0.85rem; color: var(--text-muted); }
+
+/* Bold & Italic */
+.fp-proj-desc strong { color: var(--text-primary); font-weight: 700; }
+.fp-proj-desc em { font-style: italic; }
+
+/* Inline code */
+.fp-proj-desc .md-inline-code {
+    background: rgba(139, 92, 246, 0.12);
+    border: 1px solid rgba(139, 92, 246, 0.25);
+    border-radius: 5px;
+    padding: 0.15em 0.4em;
+    font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.88em;
+    color: #c4b5fd;
+    word-break: break-word;
+}
+
+/* Fenced code blocks */
+.fp-proj-desc .md-code-block {
+    background: rgba(0, 0, 0, 0.35);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-md, 12px);
+    padding: 0.8rem 1rem;
+    margin: 0.7em 0;
+    overflow-x: auto;
+    font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    font-size: 0.82rem;
+    line-height: 1.55;
+    color: #e2e8f0;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+.fp-proj-desc .md-code-block code { background: none; border: none; padding: 0; color: inherit; font-size: inherit; }
+
+/* Links */
+.fp-proj-desc .md-link {
+    color: var(--accent-light, #c4b5fd);
+    text-decoration: none;
+    border-bottom: 1px solid rgba(139, 92, 246, 0.3);
+    transition: color 0.2s ease, border-color 0.2s ease;
+}
+.fp-proj-desc .md-link:hover {
+    color: #e0d4ff;
+    border-bottom-color: var(--accent-light, #c4b5fd);
+}
+
+/* Unordered & Ordered lists */
+.fp-proj-desc .md-ul,
+.fp-proj-desc .md-ol {
+    margin: 0.5em 0;
+    padding-left: 1.5em;
+}
+.fp-proj-desc .md-ul { list-style: disc; }
+.fp-proj-desc .md-ol { list-style: decimal; }
+.fp-proj-desc .md-li,
+.fp-proj-desc .md-li-ol {
+    margin: 0.25em 0;
+    color: var(--text-secondary);
+    line-height: 1.6;
+}
+
+/* Horizontal rule */
+.fp-proj-desc .md-hr {
+    border: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.1);
+    margin: 1em 0;
+}
+
 /* Empty state shown on the owner's own profile when they have no GP project. */
 .fp-proj-empty {
     text-align: center;

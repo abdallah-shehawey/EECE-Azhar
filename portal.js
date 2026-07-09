@@ -2580,8 +2580,9 @@ function openProjectEditor(project, opts = {}) {
         <div class="pe-tracks-selected"></div>
         <p class="field-hint">The track(s) this graduation project belongs to (not the members' tracks). The first one is the primary track.</p>
 
-        <label class="field-label">Description</label>
-        <textarea class="field-input pe-desc" rows="3" placeholder="What does the project do?">${esc(project.description || "")}</textarea>
+        <label class="field-label">Description <span class="field-hint" style="display:inline; margin-left:5px;">(Markdown supported)</span></label>
+        <textarea class="field-input pe-desc" rows="6" placeholder="What does the project do?&#10;&#10;Supports **bold**, *italic*, # headings, - lists, \`code\`, and [links](url)">${esc(project.description || "")}</textarea>
+        <p class="field-hint">✎ You can use Markdown: <code>**bold**</code>, <code>*italic*</code>, <code># heading</code>, <code>- list</code>, <code>\`code\`</code>, <code>[text](url)</code></p>
 
         <div class="pe-grid">
           <div>

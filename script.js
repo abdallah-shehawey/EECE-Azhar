@@ -18,7 +18,83 @@ const EVENTS = {
   },
 };
 
+// ===== Lightweight Markdown → HTML renderer (XSS-safe) =====
+// Escapes all HTML first, then applies a safe subset of Markdown syntax:
+// headings, bold, italic, inline code, fenced code blocks, links,
+// unordered/ordered lists, horizontal rules, and paragraphs.
+function renderMarkdown(raw) {
+  if (!raw) return "";
+  const _esc = (s) =>
+    String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+    );
+  let text = _esc(raw);
+
+  // Fenced code blocks: ```lang\n...\n```
+  text = text.replace(/```(\w*)\n([\s\S]*?)```/g, (_m, _lang, code) =>
+    `<pre class="md-code-block"><code>${code.replace(/\n$/, "")}</code></pre>`
+  );
+
+  // Inline code: `code`
+  text = text.replace(/`([^`\n]+)`/g, '<code class="md-inline-code">$1</code>');
+
+  // Headings: # H1 ... ###### H6 (must be at start of line)
+  text = text.replace(/^(#{1,6})\s+(.+)$/gm, (_m, hashes, content) => {
+    const level = hashes.length;
+    return `<h${level} class="md-heading md-h${level}">${content}</h${level}>`;
+  });
+
+  // Horizontal rules: ---, ***, ___
+  text = text.replace(/^(?:---|\*\*\*|___)\s*$/gm, '<hr class="md-hr">');
+
+  // Bold + Italic: ***text*** or ___text___
+  text = text.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>");
+  text = text.replace(/___(.+?)___/g, "<strong><em>$1</em></strong>");
+
+  // Bold: **text** or __text__
+  text = text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  text = text.replace(/__(.+?)__/g, "<strong>$1</strong>");
+
+  // Italic: *text* or _text_
+  text = text.replace(/\*(.+?)\*/g, "<em>$1</em>");
+  text = text.replace(/(?<!\w)_(.+?)_(?!\w)/g, "<em>$1</em>");
+
+  // Links: [text](url)
+  text = text.replace(
+    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
+    '<a href="$2" target="_blank" rel="noopener noreferrer" class="md-link">$1</a>'
+  );
+
+  // Unordered lists: lines starting with - or *
+  text = text.replace(/^(?:[*-])\s+(.+)$/gm, '<li class="md-li">$1</li>');
+  text = text.replace(/((?:<li class="md-li">.*<\/li>\n?)+)/g, '<ul class="md-ul">$1</ul>');
+
+  // Ordered lists: lines starting with 1. 2. etc
+  text = text.replace(/^\d+\.\s+(.+)$/gm, '<li class="md-li-ol">$1</li>');
+  text = text.replace(/((?:<li class="md-li-ol">.*<\/li>\n?)+)/g, '<ol class="md-ol">$1</ol>');
+
+  // Paragraphs: split by double newlines (skip blocks that are already wrapped)
+  text = text
+    .split(/\n{2,}/)
+    .map((block) => {
+      const trimmed = block.trim();
+      if (!trimmed) return "";
+      // Don't wrap blocks that are already HTML elements
+      if (/^<(?:h[1-6]|ul|ol|pre|hr|div|blockquote)/i.test(trimmed)) return trimmed;
+      return `<p>${trimmed}</p>`;
+    })
+    .join("\n");
+
+  // Single newlines within paragraphs → <br>
+  text = text.replace(/<p>([\s\S]*?)<\/p>/g, (_m, inner) =>
+    `<p>${inner.replace(/\n/g, "<br>")}</p>`
+  );
+
+  return text;
+}
+
 // ===== Firebase Realtime Database Config =====
+
 // Replace this with your exact Firebase Realtime Database URL
 const FIREBASE_DB_URL = "https://eece-azhar-6f18d-default-rtdb.firebaseio.com/";
 
@@ -1025,7 +1101,7 @@ function openFullProfile(student, opts = {}) {
       const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
       const members = team.map(memberTile).join("");
       const repo = p.repo ? `<a class="fp-repo" href="${esc(p.repo)}" target="_blank" rel="noopener noreferrer">🔗 GitHub Repository</a>` : "";
-      const desc = p.description ? `<p class="fp-proj-desc">${esc(p.description)}</p>` : `<p class="fp-proj-desc fp-muted">No description yet.</p>`;
+      const desc = p.description ? `<div class="fp-proj-desc md-rendered">${renderMarkdown(p.description)}</div>` : `<p class="fp-proj-desc fp-muted">No description yet.</p>`;
       // Use the SAME family-based category icon as the Projects tab so the
       // profile's Graduation Project card matches the grid card exactly.
       const catKey = categoryFamily(p.category);
