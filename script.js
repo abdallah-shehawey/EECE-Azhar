@@ -2614,8 +2614,17 @@ function renderProjects(animate = true) {
         .join("");
     }
 
+    // ── Description (rendered Markdown, truncated on the card) ──
+    let descEl = null;
+    if (project.description) {
+      descEl = document.createElement("div");
+      descEl.className = "project-desc md-rendered";
+      descEl.innerHTML = renderMarkdown(project.description);
+    }
+
     card.appendChild(cardTop);
     if (tracksEl) card.appendChild(tracksEl);
+    if (descEl) card.appendChild(descEl);
     card.appendChild(comingSoonEl);
     card.appendChild(teamSection);
 

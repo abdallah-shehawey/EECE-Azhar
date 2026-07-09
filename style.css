@@ -2528,6 +2528,41 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 }
 
 
+/* ===== Project Description (on GP card) ===== */
+.project-desc {
+    position: relative;
+    margin: 0.6rem 0.8rem 0;
+    padding: 0.6rem 0.8rem;
+    font-size: 0.84rem;
+    color: var(--text-secondary);
+    line-height: 1.6;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-md, 12px);
+    overflow: hidden;
+    /* Truncate long descriptions to ~4 lines */
+    display: -webkit-box;
+    -webkit-line-clamp: 4;
+    -webkit-box-orient: vertical;
+}
+/* Fade-out at the bottom when content is clamped */
+.project-desc::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 24px;
+    background: linear-gradient(transparent, rgba(10, 11, 26, 0.85));
+    pointer-events: none;
+}
+/* Reset inner markdown spacing for compact card view */
+.project-desc.md-rendered p { margin: 0.25em 0; }
+.project-desc.md-rendered > *:first-child { margin-top: 0; }
+.project-desc.md-rendered > *:last-child { margin-bottom: 0; }
+.project-desc .md-heading { font-size: 0.95rem; margin: 0.4em 0 0.2em; }
+.project-desc .md-code-block { padding: 0.4rem 0.6rem; font-size: 0.78rem; margin: 0.3em 0; }
+
 /* ===== Coming Soon Block ===== */
 .project-coming-soon {
     position: relative;
