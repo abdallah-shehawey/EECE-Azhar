@@ -814,11 +814,18 @@ function renderMyProjects() {
   const wrap = $("myProjectsWrap");
   const list = $("myProjectsList");
   if (!wrap || !list) return;
-  const me = (myProfile && myProfile.name) || (currentUser && currentUser.displayName) || "";
+  // Match by account uid (memberUids) first — it mirrors the write rules. The
+  // name fallback only covers projects saved before their memberUids backfill,
+  // and only trusts a LIVE (admin-vetted) profile name: the Google displayName
+  // is self-chosen, so matching on it listed another team's project for any
+  // new account whose Google name equals a team member's.
+  const myUid = currentUser ? currentUser.uid : "";
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-  const mine = norm(me);
+  const mine = myProfile && myProfile.status === "live" ? norm(myProfile.name) : "";
   const projects = Array.isArray(window.GRADUATION_PROJECTS) ? window.GRADUATION_PROJECTS : [];
-  const found = !mine ? [] : projects.filter((p) => {
+  const found = projects.filter((p) => {
+    if (myUid && p.memberUids && p.memberUids[myUid] === true) return true;
+    if (!mine) return false;
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
     return team.some((m) => norm(m.name) === mine);
   });
@@ -983,8 +990,10 @@ function updateAuthUI() {
   if (adminItem) adminItem.style.display = isAdmin ? "" : "none";
   const menuAdminAdd = $("menuAdminAddBtn");
   const menuAdminEdit = $("menuAdminEditBtn");
+  const menuAdminAddProj = $("menuAdminAddProjBtn");
   if (menuAdminAdd) menuAdminAdd.style.display = isAdmin ? "" : "none";
   if (menuAdminEdit) menuAdminEdit.style.display = isAdmin ? "" : "none";
+  if (menuAdminAddProj) menuAdminAddProj.style.display = isAdmin ? "" : "none";
 
   // Dropdown profile item: "Create profile" (no profile yet) → "My profile".
   const menuSubmitLabel = document.querySelector("#menuSubmitBtn span");
@@ -2594,6 +2603,9 @@ function buildMemberUids(team, extraUid) {
 function openProjectEditor(project, opts = {}) {
   if (!currentUser) return;
   const isNew = !!opts.isNew || !project || !project._key;
+  // Creating a project is admin-only (the rules enforce it too); members may
+  // only edit projects they're already on.
+  if (isNew && !isAdmin) return;
   project = project || {};
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
   // Working copy of the team (array of {name, leader}).
@@ -3015,15 +3027,6 @@ function openProjectEditor(project, opts = {}) {
 }
 window.openProjectEditor = openProjectEditor;
 
-// Open the editor pre-seeded with the current user as the team leader, for
-// creating their first GP project from the profile's empty state.
-function openNewProjectForMe() {
-  if (!currentUser) return;
-  const myName = (myProfile && myProfile.name) || currentUser.displayName || "";
-  const seed = { team: myName ? [{ name: myName, leader: true }] : [] };
-  openProjectEditor(seed, { isNew: true });
-}
-window.openNewProjectForMe = openNewProjectForMe;
 
 /* ════════════════════════════════════════════
    § 5 — WIRE UP
@@ -3183,6 +3186,13 @@ function init() {
   if (adminAddBtn) adminAddBtn.addEventListener("click", startAdminAdd);
   const menuAdminAddBtn = $("menuAdminAddBtn");
   if (menuAdminAddBtn) menuAdminAddBtn.addEventListener("click", () => { closeUserMenu(); startAdminAdd(); });
+  // Admin: "Add a GP project" — blank project editor; the admin picks the team
+  // from the yearbook and the members get edit access via memberUids.
+  const startAdminAddProject = () => { if (isAdmin) openProjectEditor({}, { isNew: true }); };
+  const adminAddProjBtn = $("adminAddProjBtn");
+  if (adminAddProjBtn) adminAddProjBtn.addEventListener("click", startAdminAddProject);
+  const menuAdminAddProjBtn = $("menuAdminAddProjBtn");
+  if (menuAdminAddProjBtn) menuAdminAddProjBtn.addEventListener("click", () => { closeUserMenu(); startAdminAddProject(); });
   // "Edit a profile" from the menu → open a searchable student picker.
   const menuAdminEditBtn = $("menuAdminEditBtn");
   if (menuAdminEditBtn) menuAdminEditBtn.addEventListener("click", () => { closeUserMenu(); openAdminEditPicker(); });

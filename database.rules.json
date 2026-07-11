@@ -13,7 +13,7 @@
     "projects": {
       ".read": true,
       "$pid": {
-        ".write": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || (data.exists() && newData.exists() && data.child('memberUids').child(auth.uid).exists()) || (!data.exists() && newData.child('memberUids').child(auth.uid).exists()))",
+        ".write": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || (data.exists() && newData.exists() && data.child('memberUids').child(auth.uid).exists()))",
         ".validate": "newData.hasChildren(['category', 'team'])",
         "memberUids": {
           "$uid": { ".validate": "newData.isBoolean()" }
