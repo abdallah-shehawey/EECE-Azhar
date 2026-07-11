@@ -2543,9 +2543,15 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     border: 1px solid rgba(255, 255, 255, 0.06);
     border-radius: var(--radius-md, 12px);
     overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 6;
-    -webkit-box-orient: vertical;
+    /* Cards in a row stretch to the tallest one, and .project-team is pinned to
+       the bottom with margin-top:auto — so a fixed line-clamp here left a dead
+       gap in every card shorter than its neighbours. Grow into that spare height
+       instead and show as much of the description as actually fits. The cap keeps
+       one very long description from inflating the whole row; the rest is one
+       click away in the detail modal. */
+    flex: 1 1 auto;
+    min-height: 6.5em;
+    max-height: 22em;
 }
 /* Fade-out at the bottom when content is clamped */
 .project-desc::after {
@@ -2761,7 +2767,15 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     font-size: 0.9rem;
     color: var(--text-secondary);
 }
-.pd-detail-icon { font-size: 1rem; flex-shrink: 0; width: 1.4rem; text-align: center; }
+.pd-detail-icon {
+    flex-shrink: 0;
+    width: 1.4rem;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-muted);
+}
+.pd-detail-icon svg { width: 17px; height: 17px; display: block; }
 .pd-detail-label {
     font-size: 0.72rem;
     text-transform: uppercase;
@@ -2774,14 +2788,22 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     flex-shrink: 0;
 }
 .pd-detail-val { color: var(--text-primary); font-weight: 600; }
+/* Missing supervisor / repo — present but visibly unset, so the row still reads
+   as "we know about this field, it just isn't filled in". */
+.pd-detail-none { color: var(--text-muted); font-weight: 500; font-style: italic; }
 .pd-repo-link {
     color: var(--accent-light, #c4b5fd);
     text-decoration: none;
     font-weight: 600;
-    word-break: break-all;
+    /* break-all used to split the URL mid-word ("…Avoidan / ce"); only break
+       when a line genuinely can't fit. */
+    overflow-wrap: anywhere;
+    word-break: normal;
     transition: color 0.2s;
 }
 .pd-repo-link:hover { color: #e0d4ff; text-decoration: underline; }
+/* GitHub's mark takes the accent colour on hover, like the link it sits next to. */
+.pd-detail:hover .pd-detail-icon { color: var(--text-secondary); }
 
 .pd-team-section {
     border-top: 1px solid rgba(255, 255, 255, 0.08);

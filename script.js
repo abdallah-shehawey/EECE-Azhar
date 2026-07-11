@@ -2650,6 +2650,33 @@ function renderProjects(animate = true) {
   updateProjectDiscussionCountdowns();
 }
 
+// ===== Project detail: icons + repo-link helpers =====
+const PD_ICON_GITHUB = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>`;
+const PD_ICON_LINK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
+const PD_ICON_SUPERVISOR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>`;
+
+// A repo can be stored as a full URL, a bare host path, or an SSH remote — and
+// it may be missing entirely. These normalise all of that for display.
+function isGithubUrl(repo) {
+  return /^(https?:\/\/)?(www\.)?github\.com\//i.test(String(repo || "").trim()) ||
+         /^git@github\.com:/i.test(String(repo || "").trim());
+}
+function repoHref(repo) {
+  const u = String(repo || "").trim();
+  const ssh = u.match(/^git@github\.com:(.+?)(\.git)?$/i);
+  if (ssh) return `https://github.com/${ssh[1]}`;
+  return /^https?:\/\//i.test(u) ? u : `https://${u}`;
+}
+function repoLabel(repo) {
+  return String(repo || "").trim()
+    .replace(/^git@github\.com:/i, "")
+    .replace(/^https?:\/\//i, "")
+    .replace(/^www\./i, "")
+    .replace(/^github\.com\//i, "")   // GitHub is already named by its icon+label
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "");
+}
+
 // ===== Project Detail Modal =====
 // Opened when a user clicks a project card in the GP grid. Shows all project
 // info in a scrollable overlay: name, category, tracks, full description,
@@ -2679,15 +2706,26 @@ function openProjectDetailModal(project, sortedTeam) {
     ? `<div class="pd-desc md-rendered">${renderMarkdown(project.description)}</div>`
     : `<p class="pd-desc pd-muted">No description yet.</p>`;
 
-  // Supervisor
-  const supervisorHtml = project.supervisor
-    ? `<div class="pd-detail"><span class="pd-detail-icon">👨‍🏫</span><span class="pd-detail-label">Supervisor</span><span class="pd-detail-val">${esc(project.supervisor)}</span></div>`
-    : "";
+  // Supervisor — always shown, so the footer keeps the same shape across cards.
+  const supervisorHtml = `<div class="pd-detail">
+      <span class="pd-detail-icon">${PD_ICON_SUPERVISOR}</span>
+      <span class="pd-detail-label">Supervisor</span>
+      ${project.supervisor
+        ? `<span class="pd-detail-val">${esc(project.supervisor)}</span>`
+        : `<span class="pd-detail-val pd-detail-none">Not assigned yet</span>`}
+    </div>`;
 
-  // GitHub
-  const repoHtml = project.repo
-    ? `<div class="pd-detail"><span class="pd-detail-icon">🔗</span><span class="pd-detail-label">Repository</span><a href="${esc(project.repo)}" target="_blank" rel="noopener noreferrer" class="pd-repo-link">${esc(project.repo.replace(/^https?:\/\/(www\.)?/, ""))}</a></div>`
-    : "";
+  // Repository — a GitHub URL gets the GitHub mark and is shortened to
+  // owner/repo; anything else (GitLab, Drive, a bare host) keeps a generic link
+  // icon and its own text. Not every project has a repo, so that case renders a
+  // muted row rather than a hole in the layout.
+  const repoHtml = `<div class="pd-detail">
+      <span class="pd-detail-icon">${isGithubUrl(project.repo) ? PD_ICON_GITHUB : PD_ICON_LINK}</span>
+      <span class="pd-detail-label">${isGithubUrl(project.repo) ? "GitHub" : "Repository"}</span>
+      ${project.repo
+        ? `<a href="${esc(repoHref(project.repo))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link">${esc(repoLabel(project.repo))}</a>`
+        : `<span class="pd-detail-val pd-detail-none">Not linked yet</span>`}
+    </div>`;
 
   // Meta line
   const metaBits = [
@@ -2739,7 +2777,7 @@ function openProjectDetailModal(project, sortedTeam) {
       </div>
 
       <div class="pd-foot">
-        ${supervisorHtml || repoHtml ? `<div class="pd-details">${supervisorHtml}${repoHtml}</div>` : ""}
+        <div class="pd-details">${supervisorHtml}${repoHtml}</div>
         <div class="pd-team-section">
           <h4 class="pd-team-title">Team</h4>
           <div class="pd-member-grid">${membersHtml}</div>

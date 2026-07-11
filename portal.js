@@ -527,7 +527,7 @@ onAuthStateChanged(auth, async (user) => {
     // live profile — as if they'd registered it themselves — and persist the
     // link (ownerUid) so it sticks. Brand-new users just create a profile.
     if (!myProfile) {
-      const card = findClaimableCard(user.email, user.displayName);
+      const card = findClaimableCard(user.email);
       if (card) {
         myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid };
         try {
@@ -582,25 +582,23 @@ onAuthStateChanged(auth, async (user) => {
 
 /**
  * Find an existing, unclaimed (no ownerUid) yearbook card that belongs to this
- * account. You assign each current student their fixed Gmail in the Firebase
- * /students/{key}/email field; when they sign in with that Gmail we match it
- * here so their profile links to their existing card automatically.
- * Matches by email first (reliable), then by display name as a fallback.
+ * account. The admin assigns each current student their fixed Gmail in the
+ * Firebase /students/{key}/email field (see scripts/set-student-emails.mjs);
+ * when they sign in with that Gmail we match it here so their profile links to
+ * their existing card automatically.
+ *
+ * EMAIL ONLY — deliberately. A display-name fallback used to live here, but a
+ * Google display name is self-chosen: anyone could rename themselves to a
+ * classmate and silently adopt that classmate's card, photo and all. An email
+ * is verified by Google and assigned by the admin, so it's the only safe key.
+ * Someone with no matching card simply creates their own profile instead.
  */
-function findClaimableCard(email, name) {
+function findClaimableCard(email) {
   if (!Array.isArray(window.STUDENTS)) return null;
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
   const e = norm(email);
-  if (e) {
-    const byEmail = window.STUDENTS.find((s) => !s.ownerUid && norm(s.email) === e);
-    if (byEmail) return byEmail;
-  }
-  const n = norm(name);
-  if (n) {
-    const byName = window.STUDENTS.find((s) => !s.ownerUid && norm(s.name) === n);
-    if (byName) return byName;
-  }
-  return null;
+  if (!e) return null;
+  return window.STUDENTS.find((s) => !s.ownerUid && norm(s.email) === e) || null;
 }
 
 /** Build a myProfile-shaped object from a legacy /students record (for claiming). */
