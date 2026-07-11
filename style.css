@@ -607,7 +607,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
     margin-bottom: 10px;
-    animation: fadeInUp 0.8s ease-out 0.2s both;
+    animation: fadeInUp 0.8s ease-out 0.2s backwards;
     flex-wrap: wrap;
     justify-content: center;
 }
@@ -653,7 +653,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 .title-section {
     text-align: center;
     margin-bottom: 15px;
-    animation: fadeInUp 0.8s ease-out 0.4s both;
+    animation: fadeInUp 0.8s ease-out 0.4s backwards;
 }
 
 .main-title {
@@ -734,7 +734,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     max-width: 1200px;
     border-radius: 28px;
     /* Removed overflow: hidden so the glow can escape */
-    animation: fadeInUp 0.8s ease-out 0.6s both;
+    animation: fadeInUp 0.8s ease-out 0.6s backwards;
     will-change: transform, opacity;
 }
 
@@ -2207,7 +2207,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     -webkit-backdrop-filter: blur(14px);
     transition: all 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
     overflow: hidden;
-    animation: fadeInUp 0.55s ease-out both;
+    animation: fadeInUp 0.55s ease-out backwards;
     content-visibility: auto;
     contain-intrinsic-size: 0 320px;
 }
@@ -3977,7 +3977,7 @@ body.portal-active .footer { display: none !important; }
     width: 100%;
     margin: 0 auto;
     padding: 1rem 0 3rem;
-    animation: fadeInUp 0.5s ease-out both;
+    animation: fadeInUp 0.5s ease-out backwards;
 }
 /* Inner sections still get comfortable reading width but stretch on big screens */
 .home-stats, .home-feature-grid, .home-step-row { max-width: 1400px; margin-left: auto; margin-right: auto; }
@@ -4286,7 +4286,7 @@ body.portal-active .footer { display: none !important; }
     max-width: 1100px;     /* roomy, full-feel page (form fields stay readable) */
     margin: 0 auto;
     padding: 0 0.25rem 2rem;
-    animation: fadeInUp 0.5s ease-out both;
+    animation: fadeInUp 0.5s ease-out backwards;
 }
 .portal-header { text-align: center; margin-bottom: 1.5rem; }
 .portal-title {
@@ -4378,7 +4378,7 @@ body.portal-active .footer { display: none !important; }
 }
 .type-toggle input[value="project"]:checked ~ .toggle-slider { transform: translateX(100%); }
 
-.form-section { display: none; animation: fadeInUp 0.4s ease both; }
+.form-section { display: none; animation: fadeInUp 0.4s ease backwards; }
 .form-section.active { display: block; }
 
 /* Fields */
@@ -4687,7 +4687,7 @@ select.field-input option:checked { background: rgba(34, 211, 238, 0.25); color:
     position: relative;
     width: 100%;
     max-width: 460px;
-    animation: fadeInUp 0.3s ease-out both;
+    animation: fadeInUp 0.3s ease-out backwards;
 }
 .contact-close {
     position: absolute; top: 0.8rem; right: 1rem;
@@ -4933,7 +4933,7 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
     border: 1px solid var(--border-glass);
     border-radius: var(--radius-lg);
     padding: 1.1rem 1.25rem;
-    animation: fadeInUp 0.35s ease both;
+    animation: fadeInUp 0.35s ease backwards;
 }
 .pc-head {
     display: flex; align-items: center; justify-content: space-between;
