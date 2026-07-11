@@ -2076,8 +2076,13 @@ window.profileImagePath = function (name, { cover = false } = {}) {
 /* ════════════════════════════════════════════
    § 4 — ADMIN APPROVALS
 ════════════════════════════════════════════ */
-/** Build the live record (key + node + payload) from a submission's data. */
-function buildLiveRecord(data) {
+/**
+ * Build the live record (key + node + payload) from a submission's data.
+ * `submittedByUid` (project submissions only) is kept as an editor of the
+ * published project, so the person who submitted it can still edit it after
+ * approval even if their name doesn't resolve to a yearbook card yet.
+ */
+function buildLiveRecord(data, submittedByUid) {
   if (data.type === "student") {
     // Key by ownerUid when available so two students with the same name don't
     // collide; fall back to the sanitized name for legacy/admin-added records.
@@ -2129,6 +2134,7 @@ function buildLiveRecord(data) {
       category: data.category,
       icon: data.icon,
       team: teamObj,
+      memberUids: buildMemberUids(teamArr, submittedByUid),
       university: data.university || "",
       faculty: data.faculty || "",
       department: data.department || "",
@@ -2330,7 +2336,7 @@ async function approve(id, btn) {
   btn.disabled = true;
   btn.textContent = "…";
   try {
-    const rec = buildLiveRecord(entry.payload);
+    const rec = buildLiveRecord(entry.payload, entry.submittedByUid);
     await set(ref(db, `${rec.node}/${rec.key}`), rec.payload);
     // A Google-linked student profile (ownerUid set) becomes a LIVE /profiles
     // record now. Pending profiles are no longer pre-written to /profiles (they'd
@@ -2481,6 +2487,29 @@ function openAdminEditPicker() {
   overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
   document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
   setTimeout(() => searchEl.focus(), 50);
+}
+
+/**
+ * Resolve a project's team (array of {name}) to the set of Firebase account uids
+ * allowed to edit it: { <uid>: true }. This is what the /projects security rules
+ * check — without it a team member's save is rejected as PERMISSION_DENIED.
+ *
+ * A name maps to a uid only once that person has claimed their yearbook card or
+ * created a profile (both stamp `ownerUid`). Unclaimed members simply contribute
+ * no uid; they gain edit access automatically once they sign in and a teammate
+ * (or admin) re-saves the project.
+ */
+function buildMemberUids(team, extraUid) {
+  const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const pool = window.STUDENTS || [];
+  const uids = {};
+  (team || []).forEach((m) => {
+    const rec = pool.find((s) => norm(s.name) === norm(m.name));
+    const uid = rec && (rec.ownerUid || rec.uid);
+    if (uid) uids[uid] = true;
+  });
+  if (extraUid) uids[extraUid] = true;
+  return uids;
 }
 
 /**
@@ -2868,6 +2897,14 @@ function openProjectEditor(project, opts = {}) {
       teamObj[`${prefix}_${sanitizeKey(m.name)}`] = { name: m.name, leader: !!m.leader };
     });
 
+    // Who may edit this project from now on. Rebuilt from the (possibly changed)
+    // team so removing a member also revokes their write access. The current
+    // non-admin editor is always kept — they're an authorised member by
+    // definition (the rules just let them through), and dropping them here would
+    // lock them out of their own project on the very next save.
+    const memberUids = buildMemberUids(sorted);
+    if (currentUser && !isAdmin) memberUids[currentUser.uid] = true;
+
     const payload = {
       ...project,
       name,
@@ -2882,6 +2919,7 @@ function openProjectEditor(project, opts = {}) {
       repo,
       icon: project.icon || "",
       team: teamObj,
+      memberUids,
       updatedAt: Date.now(),
     };
     if (isNew) payload.createdAt = Date.now();

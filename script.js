@@ -2714,26 +2714,36 @@ function openProjectDetailModal(project, sortedTeam) {
 
   const overlay = document.createElement("div");
   overlay.className = "proj-detail-overlay";
+  // Three fixed regions: the title block stays pinned at the top, the supervisor
+  // /repo/team block stays pinned at the bottom, and only the description in the
+  // middle scrolls — so a long write-up never pushes the project's identity or
+  // its credits out of view.
   overlay.innerHTML = `
     <div class="pd-panel glass-panel">
       <button type="button" class="pd-close" aria-label="Close">&times;</button>
-      <div class="pd-header">
-        <span class="pd-icon cat-${catKey}">${iconObj.html}</span>
-        <div class="pd-header-text">
-          <span class="pd-cat-label">${esc(catLabel)}</span>
-          <span class="pd-meta">${esc(metaBits.join(" · "))}</span>
+
+      <div class="pd-top">
+        <div class="pd-header">
+          <span class="pd-icon cat-${catKey}">${iconObj.html}</span>
+          <div class="pd-header-text">
+            <span class="pd-cat-label">${esc(catLabel)}</span>
+            <span class="pd-meta">${esc(metaBits.join(" · "))}</span>
+          </div>
         </div>
+        ${tracksHtml}
+        ${project.name ? `<h2 class="pd-name">${esc(project.name)}</h2>` : ""}
       </div>
-      ${tracksHtml}
-      ${project.name ? `<h2 class="pd-name">${esc(project.name)}</h2>` : ""}
-      ${descHtml}
-      <div class="pd-details">
-        ${supervisorHtml}
-        ${repoHtml}
+
+      <div class="pd-body" tabindex="0">
+        ${descHtml}
       </div>
-      <div class="pd-team-section">
-        <h4 class="pd-team-title">Team</h4>
-        <div class="pd-member-grid">${membersHtml}</div>
+
+      <div class="pd-foot">
+        ${supervisorHtml || repoHtml ? `<div class="pd-details">${supervisorHtml}${repoHtml}</div>` : ""}
+        <div class="pd-team-section">
+          <h4 class="pd-team-title">Team</h4>
+          <div class="pd-member-grid">${membersHtml}</div>
+        </div>
       </div>
     </div>`;
 
