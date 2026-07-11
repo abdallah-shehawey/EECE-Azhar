@@ -5253,18 +5253,9 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 .fp-proj-meta { margin: 0.5rem 0 0; color: var(--text-muted); font-size: 0.8rem; }
 .fp-proj-card .project-tracks { margin-top: 0.6rem; }
 .fp-proj-name { margin: 0.8rem 0 0.2rem; font-size: 1.2rem; font-weight: 700; color: var(--text-primary); }
-.fp-proj-detail { margin: 0.4rem 0; font-size: 0.88rem; color: var(--text-secondary); display: flex; align-items: center; gap: 0.5rem; }
-.fp-proj-detail-label {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--text-muted);
-    font-weight: 600;
-    background: rgba(255, 255, 255, 0.05);
-    padding: 0.15rem 0.5rem;
-    border-radius: 6px;
-    flex-shrink: 0;
-}
+/* Supervisor/repo use the shared .pd-details block (see the project detail
+   modal); it only needs the surrounding rhythm adjusted for this card. */
+.fp-proj-card .pd-details { margin: 1rem 0 0.2rem; }
 .fp-proj-desc { margin: 0.7rem 0; color: var(--text-secondary); line-height: 1.6; }
 
 /* ── Rendered Markdown inside project description ── */
@@ -5363,16 +5354,6 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 .fp-proj-empty-sub { margin: 0 auto 1.2rem; max-width: 360px; color: var(--text-secondary); line-height: 1.55; }
 .fp-add-proj { width: auto; padding: 0.6rem 1.3rem; }
 .fp-muted { color: var(--text-muted); font-style: italic; }
-.fp-repo {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    color: var(--accent-light);
-    font-weight: 600;
-    text-decoration: none;
-    font-size: 0.9rem;
-}
-.fp-repo:hover { text-decoration: underline; }
 .fp-proj-team-title { margin: 1rem 0 0.6rem; font-size: 0.95rem; color: var(--text-primary); }
 
 /* Clickable team members (avatar + name) */

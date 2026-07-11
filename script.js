@@ -1269,7 +1269,6 @@ function openFullProfile(student, opts = {}) {
     projPanel.innerHTML = projects.map((p) => {
       const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
       const members = team.map(memberTile).join("");
-      const repo = p.repo ? `<a class="fp-repo" href="${esc(p.repo)}" target="_blank" rel="noopener noreferrer">🔗 GitHub Repository</a>` : "";
       const desc = p.description ? `<div class="fp-proj-desc md-rendered">${renderMarkdown(p.description)}</div>` : `<p class="fp-proj-desc fp-muted">No description yet.</p>`;
       // Use the SAME family-based category icon as the Projects tab so the
       // profile's Graduation Project card matches the grid card exactly.
@@ -1298,15 +1297,14 @@ function openFullProfile(student, opts = {}) {
       const metaHtml = `<p class="fp-proj-meta">${esc(metaBits.join(" · "))}</p>`;
       // Project name (if set)
       const nameHtml = p.name ? `<h3 class="fp-proj-name">${esc(p.name)}</h3>` : "";
-      // Supervisor
-      const supervisorHtml = p.supervisor ? `<p class="fp-proj-detail"><span class="fp-proj-detail-label">Supervisor</span> ${esc(p.supervisor)}</p>` : "";
+      // Supervisor + repo — same block the project detail modal uses.
+      const detailsHtml = projectDetailsHtml(p);
       return `<div class="fp-proj-card">
         <div class="fp-proj-head">${icon} <strong>${esc(catLabel)}</strong> <span class="fp-proj-year">${esc(p.classYear || "")}</span>${editBtn}</div>
         ${tracksHtml}${metaHtml}
         ${nameHtml}
         ${desc}
-        ${supervisorHtml}
-        ${repo}
+        ${detailsHtml}
         <h4 class="fp-proj-team-title">Team</h4>
         <div class="fp-member-grid">${members}</div>
       </div>`;
@@ -2846,6 +2844,37 @@ function repoLabel(repo) {
     .replace(/\/+$/, "");
 }
 
+// Supervisor + repository rows. Shared by the project detail modal and the
+// Graduation Project tab on a profile, so a project reads the same wherever it
+// is shown. Both rows always render: a missing value is a muted placeholder, not
+// a hole in the layout.
+function projectDetailsHtml(project) {
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+  const isGh = isGithubUrl(project.repo);
+
+  const supervisor = `<div class="pd-detail">
+      <span class="pd-detail-icon">${PD_ICON_SUPERVISOR}</span>
+      <span class="pd-detail-label">Supervisor</span>
+      ${project.supervisor
+        ? `<span class="pd-detail-val">${esc(project.supervisor)}</span>`
+        : `<span class="pd-detail-val pd-detail-none">Not assigned yet</span>`}
+    </div>`;
+
+  // A GitHub URL gets the GitHub mark and is shortened to owner/repo; anything
+  // else (GitLab, Drive, a bare host) keeps a generic link icon and its own text.
+  const repo = `<div class="pd-detail">
+      <span class="pd-detail-icon">${isGh ? PD_ICON_GITHUB : PD_ICON_LINK}</span>
+      <span class="pd-detail-label">${isGh ? "GitHub" : "Repository"}</span>
+      ${project.repo
+        ? `<a href="${esc(repoHref(project.repo))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link">${esc(repoLabel(project.repo))}</a>`
+        : `<span class="pd-detail-val pd-detail-none">Not linked yet</span>`}
+    </div>`;
+
+  return `<div class="pd-details">${supervisor}${repo}</div>`;
+}
+
 // ===== Project Detail Modal =====
 // Opened when a user clicks a project card in the GP grid. Shows all project
 // info in a scrollable overlay: name, category, tracks, full description,
@@ -2875,26 +2904,8 @@ function openProjectDetailModal(project, sortedTeam) {
     ? `<div class="pd-desc md-rendered">${renderMarkdown(project.description)}</div>`
     : `<p class="pd-desc pd-muted">No description yet.</p>`;
 
-  // Supervisor — always shown, so the footer keeps the same shape across cards.
-  const supervisorHtml = `<div class="pd-detail">
-      <span class="pd-detail-icon">${PD_ICON_SUPERVISOR}</span>
-      <span class="pd-detail-label">Supervisor</span>
-      ${project.supervisor
-        ? `<span class="pd-detail-val">${esc(project.supervisor)}</span>`
-        : `<span class="pd-detail-val pd-detail-none">Not assigned yet</span>`}
-    </div>`;
-
-  // Repository — a GitHub URL gets the GitHub mark and is shortened to
-  // owner/repo; anything else (GitLab, Drive, a bare host) keeps a generic link
-  // icon and its own text. Not every project has a repo, so that case renders a
-  // muted row rather than a hole in the layout.
-  const repoHtml = `<div class="pd-detail">
-      <span class="pd-detail-icon">${isGithubUrl(project.repo) ? PD_ICON_GITHUB : PD_ICON_LINK}</span>
-      <span class="pd-detail-label">${isGithubUrl(project.repo) ? "GitHub" : "Repository"}</span>
-      ${project.repo
-        ? `<a href="${esc(repoHref(project.repo))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link">${esc(repoLabel(project.repo))}</a>`
-        : `<span class="pd-detail-val pd-detail-none">Not linked yet</span>`}
-    </div>`;
+  // Supervisor + repo, always shown, so the footer keeps the same shape across cards.
+  const detailsHtml = projectDetailsHtml(project);
 
   // Meta line
   const metaBits = [
@@ -2946,7 +2957,7 @@ function openProjectDetailModal(project, sortedTeam) {
       </div>
 
       <div class="pd-foot">
-        <div class="pd-details">${supervisorHtml}${repoHtml}</div>
+        ${detailsHtml}
         <div class="pd-team-section">
           <h4 class="pd-team-title">Team</h4>
           <div class="pd-member-grid">${membersHtml}</div>
