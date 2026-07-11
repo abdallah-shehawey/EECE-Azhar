@@ -1970,7 +1970,10 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     overflow: hidden;
     animation: fadeInUp 0.55s ease-out backwards;
     content-visibility: auto;
-    contain-intrinsic-size: 0 320px;
+    contain-intrinsic-size: 0 420px;
+    /* All cards share the same minimum height so "Coming Soon" cards
+       match the size of cards that already have a description. */
+    min-height: 420px;
 }
 /* Returning from a member card → render the grid with no entrance animation. */
 #projectsGrid.no-anim .project-card {
@@ -2897,6 +2900,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 
     .project-card {
         padding: 22px 18px 18px;
+        min-height: 380px;
     }
 
     .project-team {
