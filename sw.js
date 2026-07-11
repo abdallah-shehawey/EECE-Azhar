@@ -16,9 +16,9 @@
  * Bump CACHE_VERSION on any deploy you want to wipe the offline cache entirely.
  * ========================================================================== */
 
-// v3: the brand images moved from the root into icons/, so the old precache
-// still points at paths that no longer exist — it has to be dropped, not reused.
-const CACHE_VERSION = "eece-v3";
+// v4: full visual re-theme (electric cyan/blue/amber palette + circuit-board
+// background) — drop every cached copy of the old purple-themed CSS/JS.
+const CACHE_VERSION = "eece-v4";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.

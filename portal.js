@@ -439,6 +439,13 @@ async function notifyAdmin(payload) {
   }
 }
 
+/* Site-themed notification: use the global toast from script.js when present
+   (it always is on this page); fall back to a native alert only if it's gone. */
+function notify(msg) {
+  if (typeof window.showToast === "function") window.showToast(msg);
+  else alert(msg);
+}
+
 /* ════════════════════════════════════════════
    § 2 — AUTH (Google sign-in / out)
 ════════════════════════════════════════════ */
@@ -448,7 +455,7 @@ async function login() {
   } catch (err) {
     console.error("Sign-in failed:", err);
     if (err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
-      alert("Sign-in failed: " + (err.message || err.code));
+      notify("Sign-in failed: " + (err.message || err.code));
     }
   }
 }
@@ -2441,7 +2448,7 @@ async function approve(id, btn) {
     if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
   } catch (err) {
     console.error("Approve failed:", err);
-    alert("Approve failed: " + err.message);
+    notify("Approve failed: " + err.message);
     btn.disabled = false;
     btn.textContent = "✓ Approve";
   }
@@ -2456,7 +2463,7 @@ async function reject(id, btn) {
     renderPending();
   } catch (err) {
     console.error("Reject failed:", err);
-    alert("Reject failed: " + err.message);
+    notify("Reject failed: " + err.message);
     btn.disabled = false;
   }
 }
@@ -2487,7 +2494,7 @@ async function adminDeleteStudent(student) {
     if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
   } catch (err) {
     console.error("Delete failed:", err);
-    alert("Delete failed: " + err.message);
+    notify("Delete failed: " + err.message);
   }
 }
 window.adminDeleteStudent = adminDeleteStudent;
