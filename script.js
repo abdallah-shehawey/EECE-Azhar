@@ -1269,30 +1269,34 @@ function openFullProfile(student, opts = {}) {
   const projTabBtn = document.getElementById("fpProjectTabBtn");
   const projPanel = document.getElementById("fpProject");
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-  const mine = norm(student.name);
   // Is the signed-in user viewing their OWN profile? (controls project-edit access)
   const isOwnerViewing = !!(window.__myUid && student.ownerUid && window.__myUid === student.ownerUid);
-  // Membership is decided by account uid (memberUids) first. The name match is
-  // only a fallback for VETTED records — admin-entered student cards and
-  // approved profiles. The create-editor seed and a pending profile carry a
-  // name the user typed (or Google chose) themselves; matching on it would
-  // show another team's project to anyone whose Google display name happens
-  // to equal a team member's name.
+  // Membership is decided ONLY by explicit ids — the viewer's account uid in
+  // memberUids, or a team entry that carries this student's account uid /
+  // card key (stamped when the admin picks them in the project editor).
+  // Names are never a membership signal: they aren't unique, and matching on
+  // one would show another team's project on the wrong person's profile.
   const viewerUid = student.ownerUid || "";
-  const nameIsVetted = !student._isNewProfile && student.status !== "pending";
+  const viewerKey = student._key || "";
   const projects = (GRADUATION_PROJECTS || []).filter((p) => {
     if (viewerUid && p.memberUids && p.memberUids[viewerUid] === true) return true;
-    if (!nameIsVetted) return false;
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
-    return team.some((m) => norm(m.name) === mine);
+    return team.some((m) =>
+      (m.uid && viewerUid && m.uid === viewerUid) ||
+      (m.key && viewerKey && m.key === viewerKey));
   });
   if (projects.length && projTabBtn && projPanel) {
     projTabBtn.style.display = "";
     // Look up each member's full yearbook record so we can show their photo and
-    // open their card on click. Matched by normalised name.
+    // open their card on click — by the member's stored uid/card key first,
+    // name only as a display fallback for legacy entries.
     const studentByName = new Map((STUDENTS || []).map((s) => [norm(s.name), s]));
+    const resolveMember = (m) =>
+      (m.uid && (STUDENTS || []).find((s) => s.ownerUid === m.uid)) ||
+      (m.key && (STUDENTS || []).find((s) => s._key === m.key)) ||
+      studentByName.get(norm(m.name));
     const memberTile = (m) => {
-      const rec = studentByName.get(norm(m.name));
+      const rec = resolveMember(m);
       const ini = (m.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
       let avatar;
       if (rec && rec.photo) {
@@ -1301,8 +1305,8 @@ function openFullProfile(student, opts = {}) {
       } else {
         avatar = `<span class="fp-member-av" style="background:${(rec && rec.color) || "var(--gradient-2)"}">${ini}</span>`;
       }
-      // data-name lets the click handler find the student record to open.
-      return `<button type="button" class="fp-member${m.leader ? " is-leader" : ""}" data-name="${esc(m.name)}">
+      // data-uid/key/name let the click handler find the student record to open.
+      return `<button type="button" class="fp-member${m.leader ? " is-leader" : ""}" data-name="${esc(m.name)}" data-uid="${esc(m.uid || "")}" data-key="${esc(m.key || "")}">
         ${avatar}<span class="fp-member-name">${m.leader ? "★ " : ""}${esc(m.name)}</span>
       </button>`;
     };
@@ -1364,7 +1368,7 @@ function openFullProfile(student, opts = {}) {
     // top of this profile — from there the visitor can choose to open the full
     // profile if they want. Non-registered names aren't clickable.
     projPanel.querySelectorAll(".fp-member").forEach((btn) => {
-      const rec = studentByName.get(norm(btn.dataset.name));
+      const rec = resolveMember({ uid: btn.dataset.uid, key: btn.dataset.key, name: btn.dataset.name });
       if (!rec) { btn.classList.add("fp-member-static"); btn.disabled = true; return; }
       btn.addEventListener("click", () => openPhotoModal(rec));
     });
@@ -1433,11 +1437,13 @@ function openFullProfile(student, opts = {}) {
       JSON.stringify({ from: _fpReturnMode, student: studentKey(student), id }));
   } catch (_) {}
   // Render the inline editor only if we're in edit mode AND the viewer owns this
-  // profile. (A non-owner can't reach edit; a deep-linked /edit by a non-owner
-  // silently falls back to the read-only view.)
+  // profile — or the ADMIN is managing someone else's record (add/edit flows
+  // route through here with _adminManaged set). A deep-linked /edit by anyone
+  // else silently falls back to the read-only view.
   const _isOwner = !!(window.__myUid && student.ownerUid && window.__myUid === student.ownerUid);
-  if (_fpEditing && _isOwner) { _renderProfileEditInline(student); }
-  else if (_fpEditing && !_isOwner && window.__myUid) { _fpEditing = false; }
+  const _adminManaged = !!(window.__isAdmin && student._adminManaged);
+  if (_fpEditing && (_isOwner || _adminManaged)) { _renderProfileEditInline(student); }
+  else if (_fpEditing && !_isOwner && !_adminManaged && window.__myUid) { _fpEditing = false; }
   // The profile is now a real SPA view: let switchMode show the section and own
   // the single history entry. A history replay (Back/Forward) passes fromHistory
   // so switchMode won't push again. A profile→profile change (different member)
@@ -1454,6 +1460,7 @@ function closeFullProfile() {
   document.body.classList.remove("fp-open");
   _openProfileStudent = null;
   _fpEditing = false;
+  if (typeof window._exitAdminProfileEdit === "function") window._exitAdminProfileEdit();
   try { sessionStorage.removeItem("eece-open-profile"); } catch (_) {}
 }
 
@@ -1488,6 +1495,45 @@ function openCreateProfileInline() {
   openFullProfile(seed);
 }
 window.openCreateProfileInline = openCreateProfileInline;
+
+// Admin: add a NEW student with the same inline editor (unified design — no
+// more separate form page). The portal sets adminAddMode BEFORE calling this,
+// so the save writes a live /students card instead of the admin's own profile.
+function openAdminCreateProfileInline() {
+  if (!window.__isAdmin) return;
+  const seed = {
+    name: "",
+    email: "",
+    photo: "", cover: "",
+    university: "Al-Azhar University",
+    faculty: "Faculty of Engineering",
+    department: "",
+    classYear: "",
+    track: [], tracks: [],
+    skills: [],
+    social: { linkedin: "", github: "", whatsapp: "", facebook: "" },
+    ownerUid: "",
+    _isNewProfile: true,
+    _adminManaged: true,
+    _key: "__new__",
+  };
+  _fpEditing = true;
+  const m = document.body.dataset.mode;
+  _fpReturnMode = (m && m !== "submit" && m !== "admin" && m !== "home") ? m : "yearbook";
+  openFullProfile(seed);
+}
+window.openAdminCreateProfileInline = openAdminCreateProfileInline;
+
+// Admin: edit ANY student's record with the inline editor. The portal sets
+// adminEditTarget first so the save updates their live card in place.
+function openAdminEditProfileInline(student) {
+  if (!window.__isAdmin || !student) return;
+  _fpEditing = true;
+  const m = document.body.dataset.mode;
+  _fpReturnMode = (m && m !== "submit" && m !== "admin" && m !== "home") ? m : "yearbook";
+  openFullProfile({ ...student, _adminManaged: true });
+}
+window.openAdminEditProfileInline = openAdminEditProfileInline;
 
 // Distinct values used by approved students for a hierarchy field, plus a small
 // curated seed, de-duplicated case/space-insensitively. Powers the inline-edit
@@ -1580,6 +1626,11 @@ function _renderProfileEditInline(student) {
         <label>Full name</label>
         <input type="text" class="field-input" id="fpeName" value="${esc(st.name)}" />
       </div>
+      ${student._adminManaged ? `
+      <div class="fp-edit-field">
+        <label>Student Gmail <span class="fp-muted">— when they sign in with it, this profile becomes theirs</span></label>
+        <input type="email" class="field-input" id="fpeEmail" value="${esc(student.email || "")}" placeholder="student@gmail.com" />
+      </div>` : ""}
       <div class="fp-grid">
         <div class="fp-info-card">
           <span class="fp-info-label">University</span>
@@ -1761,9 +1812,12 @@ function _renderProfileEditInline(student) {
   addPicker(avatar, "avatar");
 
   // Cancel → for an existing profile, back to its read-only view; for a brand-new
-  // profile (nothing to show yet) leave to the yearbook instead.
+  // profile (nothing to show yet) leave to the yearbook instead. Admin add/edit
+  // flows also release the portal's admin flags so the admin's NEXT save (e.g.
+  // of their own profile) doesn't land on someone else's record.
   document.getElementById("fpeCancel").addEventListener("click", () => {
     _fpEditing = false;
+    if (typeof window._exitAdminProfileEdit === "function") window._exitAdminProfileEdit();
     if (student._isNewProfile) {
       closeFullProfile();
       switchMode(_fpReturnMode || "yearbook");
@@ -1792,6 +1846,9 @@ function _renderProfileEditInline(student) {
         facebook: document.getElementById("fpeFacebook").value.trim(),
       },
     };
+    // Admin add/edit carries the assigned Gmail (links the card on sign-in).
+    const emailEl = document.getElementById("fpeEmail");
+    if (emailEl) fields.email = emailEl.value.trim();
     statusEl.style.display = ""; statusEl.className = "fp-edit-status"; statusEl.textContent = "Saving…";
 
     // Upload any newly-picked images first, remembering the old keys so we can
@@ -1828,6 +1885,12 @@ function _renderProfileEditInline(student) {
     }
     // Re-render the read-only profile with the saved values (no nav jump).
     _fpEditing = false;
+    // Admin add/edit: the flags were consumed by the save; land on the yearbook
+    // where the refreshed grid shows the added/updated card.
+    if (student._adminManaged) {
+      setTimeout(() => { closeFullProfile(); switchMode("yearbook"); }, 500);
+      return;
+    }
     const canonTracks = (res.profile && res.profile.tracks) || fields.tracks;
     const updated = Object.assign({}, student, fields, {
       track: canonTracks, tracks: canonTracks,
@@ -1861,6 +1924,7 @@ function initFullProfile() {
     if (_fpEditing) {
       // Cancel inline edit → back to the read-only profile (no nav step).
       _fpEditing = false;
+      if (typeof window._exitAdminProfileEdit === "function") window._exitAdminProfileEdit();
       if (_openProfileStudent) openFullProfile(_openProfileStudent, { fromHistory: true });
       try { history.replaceState({ mode: "profile" }, "", modeToPath("profile")); } catch (_) {}
       return;

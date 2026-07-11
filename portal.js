@@ -814,20 +814,18 @@ function renderMyProjects() {
   const wrap = $("myProjectsWrap");
   const list = $("myProjectsList");
   if (!wrap || !list) return;
-  // Match by account uid (memberUids) first — it mirrors the write rules. The
-  // name fallback only covers projects saved before their memberUids backfill,
-  // and only trusts a LIVE (admin-vetted) profile name: the Google displayName
-  // is self-chosen, so matching on it listed another team's project for any
-  // new account whose Google name equals a team member's.
+  // Match ONLY by explicit ids — the account uid in memberUids, or a team
+  // entry carrying this account's uid / this user's linked card key. Names
+  // are never a membership signal (they aren't unique).
   const myUid = currentUser ? currentUser.uid : "";
-  const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-  const mine = myProfile && myProfile.status === "live" ? norm(myProfile.name) : "";
+  const myKey = (myProfile && myProfile.claimKey) || "";
   const projects = Array.isArray(window.GRADUATION_PROJECTS) ? window.GRADUATION_PROJECTS : [];
   const found = projects.filter((p) => {
     if (myUid && p.memberUids && p.memberUids[myUid] === true) return true;
-    if (!mine) return false;
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
-    return team.some((m) => norm(m.name) === mine);
+    return team.some((m) =>
+      (m.uid && myUid && m.uid === myUid) ||
+      (m.key && myKey && m.key === myKey));
   });
   if (!found.length) { wrap.style.display = "none"; return; }
   wrap.style.display = "";
@@ -1804,11 +1802,17 @@ function initSubmissionForm() {
     if (!isValidClassYear(year)) return { ok: false, error: "Class Year must be exactly 4 digits." };
     if (!(Array.isArray(f.tracks) && f.tracks.length)) return { ok: false, error: "At least one track is required." };
 
-    const base = myProfile || {};
+    // Admin add/edit routes through the same editor: the record being written
+    // is the TARGET student's (adminEditTarget or a brand-new card), never the
+    // admin's own profile, and the email comes from the editor's Gmail field.
+    const adminManaged = isAdmin && (adminAddMode || adminEditTarget);
+    const base = adminManaged ? (adminEditTarget || {}) : (myProfile || {});
     const data = {
       type: "student",
       name: cleanText(f.name),
-      email: base.email || currentUser.email || "",
+      email: adminManaged
+        ? cleanText(f.email != null ? f.email : (base.email || ""))
+        : (base.email || currentUser.email || ""),
       gender: f.gender || base.gender || "",
       // Keep existing photo/cover unless the inline editor provided new paths.
       photo: f.photo != null ? f.photo : (base.photo || ""),
@@ -1825,13 +1829,26 @@ function initSubmissionForm() {
       whatsapp: (f.social && f.social.whatsapp) || "",
       facebook: (f.social && f.social.facebook) || "",
     };
+    // Admin edit must target the student's existing card (write in place) and
+    // keep their account link intact.
+    if (adminManaged && adminEditTarget) {
+      data.editKey = adminEditTarget._key || sanitizeKey(adminEditTarget.name);
+      data.ownerUid = adminEditTarget.ownerUid || "";
+    }
     try {
       const live = await saveStudentProfile(data);
-      // Refresh the in-memory profile + the public site so the page re-renders
-      // with the saved values immediately.
-      myProfile = { ...(myProfile || {}), ...buildProfileObject(data), status: live ? "live" : "pending" };
+      if (adminManaged) {
+        // Done with the target — release the flags so the admin's next save
+        // (their own profile) can't land on this record.
+        adminAddMode = false;
+        adminEditTarget = null;
+      } else {
+        // Refresh the in-memory profile + the public site so the page
+        // re-renders with the saved values immediately.
+        myProfile = { ...(myProfile || {}), ...buildProfileObject(data), status: live ? "live" : "pending" };
+      }
       if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
-      return { ok: true, live, profile: myProfile };
+      return { ok: true, live, profile: adminManaged ? null : myProfile };
     } catch (err) {
       return { ok: false, error: err.message || "Save failed." };
     }
@@ -2632,8 +2649,19 @@ function buildMemberUids(team, extraUid) {
   const pool = window.STUDENTS || [];
   const uids = {};
   (team || []).forEach((m) => {
-    const rec = pool.find((s) => norm(s.name) === norm(m.name));
-    const uid = rec && (rec.ownerUid || rec.uid);
+    // Resolve via the explicit links first: the member's stored uid, then the
+    // account that owns their stored card key. The name lookup only remains
+    // for legacy team entries saved before links existed (backfilled once by
+    // scripts/backfill-team-links.js).
+    let uid = m.uid || "";
+    if (!uid && m.key) {
+      const rec = pool.find((s) => s._key === m.key);
+      uid = (rec && (rec.ownerUid || rec.uid)) || "";
+    }
+    if (!uid && !m.key) {
+      const rec = pool.find((s) => norm(s.name) === norm(m.name));
+      uid = (rec && (rec.ownerUid || rec.uid)) || "";
+    }
     if (uid) uids[uid] = true;
   });
   if (extraUid) uids[extraUid] = true;
@@ -2655,9 +2683,11 @@ function openProjectEditor(project, opts = {}) {
   if (isNew && !isAdmin) return;
   project = project || {};
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-  // Working copy of the team (array of {name, leader}).
+  // Working copy of the team. Each member carries the explicit yearbook links
+  // captured when they were picked — `key` (the /students card key) and `uid`
+  // (their account) — so membership never falls back to a name match.
   let team = (Array.isArray(project.team) ? project.team : Object.values(project.team || {}))
-    .map((m) => ({ name: m.name, leader: !!m.leader }));
+    .map((m) => ({ name: m.name, leader: !!m.leader, key: m.key || "", uid: m.uid || "" }));
 
   // Defaults for the hierarchy fields (everyone here is Al-Azhar ECE 2026).
   const dUni = project.university || "Al-Azhar University";
@@ -2863,7 +2893,9 @@ function openProjectEditor(project, opts = {}) {
     </button>`).join("") || `<p class="admin-picker-empty">No match.</p>`;
     resultsEl.querySelectorAll(".admin-picker-row").forEach((btn) => btn.addEventListener("click", () => {
       const s = rows[+btn.dataset.i];
-      team.push({ name: s.name, leader: team.length === 0 });
+      // Store the picked student's card key + account uid on the member: these
+      // are what link the project to their profile (names are display-only).
+      team.push({ name: s.name, leader: team.length === 0, key: s._key || "", uid: s.ownerUid || "" });
       searchEl.value = ""; renderResults(""); renderTeam();
     }));
   };
@@ -3025,7 +3057,11 @@ function openProjectEditor(project, opts = {}) {
     const teamObj = {};
     sorted.forEach((m, i) => {
       const prefix = m.leader ? "0000" : String(i).padStart(4, "0");
-      teamObj[`${prefix}_${sanitizeKey(m.name)}`] = { name: m.name, leader: !!m.leader };
+      const entry = { name: m.name, leader: !!m.leader };
+      // Persist the explicit yearbook links (see the working-copy comment).
+      if (m.key) entry.key = m.key;
+      if (m.uid) entry.uid = m.uid;
+      teamObj[`${prefix}_${sanitizeKey(m.name)}`] = entry;
     });
 
     // Who may edit this project from now on. Rebuilt from the (possibly changed)
@@ -3203,31 +3239,31 @@ function init() {
   const refreshBtn = $("adminRefreshBtn");
   if (refreshBtn) refreshBtn.addEventListener("click", loadPending);
 
-  // Admin: "Add a student directly" — blank form, writes live, no approval.
+  // Admin: "Add a student directly" — the same inline editor students use
+  // (unified design), with the Student Gmail field; writes live, no approval.
   function startAdminAdd() {
     if (!isAdmin) return;
     adminAddMode = true;
     adminEditTarget = null;
-    editMode = true;
-    if (typeof window.switchMode === "function") window.switchMode("submit");
-    const gate = $("submitLoginGate"); if (gate) gate.style.display = "none";
-    const wrap = $("submitFormWrap"); if (wrap) wrap.style.display = "block";
-    const f = $("submissionForm"); if (f) f.reset();
-    if (typeof window._setEditHeader === "function") window._setEditHeader("", "");
-    hydrateProfileForm();
+    editMode = false;
+    if (typeof window.openAdminCreateProfileInline === "function") {
+      window.openAdminCreateProfileInline();
+    }
   }
-  // Admin: edit ANY student's live record in place.
+  // Admin: edit ANY student's live record in place — same inline editor.
   function startAdminEdit(student) {
     if (!isAdmin || !student) return;
     adminAddMode = false;
     adminEditTarget = student;
-    editMode = true;
-    if (typeof window.switchMode === "function") window.switchMode("submit");
-    const gate = $("submitLoginGate"); if (gate) gate.style.display = "none";
-    const wrap = $("submitFormWrap"); if (wrap) wrap.style.display = "block";
-    hydrateProfileForm();
+    editMode = false;
+    if (typeof window.openAdminEditProfileInline === "function") {
+      window.openAdminEditProfileInline(student);
+    }
   }
   window.adminEditStudent = startAdminEdit;
+  // The inline editor calls this on cancel/close so a stale admin flag can
+  // never redirect the admin's next save onto someone else's record.
+  window._exitAdminProfileEdit = () => { adminAddMode = false; adminEditTarget = null; };
 
   const adminAddBtn = $("adminAddBtn");
   if (adminAddBtn) adminAddBtn.addEventListener("click", startAdminAdd);
