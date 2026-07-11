@@ -2,7 +2,13 @@
   "rules": {
     "students": {
       ".read": true,
-      ".write": "auth != null && auth.token.email === 'shehawey9@gmail.com'"
+      ".write": "auth != null && auth.token.email === 'shehawey9@gmail.com'",
+      "$sid": {
+        "ownerUid": {
+          ".write": "auth != null && !data.exists() && newData.val() === auth.uid && root.child('students').child($sid).child('email').val() === auth.token.email",
+          ".validate": "newData.isString()"
+        }
+      }
     },
     "projects": {
       ".read": true,
