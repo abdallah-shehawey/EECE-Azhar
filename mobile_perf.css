@@ -66,39 +66,11 @@ body {
     .orb { animation: none !important; }
 }
 
-/* ── 4. Performance — remove heavy compositing on mobile ── */
-.photo-modal-content {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    background: rgba(4, 18, 28, 0.97) !important;
-}
-
-.footer-btn {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-    background: rgba(255, 255, 255, 0.08) !important;
-}
-
-/* Kill backdrop-filter on all cards — too expensive on mid-range phones */
-.student-card,
-.project-card,
-.stat-item,
-.tabs,
-.mode-nav,
-.project-tabs,
-.home-stats-panel,
-.home-track-item,
-.home-feature,
-.home-step,
-.yearbook-search-wrapper {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-}
-
-.audio-btn {
-    backdrop-filter: none !important;
-    -webkit-backdrop-filter: none !important;
-}
+/* ── 4. Compositing ──
+   backdrop-filter (frosted glass) is intentionally kept IDENTICAL to desktop:
+   phones must render the same glassmorphism as laptops. Only the background
+   orbs keep their reduced blur above — that's invisible glow, and full-size
+   orb blur was the main scroll-glitch cause on mid-range phones. */
 
 /* Kill stagger animation on coming-soon rings — saves GPU */
 .project-coming-soon .cs-pulse-ring {
