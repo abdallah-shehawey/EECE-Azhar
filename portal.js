@@ -2158,11 +2158,12 @@ window.profileImagePath = function (name, { cover = false } = {}) {
  */
 function buildLiveRecord(data, submittedByUid) {
   if (data.type === "student") {
-    // Key by ownerUid when available so two students with the same name don't
-    // collide; fall back to the sanitized name for legacy/admin-added records.
+    // Key by ownerUid (or the submitter's uid) when available so two students
+    // with the same name never collide; the sanitized-name key is only for
+    // admin-added records with no account attached.
     return {
       node: "students",
-      key: data.editKey || data.ownerUid || sanitizeKey(data.name),
+      key: data.editKey || data.ownerUid || submittedByUid || sanitizeKey(data.name),
       payload: {
         name: data.name,
         email: data.email || "",
@@ -2177,7 +2178,9 @@ function buildLiveRecord(data, submittedByUid) {
         faculty: data.faculty || "",
         department: data.department || "",
         classYear: data.classYear || "",
-        ownerUid: data.ownerUid || "",
+        // Stamp the account link on the card so the merge pairs card↔profile
+        // by uid — the merge never matches by name (names aren't unique).
+        ownerUid: data.ownerUid || submittedByUid || "",
         social: {
           linkedin: data.linkedin || "",
           github: data.github || "",
@@ -2410,7 +2413,31 @@ async function approve(id, btn) {
   btn.disabled = true;
   btn.textContent = "…";
   try {
-    const rec = buildLiveRecord(entry.payload, entry.submittedByUid);
+    const data = { ...entry.payload };
+    // Student submissions: link the submitter's account to an existing
+    // UNCLAIMED yearbook card once, at approval time — by assigned email
+    // first, then by exact name. This is the only place a name match is
+    // allowed: the admin is looking at the submission and can reject a
+    // same-name impostor. The render-time merge deliberately never matches
+    // by name, so an unlinked old card would otherwise show up as a
+    // duplicate next to the freshly approved live profile.
+    if (data.type === "student") {
+      if (!data.email && entry.submittedByEmail) data.email = entry.submittedByEmail;
+      if (!data.ownerUid && entry.submittedByUid) data.ownerUid = entry.submittedByUid;
+      if (!data.editKey) {
+        try {
+          const snap = await get(ref(db, "students"));
+          const all = (snap.exists() && snap.val()) || {};
+          const nrm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+          const unclaimed = Object.entries(all).filter(([, s]) => s && !s.ownerUid);
+          const hit =
+            unclaimed.find(([, s]) => data.email && s.email && nrm(s.email) === nrm(data.email)) ||
+            unclaimed.find(([, s]) => nrm(s.name) === nrm(data.name));
+          if (hit) data.editKey = hit[0];
+        } catch (e) { console.warn("Card link lookup failed:", e.message); }
+      }
+    }
+    const rec = buildLiveRecord(data, entry.submittedByUid);
     // Project keys are `${category}_${leader}` — readable, but two teams with
     // the same category and leader name would silently overwrite each other.
     // A new approval never replaces an existing project; suffix instead.
@@ -2423,10 +2450,10 @@ async function approve(id, btn) {
     // record now. Pending profiles are no longer pre-written to /profiles (they'd
     // be public), so approval is what publishes them — as "live" — and future
     // self-edits then write straight through without re-approval.
-    const ownerUid = entry.payload.ownerUid || entry.submittedByUid;
-    if (entry.payload.type === "student" && ownerUid) {
+    const ownerUid = data.ownerUid || entry.submittedByUid;
+    if (data.type === "student" && ownerUid) {
       const now = Date.now();
-      const d = entry.payload;
+      const d = data;
       await set(ref(db, `profiles/${ownerUid}`), {
         uid: ownerUid,
         email: d.email || entry.submittedByEmail || "",
