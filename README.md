@@ -22,7 +22,7 @@ An interactive, single-page graduation celebration website for the **Class of 20
 | 📸 Class Yearbook | 25 students, photos, tracks, social links |
 | 📁 Graduation Projects | 5 project groups across 3 engineering categories |
 | 🎵 Music Player | Randomized ambient playlist, tap to play |
-| 🎨 Glassmorphism UI | Dark theme, blur cards, floating particles |
+| 🎨 Glassmorphism UI | Electric-engineering dark theme: circuit-board background, cyan/blue/amber accents, blur cards |
 | 📱 Mobile-Optimized | Separate performance CSS for mobile devices |
 | 📲 Installable PWA | Web manifest + service worker — add to home screen, works offline, instant repeat loads |
 | 🔗 Share | Native share sheet (mobile) with clipboard-copy fallback (desktop) |
@@ -282,10 +282,10 @@ Both functions update `classList.add('active')` on the relevant button and use `
 
 | Token | Value | Usage |
 |---|---|---|
-| Background | `#0a0a1e` | Deep space dark base |
-| Primary accent | `#8b5cf6` → `#6d28d9` | Purple gradient (default cards) |
+| Background | `#020b12` | Deep circuit-board dark base |
+| Primary accent | `#22d3ee` → `#3b82f6` | Electric cyan → blue gradient (default cards) |
 | Secondary | `#ef4444` → `#b91c1c` | Red gradient |
-| Highlight | `#ec4899` → `#be185d` | Pink gradient |
+| Highlight | `#fbbf24` → `#f59e0b` | Amber "high-voltage" gradient |
 | Glass surface | `rgba(255,255,255,0.05)` | Card backgrounds |
 | Glass border | `rgba(255,255,255,0.1)` | Card borders |
 
@@ -334,7 +334,7 @@ It applies:
     name: 'Student Full Name',
     photo: 'Pic/filename.jpg',
     track: ['Track 1', 'Track 2'],
-    color: 'linear-gradient(135deg, #8b5cf6, #6d28d9)', // avatar fallback color
+    color: 'linear-gradient(135deg, #22d3ee, #3b82f6)', // avatar fallback color
     social: {
         linkedin: 'https://linkedin.com/in/...',
         github:   'https://github.com/...',

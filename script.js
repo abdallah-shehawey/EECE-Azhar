@@ -2777,7 +2777,7 @@ function renderProjects(animate = true) {
         av.className = "member-avatar-sm-initials";
         av.style.background = student
           ? student.color
-          : "linear-gradient(135deg,#8b5cf6,#ec4899)";
+          : "linear-gradient(135deg,#22d3ee,#3b82f6)";
         av.textContent = getInitials(member.name);
         pill.appendChild(av);
       }
@@ -2952,7 +2952,7 @@ function openProjectDetailModal(project, sortedTeam) {
     if (student && student.photo) {
       avatarHtml = `<img class="pd-member-av" src="${student.photo}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span class="pd-member-av pd-member-initials" style="display:none;background:${student.color || "var(--gradient-2)"}">${initials}</span>`;
     } else {
-      avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${student ? student.color : "linear-gradient(135deg,#8b5cf6,#ec4899)"}">${initials}</span>`;
+      avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${student ? student.color : "linear-gradient(135deg,#22d3ee,#3b82f6)"}">${initials}</span>`;
     }
     return `<button type="button" class="pd-member${isLeader ? " is-leader" : ""}${student ? "" : " pd-member-static"}" data-name="${esc(m.name)}">
       ${isLeader ? '<span class="pd-leader-star">★</span>' : ""}${avatarHtml}<span class="pd-member-name">${esc(m.name)}</span>
@@ -3923,10 +3923,10 @@ function showCelebrationOverlay(tab) {
       #co-bg {
         position: absolute; inset: 0;
         background:
-          radial-gradient(ellipse 80% 60% at 20% 30%, rgba(139,92,246,0.55) 0%, transparent 65%),
-          radial-gradient(ellipse 60% 50% at 80% 70%, rgba(236,72,153,0.45) 0%, transparent 60%),
+          radial-gradient(ellipse 80% 60% at 20% 30%, rgba(34,211,238,0.55) 0%, transparent 65%),
+          radial-gradient(ellipse 60% 50% at 80% 70%, rgba(59,130,246,0.45) 0%, transparent 60%),
           radial-gradient(ellipse 50% 40% at 50% 10%, rgba(251,191,36,0.25) 0%, transparent 55%),
-          #0d0020;
+          #02101a;
         animation: co-bgPulse 4s ease-in-out infinite alternate;
       }
       @keyframes co-bgPulse {
@@ -3957,7 +3957,7 @@ function showCelebrationOverlay(tab) {
         border-radius: 28px;
         padding: clamp(2rem,5vw,3rem) clamp(1.5rem,5vw,2.5rem);
         box-shadow:
-          0 0 0 1px rgba(139,92,246,0.2),
+          0 0 0 1px rgba(34,211,238,0.2),
           0 30px 80px rgba(0,0,0,0.6),
           inset 0 1px 0 rgba(255,255,255,0.15);
         animation: co-cardIn 0.7s cubic-bezier(0.22,1,0.36,1) 0.15s both;
@@ -3997,7 +3997,7 @@ function showCelebrationOverlay(tab) {
         font-size: clamp(1.8rem,6vw,3.2rem); font-weight: 900;
         line-height: 1.2; margin-bottom: 0.6rem;
         padding: 0 0.2em 0.05em; /* prevents gradient-clip cutting last char */
-        background: linear-gradient(135deg,#fff 20%,#c4b5fd 60%,#f9a8d4 100%);
+        background: linear-gradient(135deg,#fff 20%,#a5f3fc 60%,#93c5fd 100%);
         -webkit-background-clip: text; -webkit-text-fill-color: transparent;
         background-clip: text;
         animation: co-fadeUp 0.5s ease 0.55s both;
@@ -4007,7 +4007,7 @@ function showCelebrationOverlay(tab) {
       #co-divider {
         width: 60px; height: 3px; margin: 0.8rem auto 1.1rem;
         border-radius: 2px;
-        background: linear-gradient(90deg,#8b5cf6,#ec4899,#fbbf24);
+        background: linear-gradient(90deg,#22d3ee,#3b82f6,#fbbf24);
         animation: co-fadeUp 0.5s ease 0.65s both;
       }
 
@@ -4027,7 +4027,7 @@ function showCelebrationOverlay(tab) {
       }
       #co-progress-bar {
         height: 100%; width: 100%;
-        background: linear-gradient(90deg,#8b5cf6,#ec4899,#fbbf24);
+        background: linear-gradient(90deg,#22d3ee,#3b82f6,#fbbf24);
         border-radius: 2px;
         transform-origin: left;
         animation: co-shrink ${AUTO_DISMISS_MS}ms linear 1.1s both;
@@ -4061,11 +4061,11 @@ function showCelebrationOverlay(tab) {
 
     <!-- Sparkle dots -->
     <div class="co-spark" style="width:8px;height:8px;background:#fbbf24;top:18%;left:15%;animation-duration:2.1s;animation-delay:0.3s;"></div>
-    <div class="co-spark" style="width:5px;height:5px;background:#ec4899;top:22%;right:18%;animation-duration:1.8s;animation-delay:0.8s;"></div>
-    <div class="co-spark" style="width:10px;height:10px;background:#8b5cf6;bottom:20%;left:20%;animation-duration:2.5s;animation-delay:0.1s;"></div>
+    <div class="co-spark" style="width:5px;height:5px;background:#3b82f6;top:22%;right:18%;animation-duration:1.8s;animation-delay:0.8s;"></div>
+    <div class="co-spark" style="width:10px;height:10px;background:#22d3ee;bottom:20%;left:20%;animation-duration:2.5s;animation-delay:0.1s;"></div>
     <div class="co-spark" style="width:6px;height:6px;background:#34d399;bottom:25%;right:15%;animation-duration:2.2s;animation-delay:1s;"></div>
     <div class="co-spark" style="width:4px;height:4px;background:#fff;top:35%;right:10%;animation-duration:1.6s;animation-delay:0.4s;"></div>
-    <div class="co-spark" style="width:7px;height:7px;background:#f9a8d4;top:60%;left:8%;animation-duration:2.8s;animation-delay:0.6s;"></div>
+    <div class="co-spark" style="width:7px;height:7px;background:#93c5fd;top:60%;left:8%;animation-duration:2.8s;animation-delay:0.6s;"></div>
 
     <!-- Card -->
     <div id="co-card">
@@ -4373,12 +4373,12 @@ function toggleAudio() {
 // ===== Confetti =====
 function launchConfetti() {
   const colors = [
-    "#8b5cf6",
-    "#ec4899",
+    "#22d3ee",
+    "#3b82f6",
     "#fbbf24",
     "#34d399",
     "#60a5fa",
-    "#f472b6",
+    "#38bdf8",
     "#fff",
     "#fb923c",
   ];
