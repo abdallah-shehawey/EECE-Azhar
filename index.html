@@ -106,7 +106,6 @@
             <!-- Center: section links (also used inside the mobile drawer) -->
             <nav class="navbar-links" id="navLinks" aria-label="Section navigation">
                 <button class="nav-link active" id="modeHomeBtn" data-mode="home" onclick="switchMode('home')">Home</button>
-                <button class="nav-link" id="modeCountdownBtn" data-mode="countdown" onclick="switchMode('countdown')">Countdown</button>
                 <button class="nav-link" id="modeYearbookBtn" data-mode="yearbook" onclick="switchMode('yearbook')">Yearbook</button>
                 <button class="nav-link" id="modeProjectsBtn" data-mode="projects" onclick="switchMode('projects')">GP Projects</button>
             </nav>
@@ -184,8 +183,7 @@
                 <h1 class="home-title">EECE <span class="home-title-accent">2026</span></h1>
                 <p class="home-tagline">
                     A home for engineering students to build a profile, showcase their
-                    tracks &amp; skills, share their graduation projects, and count down
-                    to the big day — together.
+                    tracks &amp; skills, and share their graduation projects — together.
                 </p>
                 <div class="home-cta">
                     <button class="home-cta-primary" id="homeProfileCta" type="button">Create your profile</button>
@@ -231,11 +229,7 @@
                         <h3>Graduation Projects</h3>
                         <p>Publish your graduation project and team so juniors and recruiters can discover what your class built.</p>
                     </article>
-                    <article class="home-feature">
-                        <div class="home-feature-icon">⏱️</div>
-                        <h3>Countdown</h3>
-                        <p>Track the time to the final exam, project discussion and graduation party — never miss a milestone.</p>
-                    </article>
+
                 </div>
             </section>
 
@@ -251,65 +245,6 @@
             </section>
         </div>
 
-        <!-- ===== MODE: COUNTDOWN ===== -->
-        <div id="mode-countdown" style="display:none;">
-            <!-- Tab Navigation -->
-            <nav class="tabs" id="tabs">
-                <button class="tab active" data-tab="exam" onclick="switchTab('exam')">
-                    Final Exam
-                </button>
-                <button class="tab" data-tab="discussion" onclick="switchTab('discussion')">
-                    Project Discussion
-                </button>
-                <button class="tab" data-tab="party" onclick="switchTab('party')">
-                    Graduation Party
-                </button>
-            </nav>
-
-            <!-- Title Section -->
-            <div class="title-section">
-                <h1 class="main-title">
-                    <span class="grad-icon" aria-hidden="true">🎓</span>
-                    Class of 2026
-                </h1>
-                <p class="subtitle">
-                    Electronics &amp; Communication Dep. 2026, Faculty of Engineering, Al-Azhar University.
-                </p>
-            </div>
-
-            <!-- Countdown Card -->
-            <div class="countdown-card">
-                <div class="card-glow"></div>
-                <div class="card-content">
-                    <p class="event-label" id="eventLabel">Final Exam: <span id="targetDateDisplay">14/06/2026, 10:00 am</span></p>
-                    <div class="countdown-grid" id="countdownGrid">
-                        <div class="countdown-item">
-                            <span class="countdown-number" id="days">00</span>
-                            <span class="countdown-label">DAYS</span>
-                        </div>
-                        <div class="countdown-item">
-                            <span class="countdown-number" id="hours">00</span>
-                            <span class="countdown-label">HOURS</span>
-                        </div>
-                        <div class="countdown-item">
-                            <span class="countdown-number" id="minutes">00</span>
-                            <span class="countdown-label">MINUTES</span>
-                        </div>
-                        <div class="countdown-item">
-                            <span class="countdown-number seconds" id="seconds">00</span>
-                            <span class="countdown-label">SECONDS</span>
-                        </div>
-                    </div>
-                    <p class="local-time" id="localTime"></p>
-                </div>
-            </div>
-
-            <!-- Celebration Message (hidden) -->
-            <div class="celebration" id="celebration" style="display: none;">
-                <h2 class="celebration-title">🎉 Time's Up! 🎉</h2>
-                <p class="celebration-text">The moment has arrived!</p>
-            </div>
-        </div>
 
         <!-- ===== MODE: YEARBOOK ===== -->
         <div id="mode-yearbook" class="yearbook-section" style="display: none;">

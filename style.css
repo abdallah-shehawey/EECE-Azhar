@@ -81,7 +81,7 @@ html {
     -webkit-text-size-adjust: 100%;   /* prevent Chrome/Safari auto font scaling */
     text-size-adjust: 100%;           /* prevent Firefox/Edge auto font scaling  */
     scrollbar-gutter: stable;         /* reserve scrollbar space — prevents layout shift every second */
-    overflow-anchor: none;            /* prevent scroll-anchor jump on countdown tick */
+    overflow-anchor: none;            /* prevent scroll-anchor jump */
 }
 
 body {
@@ -204,53 +204,7 @@ body {
     background: transparent;
 }
 
-/* ── Countdown mode: locked on desktop, natural scroll on mobile ── */
-body.mode-countdown-active {
-    min-height: 100dvh;     /* flexible: bookmarks bar in Chrome won't clip content */
-    overflow-x: hidden;     /* no horizontal scroll */
-}
 
-body.mode-countdown-active .container {
-    flex: 1;
-    min-height: 0;          /* override calc(100vh-60px) so footer stays visible */
-    overflow: clip;         /* no scroll but no clipping of card glow/border */
-    justify-content: center;
-}
-
-body.mode-countdown-active #mode-countdown {
-    flex: 1;
-    display: flex !important;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    width: 100%;
-    position: relative;
-}
-
-@media (max-width: 768px) {
-    /*
-     * MOBILE LAYOUT:
-     *   - height: auto       → body is never artificially locked to screen height
-     *   - min-height: 100dvh → body is at least the full screen height, so when
-     *                          content is SHORT the footer (margin-top:auto) can
-     *                          push all the way to the bottom of the viewport.
-     *                          When content is TALL (scroll needed), body grows
-     *                          beyond 100dvh and footer sits right after content
-     *                          with no gap.
-     */
-    body.mode-countdown-active {
-        height: auto;           /* no artificial height lock */
-        min-height: 100dvh;     /* sticky-footer: let margin-top:auto push footer down */
-        overflow-x: clip;       /* prevent glow bleed — does NOT affect scroll height */
-    }
-
-    body.mode-countdown-active .container {
-        flex: none;         /* don't grow — natural content height only */
-        min-height: 0;      /* override calc(100vh - 60px) */
-        overflow: visible;  /* no clipping of content */
-        justify-content: flex-start; /* natural top-to-bottom flow */
-    }
-}
 
 /* ===== Header / Top Navbar (full-width, sticky) ===== */
 .navbar {
@@ -727,194 +681,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     box-shadow: 0 0 20px var(--accent-glow);
 }
 
-/* ===== Countdown Card ===== */
-.countdown-card {
-    position: relative;
-    width: 100%;
-    max-width: 1200px;
-    border-radius: 28px;
-    /* Removed overflow: hidden so the glow can escape */
-    animation: fadeInUp 0.8s ease-out 0.6s backwards;
-    will-change: transform, opacity;
-}
 
-.card-glow {
-    position: absolute;
-    inset: -2px;
-    border-radius: 30px;
-    z-index: 0;
-    padding: 2px; /* Border thickness */
-    -webkit-mask: 
-        linear-gradient(#fff 0 0) content-box, 
-        linear-gradient(#fff 0 0);
-    mask: 
-        linear-gradient(#fff 0 0) content-box, 
-        linear-gradient(#fff 0 0);
-    -webkit-mask-composite: xor;
-    mask-composite: exclude;
-    pointer-events: none;
-    /* Cinematic glow effect outside the card */
-    filter: drop-shadow(0 0 10px rgba(34, 211, 238, 0.8)) drop-shadow(0 0 20px rgba(59, 130, 246, 0.4));
-}
-
-.card-glow::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 300%;
-    aspect-ratio: 1;
-    transform: translate(-50%, -50%);
-    background: conic-gradient(
-        from 0deg,
-        transparent 0%,
-        transparent 25%,
-        #22d3ee 35%,
-        #3b82f6 45%,
-        #ffffff 50%,
-        transparent 55%,
-        transparent 75%,
-        #0ea5e9 85%,
-        #22d3ee 95%,
-        #ffffff 100%
-    );
-    animation: rotateGlow 4s linear infinite;
-}
-
-@keyframes rotateGlow {
-    from { transform: translate(-50%, -50%) rotate(0deg); }
-    to { transform: translate(-50%, -50%) rotate(360deg); }
-}
-
-.card-content {
-    position: relative;
-    z-index: 1;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.05); /* very subtle inner border */
-    border-radius: 28px;
-    padding: 35px 40px;
-    backdrop-filter: blur(10px);
-    -webkit-backdrop-filter: blur(10px);
-}
-
-.event-label {
-    font-family: var(--font-secondary);
-    font-size: 1rem;
-    color: var(--text-secondary);
-    margin-bottom: 30px;
-    font-weight: 500;
-}
-
-.event-label span {
-    font-weight: 700;
-    color: var(--text-primary);
-}
-
-/* ===== Countdown Grid ===== */
-.countdown-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 20px;
-    margin-bottom: 25px;
-}
-
-.countdown-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 8px;
-    position: relative;
-}
-
-.countdown-item::after {
-    content: ':';
-    position: absolute;
-    right: -14px;
-    top: 10px;
-    font-size: 2.5rem;
-    font-weight: 700;
-    color: rgba(255, 255, 255, 0.15);
-}
-
-.countdown-item:last-child::after {
-    display: none;
-}
-
-.countdown-number {
-    display: inline-block;
-    font-size: clamp(2rem, 8vw, 4.5rem);
-    font-weight: 900;
-    line-height: 1;
-    letter-spacing: -2px;
-    padding: 0 10px;
-    background: linear-gradient(180deg, #ffffff 0%, rgba(255, 255, 255, 0.7) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    transition: all 0.3s ease;
-    text-shadow: none;
-}
-
-.countdown-number.seconds {
-    background: linear-gradient(180deg, var(--accent-light) 0%, var(--accent) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-}
-
-.countdown-label {
-    font-size: 13px;
-    font-weight: 600;
-    letter-spacing: 3px;
-    color: var(--text-muted);
-    text-transform: uppercase;
-}
-
-.local-time {
-    font-family: var(--font-secondary);
-    font-size: 14px;
-    color: var(--text-muted);
-    font-weight: 400;
-}
-
-/* ===== Celebration ===== */
-.celebration {
-    /* Absolutely positioned so it never pushes the countdown numbers up */
-    position: absolute;
-    bottom: 0;
-    left: 50%;
-    transform: translateX(-50%);
-    width: 100%;
-    text-align: center;
-    padding: 20px;
-    animation: scaleIn 0.6s ease-out;
-}
-
-@keyframes scaleIn {
-    from {
-        opacity: 0;
-        transform: scale(0.8);
-    }
-    to {
-        opacity: 1;
-        transform: scale(1);
-    }
-}
-
-.celebration-title {
-    font-size: 3rem;
-    font-weight: 900;
-    background: var(--gradient-2);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    margin-bottom: 10px;
-}
-
-.celebration-text {
-    font-size: 1.2rem;
-    color: var(--text-secondary);
-}
 
 /* ===== Mode Navigation (Top-Level) ===== */
 .mode-nav {
@@ -1920,13 +1687,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     font-style: italic;
 }
 
-/* ===== Mode Countdown section ===== */
-#mode-countdown {
-    width: 100%;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-}
+
 
 /* ===== Responsive: Yearbook ===== */
 @media (max-width: 768px) {
@@ -3015,63 +2776,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     z-index: 1;
 }
 
-.project-discussion-countdown {
-    width: min(100%, 320px);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 12px 14px;
-    margin-top: 2px;
-    background: rgba(3, 16, 26, 0.45);
-    border: 1px solid rgba(165, 243, 252, 0.18);
-    border-radius: 12px;
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-    position: relative;
-    z-index: 1;
-}
 
-.project-discussion-countdown-title {
-    font-family: var(--font-secondary);
-    font-size: 12px;
-    font-weight: 700;
-    color: #a5f3fc;
-    letter-spacing: 0.4px;
-    text-transform: uppercase;
-}
-
-.project-discussion-countdown-grid {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 8px;
-}
-
-.project-discussion-countdown-grid span {
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    padding: 8px 4px;
-    background: rgba(255, 255, 255, 0.045);
-    border: 1px solid rgba(255, 255, 255, 0.07);
-    border-radius: 9px;
-}
-
-.project-discussion-countdown-grid strong {
-    font-family: var(--font-primary);
-    font-size: 21px;
-    line-height: 1;
-    color: #f8fafc;
-    font-variant-numeric: tabular-nums;
-}
-
-.project-discussion-countdown-grid small {
-    font-family: var(--font-secondary);
-    font-size: 10px;
-    line-height: 1;
-    color: var(--text-muted);
-    text-transform: uppercase;
-}
 
 .cs-sub {
     font-family: var(--font-secondary);
@@ -3321,30 +3026,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         flex-shrink: 0;
     }
 
-    /* countdown-number already uses clamp — let it scale naturally */
 
-    .countdown-label {
-        font-size: clamp(0.6rem, 2vw, 0.75rem);
-        letter-spacing: 2px;
-    }
-
-    .countdown-item::after {
-        font-size: clamp(1.2rem, 4vw, 2rem);
-        right: -10px;
-        top: 5px;
-    }
-
-    .event-label {
-        font-size: clamp(0.75rem, 3vw, 0.875rem);
-    }
-
-    .card-content {
-        padding: 25px 20px;
-    }
-
-    .countdown-grid {
-        gap: 10px;
-    }
 
     .navbar-inner {
         padding: 10px 16px;
@@ -3471,12 +3153,6 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         padding: 3px 6px;
     }
 
-    /* countdown-number already uses clamp */
-
-    .countdown-label {
-        font-size: clamp(0.55rem, 2vw, 0.69rem);
-    }
-
     .audio-btn {
         padding: 10px 18px;
         font-size: clamp(0.8rem, 3.5vw, 0.875rem);
@@ -3488,10 +3164,6 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         flex-shrink: 0;
     }
 
-    .event-label {
-        font-size: clamp(0.688rem, 3vw, 0.813rem);
-    }
-
     .audio-hint {
         display: none;
     }
@@ -3500,17 +3172,6 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         padding: 15px 10px;
     }
 
-    .card-content {
-        padding: 20px 12px;
-    }
-
-    .countdown-grid {
-        gap: 6px;
-    }
-
-    .countdown-item::after {
-        right: -4px;
-    }
 
     .footer-btn {
         padding: 7px 11px;

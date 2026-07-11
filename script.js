@@ -2,21 +2,7 @@
 // Always start from top on page load/refresh
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
-// ===== Target Dates =====
-const EVENTS = {
-  exam: {
-    label: "Final Exam",
-    date: new Date("2026-06-14T13:00:00"), // End time is 1:00 PM
-  },
-  discussion: {
-    label: "Project Discussion",
-    date: new Date("2026-07-04T10:00:00"),
-  },
-  party: {
-    label: "Graduation Party",
-    date: new Date("2026-07-22T10:00:00"),
-  },
-};
+
 
 // ===== Markdown → HTML renderer (XSS-safe) =====
 // Written so a project's README can be pasted straight into the description
@@ -649,7 +635,7 @@ async function loadDrivePhotos() {
 
 /**
  * Pre-loads student photos in small batches during idle time while the user
- * is on the countdown page, so images are already cached when they open the Yearbook.
+ * is browsing other pages, so images are already cached when they open the Yearbook.
  *
  * Batching (10 images per idle slot) prevents the ~3 GB RAM spike caused by
  * decoding all images simultaneously. The IntersectionObserver in renderYearbook()
@@ -2765,15 +2751,6 @@ function renderProjects(animate = true) {
             <div class="cs-pulse-ring"></div>
             <span class="cs-clock">🕐</span>
             <span class="cs-text">Coming Soon</span>
-            <div class="project-discussion-countdown" aria-label="Project Discussion countdown">
-                <span class="project-discussion-countdown-title">Project Discussion</span>
-                <div class="project-discussion-countdown-grid">
-                    <span><strong data-project-countdown-unit="days">00</strong><small>Days</small></span>
-                    <span><strong data-project-countdown-unit="hours">00</strong><small>Hours</small></span>
-                    <span><strong data-project-countdown-unit="minutes">00</strong><small>Min</small></span>
-                    <span><strong data-project-countdown-unit="seconds">00</strong><small>Sec</small></span>
-                </div>
-            </div>
             <span class="cs-sub">Details will be announced shortly</span>
         `;
 
@@ -2937,7 +2914,7 @@ function renderProjects(animate = true) {
     grid.appendChild(card);
   });
 
-  updateProjectDiscussionCountdowns();
+
 }
 
 // ===== Project detail: icons + repo-link helpers =====
@@ -3366,62 +3343,9 @@ function openProjectFromId(id) {
   return true;
 }
 
-function updateProjectDiscussionCountdowns() {
-  const countdownBlocks = document.querySelectorAll(
-    ".project-discussion-countdown",
-  );
-  if (!countdownBlocks.length) return;
 
-  const discussionDate = EVENTS.discussion.date;
-  const diff = discussionDate - new Date();
 
-  if (diff <= 0) {
-    countdownBlocks.forEach((block) => {
-      block.innerHTML =
-        '<span class="project-discussion-countdown-title">Project Discussion is here</span>';
-    });
-    if (projectDiscussionCountdownInterval) {
-      clearInterval(projectDiscussionCountdownInterval);
-      projectDiscussionCountdownInterval = null;
-    }
-    return;
-  }
-
-  const parts = {
-    days: Math.floor(diff / (1000 * 60 * 60 * 24)),
-    hours: Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60)),
-    minutes: Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60)),
-    seconds: Math.floor((diff % (1000 * 60)) / 1000),
-  };
-
-  countdownBlocks.forEach((block) => {
-    Object.entries(parts).forEach(([unit, value]) => {
-      const el = block.querySelector(`[data-project-countdown-unit="${unit}"]`);
-      if (el) el.textContent = String(value).padStart(2, "0");
-    });
-  });
-}
-
-function startProjectDiscussionCountdown() {
-  updateProjectDiscussionCountdowns();
-
-  if (projectDiscussionCountdownInterval) return;
-  projectDiscussionCountdownInterval = setInterval(
-    updateProjectDiscussionCountdowns,
-    1000,
-  );
-}
-
-let currentTab = "exam";
-let currentMode = "countdown";
-let countdownInterval = null;
-let projectDiscussionCountdownInterval = null;
-let previousValues = { days: "", hours: "", minutes: "", seconds: "" };
-// Celebration window: show overlay only within 10 min of event ending
-const CELEBRATION_WINDOW_MS = 10 * 60 * 1000;
-// In-memory flag: prevents overlay showing twice in the same session
-let celebrationShown = {};
-let countUpMode = {};
+let currentMode = "home";
 
 // ===== Shared DOM Removal Watcher =====
 // One MutationObserver per grid (not one per card) to avoid hundreds of observers.
@@ -3467,7 +3391,7 @@ function _watchCardRemoval(el, gridId, onRemoved) {
 }
 
 // ===== Swipe Gesture (Mode Switching) =====
-const MODES = ["home", "countdown", "yearbook", "projects"];
+const MODES = ["home", "yearbook", "projects"];
 
 function initSwipeGesture() {
   let touchStartX = 0;
@@ -3537,7 +3461,7 @@ function initKeyboardNav() {
     // On a portal page (Submit / Approvals) the nav keys are disabled so they
     // don't yank the user out mid-form; Esc takes them back home instead.
     if (PORTAL_MODES.includes(currentMode)) {
-      if (e.key === "Escape") switchMode("countdown");
+      if (e.key === "Escape") switchMode("home");
       return;
     }
 
@@ -3550,12 +3474,9 @@ function initKeyboardNav() {
         switchMode(MODES[(idx - 1 + MODES.length) % MODES.length]);
         break;
       case "1":
-        switchMode("countdown");
-        break;
-      case "2":
         switchMode("yearbook");
         break;
-      case "3":
+      case "2":
         switchMode("projects");
         break;
       default:
@@ -3567,9 +3488,6 @@ function initKeyboardNav() {
 // ===== Initialize =====
 document.addEventListener("DOMContentLoaded", async () => {
   window.scrollTo(0, 0);
-  startCountdown();
-  startProjectDiscussionCountdown();
-  updateLocalTime();
   initAudio();
   initSwipeGesture(); // Init immediately — no need to wait for Firebase
   initKeyboardNav();
@@ -3666,7 +3584,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   // its own base, leaving nothing underneath, so Back exits the site) and never
   // a transient overlay ("student") or portal page. Anything else falls back to
   // the yearbook so there is always a section beneath the profile entry.
-  const BASE_SECTIONS = ["home", "countdown", "yearbook", "projects"];
+  const BASE_SECTIONS = ["home", "yearbook", "projects"];
   let startMode;
   if (isProfilePath) {
     startMode = (savedProfile && BASE_SECTIONS.includes(savedProfile.from)) ? savedProfile.from : "yearbook";
@@ -3765,7 +3683,7 @@ const PORTAL_MODES = ["submit", "admin"];
 // and refreshing lands on the same view. The server rewrites unknown paths
 // back to index.html (see vercel.json), and we resolve the path → mode here.
 // Home is the root "/", never "/home", so the canonical URL stays clean.
-const VALID_MODES = ["home", "countdown", "yearbook", "projects", "submit", "admin", "profile"];
+const VALID_MODES = ["home", "yearbook", "projects", "submit", "admin", "profile"];
 
 // `profile` is a full-page view (like yearbook/projects), not an overlay. Its URL
 // carries the student id and an optional /edit suffix, both derived from the
@@ -3879,7 +3797,6 @@ function switchMode(mode, fromHistory = false) {
   // Show/hide sections (submit & admin are added by portal.js feature)
   const sections = {
     home: document.getElementById("mode-home"),
-    countdown: document.getElementById("mode-countdown"),
     yearbook: document.getElementById("mode-yearbook"),
     projects: document.getElementById("mode-projects"),
     submit: document.getElementById("mode-submit"),
@@ -3890,473 +3807,58 @@ function switchMode(mode, fromHistory = false) {
     if (el) el.style.display = "none";
   });
 
-  if (mode === "countdown") {
-    document.body.classList.add("mode-countdown-active");
-    window.scrollTo(0, 0);
-    sections.countdown.style.display = "flex";
-  } else {
-    document.body.classList.remove("mode-countdown-active");
-    window.scrollTo(0, 0);
-    if (mode === "home" && sections.home) {
-      sections.home.style.display = "block";
-      renderHomeStats();
-    } else if (mode === "yearbook") {
-      sections.yearbook.style.display = "block";
-      // Fresh entry from another section (nav link / swipe) → start clean.
-      // A history replay (Back/Forward, e.g. returning from a profile) keeps
-      // the previous search + filters so the user lands where they left off.
-      // Either way we only re-render from the in-memory cache — never refetch.
-      if (!fromHistory && prevMode !== "yearbook") {
-        document.getElementById("yearbookSearch").value = "";
-        currentSearchQuery = "";
-        FILTER_DIMENSIONS.forEach((dim) => yearbookFilter[dim.key].clear());
-        buildFilterPanel();
-      }
-      // Returning via Back/Forward (from a card or profile) → no entrance
-      // animation. Fresh entry from another section → animate the grid in.
-      applyFilters(!fromHistory);
-    } else if (mode === "projects") {
-      sections.projects.style.display = "block";
-      // Fresh entry from another section → start clean (clear search + filters).
-      // Back/Forward (returning from a project's member profile) keeps the search,
-      // filters and category so the user lands exactly where they left off.
-      if (!fromHistory && prevMode !== "projects") {
-        const ps = document.getElementById("projectSearch");
-        if (ps) ps.value = "";
-        currentProjectSearch = "";
-        FILTER_DIMENSIONS.forEach((dim) => projectFilter[dim.key].clear());
-      }
-      buildProjectFilterPanel();
-      // Fresh entry → animate the grid in; Back/Forward (returning from a card)
-      // → no animation, so it doesn't look like you're "entering" again.
-      renderProjects(!fromHistory);
-    } else if (mode === "submit" && sections.submit) {
-      sections.submit.style.display = "block";
-    } else if (mode === "admin" && sections.admin) {
-      sections.admin.style.display = "block";
-    } else if (mode === "profile" && sections.profile) {
-      // The DOM is populated by openFullProfile() before it calls switchMode().
-      sections.profile.style.display = "block";
+  window.scrollTo(0, 0);
+  if (mode === "home" && sections.home) {
+    sections.home.style.display = "block";
+    renderHomeStats();
+  } else if (mode === "yearbook") {
+    sections.yearbook.style.display = "block";
+    // Fresh entry from another section (nav link / swipe) → start clean.
+    // A history replay (Back/Forward, e.g. returning from a profile) keeps
+    // the previous search + filters so the user lands where they left off.
+    // Either way we only re-render from the in-memory cache — never refetch.
+    if (!fromHistory && prevMode !== "yearbook") {
+      document.getElementById("yearbookSearch").value = "";
+      currentSearchQuery = "";
+      FILTER_DIMENSIONS.forEach((dim) => yearbookFilter[dim.key].clear());
+      buildFilterPanel();
     }
-  }
-}
-
-// ===== Tab Switching =====
-function switchTab(tab) {
-  currentTab = tab;
-
-  // Update active tab styling
-  document
-    .querySelectorAll(".tab")
-    .forEach((t) => t.classList.remove("active"));
-  document.querySelector(`[data-tab="${tab}"]`).classList.add("active");
-
-  // Reset previous values to force update
-  previousValues = { days: "", hours: "", minutes: "", seconds: "" };
-
-  startCountdown();
-}
-
-// ===== Start Countdown =====
-function startCountdown() {
-  if (countdownInterval) clearInterval(countdownInterval);
-
-  updateCountdown();
-  countdownInterval = setInterval(updateCountdown, 1000);
-}
-
-// ===== Celebration overlay =====
-function showCelebrationOverlay(tab) {
-  if (celebrationShown[tab]) return;
-  celebrationShown[tab] = true;
-
-  const messages = {
-    exam: {
-      icon: "🎓",
-      badge: "DONE!",
-      title: "Congratulations!",
-      en: "The Final Exam is officially OVER.",
-      tag: "Class of 2026",
-    },
-    discussion: {
-      icon: "🏆",
-      badge: "DONE!",
-      title: "Congratulations!",
-      en: "Project Discussion is officially complete.",
-      tag: "Class of 2026",
-    },
-    party: {
-      icon: "🥳",
-      badge: "GRADUATED!",
-      title: "Happy Graduation!",
-      en: "This is YOUR day. You earned every second of it.",
-      tag: "Class of 2026",
-    },
-  };
-
-  const msg = messages[tab] || messages.exam;
-  const AUTO_DISMISS_MS = 7000;
-
-  const overlay = document.createElement("div");
-  overlay.id = "celebrationOverlay";
-
-  overlay.innerHTML = `
-    <style>
-      @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;900&display=swap');
-
-      #celebrationOverlay {
-        position: fixed; inset: 0; z-index: 9999;
-        display: flex; align-items: center; justify-content: center;
-        padding: 1.5rem;
-        font-family: 'Inter', sans-serif;
-        overflow: hidden;
-        animation: co-bgIn 0.5s cubic-bezier(0.22,1,0.36,1) both;
-      }
-
-      /* Animated mesh background */
-      #co-bg {
-        position: absolute; inset: 0;
-        background:
-          radial-gradient(ellipse 80% 60% at 20% 30%, rgba(34,211,238,0.55) 0%, transparent 65%),
-          radial-gradient(ellipse 60% 50% at 80% 70%, rgba(59,130,246,0.45) 0%, transparent 60%),
-          radial-gradient(ellipse 50% 40% at 50% 10%, rgba(251,191,36,0.25) 0%, transparent 55%),
-          #02101a;
-        animation: co-bgPulse 4s ease-in-out infinite alternate;
-      }
-      @keyframes co-bgPulse {
-        from { filter: brightness(1); }
-        to   { filter: brightness(1.12); }
-      }
-
-      /* Floating rings */
-      .co-ring {
-        position: absolute; border-radius: 50%;
-        border: 1.5px solid rgba(255,255,255,0.07);
-        animation: co-ringGrow linear infinite;
-        pointer-events: none;
-      }
-      @keyframes co-ringGrow {
-        from { transform: scale(0.3); opacity: 0.6; }
-        to   { transform: scale(2.5); opacity: 0; }
-      }
-
-      /* Glass card */
-      #co-card {
-        position: relative; z-index: 2;
-        max-width: 520px; width: 100%;
-        background: rgba(255,255,255,0.06);
-        backdrop-filter: blur(24px) saturate(180%);
-        -webkit-backdrop-filter: blur(24px) saturate(180%);
-        border: 1px solid rgba(255,255,255,0.14);
-        border-radius: 28px;
-        padding: clamp(2rem,5vw,3rem) clamp(1.5rem,5vw,2.5rem);
-        box-shadow:
-          0 0 0 1px rgba(34,211,238,0.2),
-          0 30px 80px rgba(0,0,0,0.6),
-          inset 0 1px 0 rgba(255,255,255,0.15);
-        animation: co-cardIn 0.7s cubic-bezier(0.22,1,0.36,1) 0.15s both;
-        text-align: center;
-      }
-      @keyframes co-bgIn    { from{opacity:0;} to{opacity:1;} }
-      @keyframes co-cardIn  { from{opacity:0;transform:translateY(40px) scale(0.94);} to{opacity:1;transform:none;} }
-
-      /* Badge */
-      #co-badge {
-        display: inline-block;
-        background: linear-gradient(135deg,#fbbf24,#f59e0b);
-        color: #1a0a00; font-weight: 800; font-size: 0.72rem;
-        letter-spacing: 0.14em; text-transform: uppercase;
-        padding: 0.3rem 1rem; border-radius: 50px;
-        margin-bottom: 1.4rem;
-        animation: co-fadeUp 0.5s ease 0.4s both;
-        box-shadow: 0 0 20px rgba(251,191,36,0.4);
-      }
-
-      /* Icon */
-      #co-icon {
-        font-size: clamp(3.5rem,10vw,5.5rem);
-        display: block; margin-bottom: 0.6rem;
-        animation: co-iconBounce 2.4s ease-in-out 0.5s infinite;
-        filter: drop-shadow(0 0 18px rgba(251,191,36,0.5));
-        line-height: 1;
-      }
-      @keyframes co-iconBounce {
-        0%,100%{transform:translateY(0) scale(1);}
-        40%{transform:translateY(-14px) scale(1.08);}
-        60%{transform:translateY(-6px) scale(1.04);}
-      }
-
-      /* Title */
-      #co-title {
-        font-size: clamp(1.8rem,6vw,3.2rem); font-weight: 900;
-        line-height: 1.2; margin-bottom: 0.6rem;
-        padding: 0 0.2em 0.05em; /* prevents gradient-clip cutting last char */
-        background: linear-gradient(135deg,#fff 20%,#a5f3fc 60%,#93c5fd 100%);
-        -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-        background-clip: text;
-        animation: co-fadeUp 0.5s ease 0.55s both;
-      }
-
-      /* Divider */
-      #co-divider {
-        width: 60px; height: 3px; margin: 0.8rem auto 1.1rem;
-        border-radius: 2px;
-        background: linear-gradient(90deg,#22d3ee,#3b82f6,#fbbf24);
-        animation: co-fadeUp 0.5s ease 0.65s both;
-      }
-
-      /* Subtitle EN */
-      #co-en {
-        font-size: clamp(0.95rem,3vw,1.2rem); font-weight: 400;
-        color: rgba(255,255,255,0.85); margin-bottom: 0.5rem;
-        animation: co-fadeUp 0.5s ease 0.75s both;
-      }
-
-      /* Progress bar */
-      #co-progress-wrap {
-        width: 100%; height: 3px;
-        background: rgba(255,255,255,0.1);
-        border-radius: 2px; overflow: hidden;
-        animation: co-fadeUp 0.4s ease 1s both;
-      }
-      #co-progress-bar {
-        height: 100%; width: 100%;
-        background: linear-gradient(90deg,#22d3ee,#3b82f6,#fbbf24);
-        border-radius: 2px;
-        transform-origin: left;
-        animation: co-shrink ${AUTO_DISMISS_MS}ms linear 1.1s both;
-      }
-      @keyframes co-shrink { from{transform:scaleX(1);} to{transform:scaleX(0);} }
-
-
-      /* Sparkle dots */
-      .co-spark {
-        position: absolute; border-radius: 50%;
-        pointer-events: none;
-        animation: co-sparkAnim ease-in-out infinite;
-      }
-      @keyframes co-sparkAnim {
-        0%,100%{opacity:0.15;transform:scale(0.7);}
-        50%{opacity:0.9;transform:scale(1.2);}
-      }
-
-      @keyframes co-fadeUp {
-        from{opacity:0;transform:translateY(16px);}
-        to{opacity:1;transform:none;}
-      }
-    </style>
-
-    <div id="co-bg"></div>
-
-    <!-- Floating rings -->
-    <div class="co-ring" style="width:300px;height:300px;top:50%;left:50%;margin:-150px 0 0 -150px;animation-duration:5s;animation-delay:0s;"></div>
-    <div class="co-ring" style="width:500px;height:500px;top:50%;left:50%;margin:-250px 0 0 -250px;animation-duration:7s;animation-delay:1.5s;"></div>
-    <div class="co-ring" style="width:700px;height:700px;top:50%;left:50%;margin:-350px 0 0 -350px;animation-duration:9s;animation-delay:0.8s;"></div>
-
-    <!-- Sparkle dots -->
-    <div class="co-spark" style="width:8px;height:8px;background:#fbbf24;top:18%;left:15%;animation-duration:2.1s;animation-delay:0.3s;"></div>
-    <div class="co-spark" style="width:5px;height:5px;background:#3b82f6;top:22%;right:18%;animation-duration:1.8s;animation-delay:0.8s;"></div>
-    <div class="co-spark" style="width:10px;height:10px;background:#22d3ee;bottom:20%;left:20%;animation-duration:2.5s;animation-delay:0.1s;"></div>
-    <div class="co-spark" style="width:6px;height:6px;background:#34d399;bottom:25%;right:15%;animation-duration:2.2s;animation-delay:1s;"></div>
-    <div class="co-spark" style="width:4px;height:4px;background:#fff;top:35%;right:10%;animation-duration:1.6s;animation-delay:0.4s;"></div>
-    <div class="co-spark" style="width:7px;height:7px;background:#93c5fd;top:60%;left:8%;animation-duration:2.8s;animation-delay:0.6s;"></div>
-
-    <!-- Card -->
-    <div id="co-card">
-      <div id="co-badge">${msg.tag}</div>
-      <span id="co-icon">${msg.icon}</span>
-      <div id="co-title">${msg.title}</div>
-      <div id="co-divider"></div>
-      <div id="co-en">${msg.en}</div>
-      <div id="co-progress-wrap">
-        <div id="co-progress-bar"></div>
-      </div>
-    </div>
-  `;
-
-  document.body.appendChild(overlay);
-
-  // Confetti bursts
-  launchConfetti();
-  setTimeout(launchConfetti, 900);
-  setTimeout(launchConfetti, 1800);
-
-  // Auto-dismiss
-  setTimeout(dismissCelebration, AUTO_DISMISS_MS + 1100);
-}
-
-function dismissCelebration() {
-  const overlay = document.getElementById("celebrationOverlay");
-  if (!overlay) return;
-
-  overlay.style.transition = "opacity 0.6s ease, transform 0.6s ease";
-  overlay.style.opacity = "0";
-  overlay.style.transform = "scale(1.04)";
-
-  // Switch to count-up for current tab
-  countUpMode[currentTab] = true;
-
-  startCountdown();
-
-  setTimeout(() => {
-    overlay.remove();
-    window.scrollTo({ top: 0, behavior: "instant" });
-  }, 650);
-}
-
-// ===== Update Countdown =====
-function updateCountdown() {
-  updateProjectDiscussionCountdowns();
-
-  const event = EVENTS[currentTab];
-  const targetDate = event.date;
-
-  // Update event label
-  const eventLabel = document.getElementById("eventLabel");
-  const targetDisplay = document.getElementById("targetDateDisplay");
-
-  if (!targetDate) {
-    eventLabel.textContent = "Select a date and time above";
-    targetDisplay.textContent = "";
-    document.getElementById("days").textContent = "00";
-    document.getElementById("hours").textContent = "00";
-    document.getElementById("minutes").textContent = "00";
-    document.getElementById("seconds").textContent = "00";
-    return;
-  }
-
-  // Format display date
-  const options = {
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  };
-  const formattedDate = targetDate.toLocaleString("en-GB", options);
-
-  const now = new Date();
-  const diff = targetDate - now;
-
-  if (diff <= 0) {
-    // ── Event has passed ──
-    const elapsed = Math.abs(diff); // ms since event ended
-
-    if (!celebrationShown[currentTab] && elapsed <= CELEBRATION_WINDOW_MS) {
-      // Within the 10-minute celebration window → show overlay
-      showCelebrationOverlay(currentTab);
-      // Pause interval — will restart on overlay dismissal
-      clearInterval(countdownInterval);
-      countdownInterval = null;
-      return;
+    // Returning via Back/Forward (from a card or profile) → no entrance
+    // animation. Fresh entry from another section → animate the grid in.
+    applyFilters(!fromHistory);
+  } else if (mode === "projects") {
+    sections.projects.style.display = "block";
+    // Fresh entry from another section → start clean (clear search + filters).
+    // Back/Forward (returning from a project's member profile) keeps the search,
+    // filters and category so the user lands exactly where they left off.
+    if (!fromHistory && prevMode !== "projects") {
+      const ps = document.getElementById("projectSearch");
+      if (ps) ps.value = "";
+      currentProjectSearch = "";
+      FILTER_DIMENSIONS.forEach((dim) => projectFilter[dim.key].clear());
     }
-
-    // ── COUNT-UP mode ──
-    // (elapsed already computed above)
-    const days = Math.floor(elapsed / (1000 * 60 * 60 * 24));
-    const hours = Math.floor(
-      (elapsed % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60),
-    );
-    const minutes = Math.floor((elapsed % (1000 * 60 * 60)) / (1000 * 60));
-    const seconds = Math.floor((elapsed % (1000 * 60)) / 1000);
-
-    const daysStr = String(days).padStart(2, "0");
-    const hoursStr = String(hours).padStart(2, "0");
-    const minutesStr = String(minutes).padStart(2, "0");
-    const secondsStr = String(seconds).padStart(2, "0");
-
-    const skip = _countdownFirstRender;
-    animateNumber("days", daysStr, previousValues.days, skip);
-    animateNumber("hours", hoursStr, previousValues.hours, skip);
-    animateNumber("minutes", minutesStr, previousValues.minutes, skip);
-    animateNumber("seconds", secondsStr, previousValues.seconds, skip);
-    _countdownFirstRender = false;
-
-    previousValues = {
-      days: daysStr,
-      hours: hoursStr,
-      minutes: minutesStr,
-      seconds: secondsStr,
-    };
-
-    // Label changes to count-up
-    const countUpLabels = {
-      exam: "Time since Final Exam ended",
-      discussion: "Time since Project Discussion",
-      party: "Time since Graduation Party",
-    };
-    eventLabel.innerHTML = `🎉 ${countUpLabels[currentTab] || "Time since event"}: <span>${formattedDate}</span>`;
-
-    updateLocalTime();
-    return;
-  }
-
-  // ── Normal countdown ──
-  eventLabel.innerHTML = `${event.label}: <span>${formattedDate}</span>`;
-
-  const days = Math.floor(diff / (1000 * 60 * 60 * 24));
-  const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-  const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
-  const seconds = Math.floor((diff % (1000 * 60)) / 1000);
-
-  const daysStr = String(days).padStart(2, "0");
-  const hoursStr = String(hours).padStart(2, "0");
-  const minutesStr = String(minutes).padStart(2, "0");
-  const secondsStr = String(seconds).padStart(2, "0");
-
-  // Animate number changes (skip animation on very first render to avoid 00→real flash)
-  const skip = _countdownFirstRender;
-  animateNumber("days", daysStr, previousValues.days, skip);
-  animateNumber("hours", hoursStr, previousValues.hours, skip);
-  animateNumber("minutes", minutesStr, previousValues.minutes, skip);
-  animateNumber("seconds", secondsStr, previousValues.seconds, skip);
-  _countdownFirstRender = false;
-
-  previousValues = {
-    days: daysStr,
-    hours: hoursStr,
-    minutes: minutesStr,
-    seconds: secondsStr,
-  };
-
-  updateLocalTime();
-}
-
-// ===== Animate Number =====
-let _countdownFirstRender = true; // skip flip animation on very first tick
-
-function animateNumber(id, newValue, oldValue, skipAnimation = false) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  if (skipAnimation) {
-    // Write immediately with no animation — used on first render
-    el.textContent = newValue;
-    return;
-  }
-  if (newValue !== oldValue) {
-    el.textContent = newValue;
-    el.classList.remove("number-changed");
-    void el.offsetWidth; // trigger reflow
-    el.classList.add("number-changed");
+    buildProjectFilterPanel();
+    // Fresh entry → animate the grid in; Back/Forward (returning from a card)
+    // → no animation, so it doesn't look like you're "entering" again.
+    renderProjects(!fromHistory);
+  } else if (mode === "submit" && sections.submit) {
+    sections.submit.style.display = "block";
+  } else if (mode === "admin" && sections.admin) {
+    sections.admin.style.display = "block";
+  } else if (mode === "profile" && sections.profile) {
+    // The DOM is populated by openFullProfile() before it calls switchMode().
+    sections.profile.style.display = "block";
   }
 }
 
-// ===== Update Local Time =====
-function updateLocalTime() {
-  const now = new Date();
-  const options = {
-    month: "numeric",
-    day: "numeric",
-    year: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-  };
-  document.getElementById("localTime").textContent =
-    "Local time: " + now.toLocaleString("en-GB", options);
-}
+
+
+// (Countdown section removed — no countdown functions needed)
+
+// Placeholder to prevent errors if any stale code calls these:
+function switchTab() {}
+function startCountdown() {}
+
 
 // ===== Audio Playlist =====
 const audioFiles = [
@@ -4555,7 +4057,7 @@ function shareSite() {
     location.origin + location.pathname;
   const shareData = {
     title: "EECE — Class of 2026",
-    text: "EECE Class of 2026 — countdown, class yearbook & graduation projects 🎓",
+    text: "EECE Class of 2026 — class yearbook & graduation projects 🎓",
     url: canonical,
   };
 

@@ -30,8 +30,7 @@ body {
 
 /* ── 2. Kill horizontal scroll from animated glow elements ── */
 .card-glow,
-.card-glow::before,
-.countdown-card {
+.card-glow::before {
     /* Contain the rotating 300%-wide conic gradient inside the card */
     max-width: 100%;
 }
@@ -78,13 +77,7 @@ body {
     opacity: 0.12;
 }
 
-/* ── 4b. Event label — smaller on mobile so full date fits without orphaned "pm" ── */
-/* px values (not rem) so browser font-scale setting doesn't cause a size-jump flash */
-.event-label {
-    font-size: clamp(11px, 3vw, 14px);
-    -webkit-text-size-adjust: none;
-    text-size-adjust: none;
-}
+
 
 /* ── 5. Disable hover transforms on touch devices (causes repaints on tap) ── */
 
@@ -195,14 +188,6 @@ html {
     }
 }
 
-/* ── 12. Countdown card — tighter on small screens ── */
-.card-content {
-    padding: 20px 14px;
-}
-
-.event-label {
-    margin-bottom: 18px;
-}
 
 /* ── 13. Yearbook search — full width ── */
 .yearbook-search-wrapper {
