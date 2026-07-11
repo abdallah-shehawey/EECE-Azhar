@@ -43,9 +43,11 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      // add() each URL separately: addAll() is atomic, so one 404 in the list
+      // would throw away the whole precache — and the old trailing .catch then
+      // swallowed skipWaiting() with it, leaving the previous SW in control.
+      .then((cache) => Promise.allSettled(PRECACHE_URLS.map((u) => cache.add(u))))
       .then(() => self.skipWaiting())
-      .catch(() => {}) // a single 404 in the list must not abort the whole install
   );
 });
 

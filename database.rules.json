@@ -23,7 +23,7 @@
     "profiles": {
       ".read": true,
       "$uid": {
-        ".write": "auth != null && (auth.uid === $uid || auth.token.email === 'shehawey9@gmail.com')",
+        ".write": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || (auth.uid === $uid && (!newData.exists() || newData.child('status').val() !== 'live' || data.child('status').val() === 'live' || (newData.child('claimKey').isString() && root.child('students').child(newData.child('claimKey').val()).child('ownerUid').val() === auth.uid))))",
         ".validate": "newData.hasChildren(['uid','name'])"
       }
     },
@@ -31,7 +31,7 @@
       ".read": "auth != null && auth.token.email === 'shehawey9@gmail.com'",
       "$id": {
         ".read": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || data.child('submittedByUid').val() === auth.uid)",
-        ".write": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || (!data.exists() && newData.child('submittedByUid').val() === auth.uid))",
+        ".write": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || ((!data.exists() || data.child('submittedByUid').val() === auth.uid) && (!newData.exists() || newData.child('submittedByUid').val() === auth.uid)))",
         ".validate": "newData.hasChildren(['type','status','submittedByUid','payload'])"
       }
     }

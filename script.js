@@ -94,7 +94,14 @@ function renderMarkdown(raw) {
     );
 
     s = emph(s);
-    return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => held[+i]);
+    // Held HTML can itself contain placeholders — a badge is an image INSIDE a
+    // link, a link label can be a code span — so one substitution pass leaves
+    // bare \u0000N\u0000 markers in the output. Keep unwrapping until none
+    // remain; each hold only references earlier holds, so depth <= held.length.
+    for (let pass = 0; pass <= held.length && /\u0000\d+\u0000/.test(s); pass++) {
+      s = s.replace(/\u0000(\d+)\u0000/g, (_m, i) => held[+i]);
+    }
+    return s;
   }
 
   const lines = String(raw).replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
@@ -688,31 +695,47 @@ function getInitials(name) {
     .toUpperCase();
 }
 
+// Social values are author input stored in the DB and rendered into hrefs for
+// every visitor, so they must come out as real http(s) URLs or not at all —
+// a stored `javascript:` (or a quote that breaks out of the attribute) must
+// never survive to the DOM. Returns "" for anything that isn't http(s).
+function safeExternalUrl(v) {
+  const s = String(v || "").trim();
+  if (!s) return "";
+  try {
+    const u = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    return u.protocol === "http:" || u.protocol === "https:" ? u.href : "";
+  } catch (_) {
+    return "";
+  }
+}
+
 const SOCIAL_CONFIG = {
   linkedin: {
     icon: "icons/linkedin.svg",
     title: "LinkedIn",
-    buildUrl: (v) => v,
+    buildUrl: safeExternalUrl,
   },
   whatsapp: {
     icon: "icons/whatsapp(1).png",
     title: "WhatsApp",
-    buildUrl: (v) => `https://wa.me/${v.replace(/\D/g, "")}`,
+    buildUrl: (v) => `https://wa.me/${String(v).replace(/\D/g, "")}`,
   },
   facebook: {
     icon: "icons/facebook.svg",
     title: "Facebook",
-    buildUrl: (v) => v,
+    buildUrl: safeExternalUrl,
   },
-  github: { icon: "icons/github.svg", title: "GitHub", buildUrl: (v) => v },
+  github: { icon: "icons/github.svg", title: "GitHub", buildUrl: safeExternalUrl },
   instagram: {
     icon: "icons/instagram.svg",
     title: "Instagram",
-    buildUrl: (v) => v,
+    buildUrl: safeExternalUrl,
   },
   email: {
     icon: "icons/email.svg",
     title: "Email",
+    // mailto's scheme is fixed here; esc() at the emit site handles quoting.
     buildUrl: (v) => `mailto:${v}`,
   },
 };
@@ -874,8 +897,10 @@ function openPhotoModal(student) {
         if (!value) return "";
         const cfg = SOCIAL_CONFIG[platform];
         if (!cfg) return "";
+        const href = cfg.buildUrl(value);
+        if (!href) return ""; // value didn't normalise to a real URL — drop the button
         return `
-                <a class="social-btn social-${esc(platform)}" href="${esc(cfg.buildUrl(value))}" target="_blank" rel="noopener noreferrer" title="${esc(cfg.title)}">
+                <a class="social-btn social-${esc(platform)}" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(cfg.title)}">
                     <img src="${esc(cfg.icon)}" alt="${esc(cfg.title)}" class="social-icon" />
                 </a>
             `;
@@ -1231,7 +1256,9 @@ function openFullProfile(student, opts = {}) {
     if (!value) return "";
     const cfg = SOCIAL_CONFIG[platform];
     if (!cfg) return "";
-    return `<a class="social-btn social-${platform}" href="${cfg.buildUrl(value)}" target="_blank" rel="noopener noreferrer" title="${cfg.title}"><img src="${cfg.icon}" alt="${cfg.title}" class="social-icon" /></a>`;
+    const href = cfg.buildUrl(value);
+    if (!href) return ""; // value didn't normalise to a real URL — drop the button
+    return `<a class="social-btn social-${esc(platform)}" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="${esc(cfg.title)}"><img src="${esc(cfg.icon)}" alt="${esc(cfg.title)}" class="social-icon" /></a>`;
   }).join("");
   fpBlock("fpSocialWrap", "fpSocial", socialHtml);
 
@@ -1950,9 +1977,11 @@ function renderYearbook(list = STUDENTS, animate = true) {
         const cfg = SOCIAL_CONFIG[platform];
         if (!cfg) return;
 
+        const href = cfg.buildUrl(value);
+        if (!href) return; // value didn't normalise to a real URL — drop the button
         const a = document.createElement("a");
         a.className = `social-btn social-${platform}`;
-        a.href = cfg.buildUrl(value);
+        a.href = href;
         a.target = "_blank";
         a.rel = "noopener noreferrer";
         a.title = cfg.title;

@@ -412,6 +412,19 @@ function sanitiseFileName(original) {
   return `${clean || "photo"}.${ext}`;
 }
 
+/**
+ * Headers for /api/upload calls. The API only serves signed-in members (it
+ * verifies this Firebase ID token server-side), so every upload/delete must
+ * carry it — an anonymous request gets a 401.
+ */
+async function apiAuthHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  try {
+    if (auth.currentUser) headers.Authorization = `Bearer ${await auth.currentUser.getIdToken()}`;
+  } catch (_) { /* no token → the request 401s and surfaces as a save error */ }
+  return headers;
+}
+
 /** Fire an admin notification email (best-effort — never blocks the user). */
 async function notifyAdmin(payload) {
   try {
@@ -527,24 +540,33 @@ onAuthStateChanged(auth, async (user) => {
     // live profile — as if they'd registered it themselves — and persist the
     // link (ownerUid) so it sticks. Brand-new users just create a profile.
     if (!myProfile) {
-      const card = findClaimableCard(user.email);
+      const card = findClaimableCard(user.email, await studentsForClaim());
       if (card) {
-        myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid };
+        const realKey = card._key || sanitizeKey(card.name);
+        // Stamp the card's ownerUid FIRST (by its REAL Firebase key — set by
+        // mergeStudentSources) so it isn't matched again. Best-effort on its
+        // own: the rules validate this write against the card's assigned email.
+        try {
+          if (card.ownerUid !== user.uid) {
+            await set(ref(db, `students/${realKey}/ownerUid`), user.uid);
+          }
+        } catch (e) {
+          console.warn("ownerUid stamp failed (are the latest rules published?):", e.message);
+        }
+        // claimKey is what authorises this live write in the rules: a profile
+        // may only go straight to "live" when students/<claimKey>/ownerUid is
+        // the caller — i.e. the admin pre-assigned them this card by email.
+        myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid, claimKey: realKey };
         try {
           await set(ref(db, `profiles/${user.uid}`), {
             ...myProfile,
             createdAt: Date.now(),
             updatedAt: Date.now(),
           });
-          // Tag the legacy card (by its REAL Firebase key) with the owner so it
-          // isn't matched again. _key is set by mergeStudentSources.
-          const realKey = card._key || sanitizeKey(card.name);
-          if (card.ownerUid !== user.uid) {
-            await set(ref(db, `students/${realKey}/ownerUid`), user.uid);
-          }
           if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
         } catch (e) {
           console.warn("Auto-link card failed:", e.message);
+          myProfile = null; // nothing persisted — don't pretend they're linked
         }
       }
     }
@@ -593,12 +615,33 @@ onAuthStateChanged(auth, async (user) => {
  * is verified by Google and assigned by the admin, so it's the only safe key.
  * Someone with no matching card simply creates their own profile instead.
  */
-function findClaimableCard(email) {
-  if (!Array.isArray(window.STUDENTS)) return null;
+function findClaimableCard(email, students) {
+  if (!Array.isArray(students)) return null;
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
   const e = norm(email);
   if (!e) return null;
-  return window.STUDENTS.find((s) => !s.ownerUid && norm(s.email) === e) || null;
+  return students.find((s) => !s.ownerUid && norm(s.email) === e) || null;
+}
+
+/**
+ * The yearbook data used for claiming. window.STUDENTS is filled by script.js's
+ * own (async, retrying) fetch — auth usually resolves FIRST, and the old code
+ * silently found no card and dropped the user on a blank create form. Fetch
+ * /students directly instead when the merged list isn't ready yet; /students is
+ * public-read and this needs only email/ownerUid/name/_key.
+ */
+async function studentsForClaim() {
+  if (Array.isArray(window.STUDENTS) && window.STUDENTS.length) return window.STUDENTS;
+  try {
+    const res = await fetch(`${firebaseConfig.databaseURL}/students.json`);
+    const data = await res.json();
+    if (!data) return [];
+    return Array.isArray(data)
+      ? data.map((s, i) => (s ? { ...s, _key: String(i) } : null)).filter(Boolean)
+      : Object.entries(data).map(([k, s]) => ({ ...s, _key: k }));
+  } catch (_) {
+    return [];
+  }
 }
 
 /** Build a myProfile-shaped object from a legacy /students record (for claiming). */
@@ -1591,7 +1634,7 @@ function initSubmissionForm() {
     setProgress(35);
     const res = await fetch("/api/upload", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: await apiAuthHeaders(),
       body: JSON.stringify({ fileBase64, filename, mimeType: file.type || "image/webp" }),
     });
     let json;
@@ -1795,16 +1838,22 @@ function initSubmissionForm() {
       // target when editing someone else, otherwise the signed-in user's profile.
       const existing = adminEditTarget || myProfile;
       // Keep the existing photo if the user didn't pick a new one (edit mode).
+      // New uploads get a timestamped key (same scheme as profileImagePath):
+      // a bare first name meant two students called "Ahmed" overwrote each
+      // other's photo, and replacing your own photo fought the CDN cache.
+      const stamp = Date.now().toString(36);
       if (formState.photoFile) {
         const firstName = inputName.value.trim().split(/\s+/)[0];
-        formState.photoPath = sanitiseFileName(`${firstName}.webp`);
+        formState.photoPath = sanitiseFileName(`${firstName}-${stamp}.webp`);
+        formState._replacedPhoto = (existing && existing.photo && !String(existing.photo).startsWith("http")) ? existing.photo : "";
       } else if (existing && existing.photo) {
         formState.photoPath = existing.photo;
       }
       // Cover photo: new upload → fresh path; otherwise keep whatever we had.
       if (formState.coverFile) {
         const firstName = inputName.value.trim().split(/\s+/)[0];
-        formState.coverPath = sanitiseFileName(`${firstName}-cover.webp`);
+        formState.coverPath = sanitiseFileName(`${firstName}-${stamp}-cover.webp`);
+        formState._replacedCover = (existing && existing.cover && !String(existing.cover).startsWith("http")) ? existing.cover : "";
       } else if (existing && existing.cover) {
         formState.coverPath = formState.coverPath || existing.cover;
       }
@@ -1904,6 +1953,17 @@ function initSubmissionForm() {
       }
       markStep($("step-code"), stepCodeStatus, true);
       setProgress(100);
+
+      // The save persisted the NEW image keys, so the replaced objects are now
+      // orphans — clean them out of the bucket (best-effort, never blocks).
+      if (formState._replacedPhoto && formState._replacedPhoto !== formState.photoPath) {
+        deleteProfileImage(formState._replacedPhoto);
+      }
+      if (formState._replacedCover && formState._replacedCover !== formState.coverPath) {
+        deleteProfileImage(formState._replacedCover);
+      }
+      formState._replacedPhoto = "";
+      formState._replacedCover = "";
 
       // Success copy depends on whether it went live or to the queue.
       const fsTitle = firebaseSuccess.querySelector(".fs-title");
@@ -2039,7 +2099,7 @@ async function uploadProfileImage(file, filename, { cover = false } = {}) {
   const fileBase64 = await fileToBase64(compressed);
   const res = await fetch("/api/upload", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: await apiAuthHeaders(),
     body: JSON.stringify({ fileBase64, filename, mimeType: compressed.type || "image/webp" }),
   });
   let json; try { json = await res.json(); } catch { throw new Error(`Upload server error (${res.status}).`); }
@@ -2055,7 +2115,7 @@ async function deleteProfileImage(path) {
   try {
     const res = await fetch("/api/upload", {
       method: "DELETE",
-      headers: { "Content-Type": "application/json" },
+      headers: await apiAuthHeaders(),
       body: JSON.stringify({ filename: key }),
     });
     return res.ok;
@@ -2335,6 +2395,13 @@ async function approve(id, btn) {
   btn.textContent = "…";
   try {
     const rec = buildLiveRecord(entry.payload, entry.submittedByUid);
+    // Project keys are `${category}_${leader}` — readable, but two teams with
+    // the same category and leader name would silently overwrite each other.
+    // A new approval never replaces an existing project; suffix instead.
+    if (rec.node === "projects") {
+      const clash = await get(ref(db, `projects/${rec.key}`));
+      if (clash.exists()) rec.key = `${rec.key}_${Date.now().toString(36)}`;
+    }
     await set(ref(db, `${rec.node}/${rec.key}`), rec.payload);
     // A Google-linked student profile (ownerUid set) becomes a LIVE /profiles
     // record now. Pending profiles are no longer pre-written to /profiles (they'd

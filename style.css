@@ -2391,15 +2391,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     z-index: 1;
 }
 
-/* Card description */
-.project-desc {
-    font-family: var(--font-secondary);
-    font-size: 13.5px;
-    color: var(--text-secondary);
-    line-height: 1.65;
-    position: relative;
-    z-index: 1;
-}
+/* Card description: styled in the "Project Description (on GP card)" block
+   further down — one .project-desc rule, not two fighting each other. */
 
 /* Tech tags */
 .project-tags {
@@ -2534,8 +2527,10 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 /* ===== Project Description (on GP card) ===== */
 .project-desc {
     position: relative;
+    z-index: 1;
     margin: 0.6rem 0.8rem 0;
     padding: 0.6rem 0.8rem;
+    font-family: var(--font-secondary);
     font-size: 0.84rem;
     color: var(--text-secondary);
     line-height: 1.6;
@@ -4728,7 +4723,6 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 .profile-status-badge.is-pending { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.4); }
 
 /* ── Admin: delete button on a yearbook card ── */
-.student-card { position: relative; }
 .card-delete-btn {
     position: absolute;
     top: 8px; right: 8px;
@@ -4747,7 +4741,9 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 .card-delete-btn:hover { background: rgba(239, 68, 68, 0.35); transform: scale(1.08); }
 
 /* ── Admin toolbar: Add-student button ── */
-.admin-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 1rem; }
+/* Shared by the yearbook admin bar AND the approvals bar (same class). The
+   union of what the two old duplicate blocks declared, later-wins preserved. */
+.admin-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: flex-end; margin-bottom: 1rem; }
 .admin-add { background: var(--gradient-2); border: none; }
 
 /* Drop zone */
@@ -4889,7 +4885,6 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
     font-size: 0.85rem;
     font-weight: 700;
 }
-.admin-toolbar { display: flex; justify-content: flex-end; margin-bottom: 1rem; }
 .admin-refresh { width: auto; padding: 0.45rem 1rem; }
 .pending-list { display: flex; flex-direction: column; gap: 1rem; }
 .pending-empty, .pending-loading { text-align: center; color: var(--text-secondary); padding: 2rem 1rem; }
@@ -5155,8 +5150,11 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 }
 .fp-sub { margin: 0.2rem 0 0; color: var(--text-secondary); font-size: 0.95rem; }
 /* Compact "Edit profile" pill, pinned to the right of the header (not a big
-   centered button). Overrides the bulky .btn-primary sizing. */
-.fp-edit {
+   centered button). Overrides the bulky .btn-primary sizing.
+   Scoped to button: the inline editor FORM is also class "fp-edit" (the
+   flex-column block above), and it must not inherit pill padding, 0.82rem
+   text, or white-space: nowrap. */
+button.fp-edit {
     align-self: flex-end;
     margin: 0 0 0.5rem auto;     /* auto-left pushes it to the far right */
     width: auto;
@@ -5434,7 +5432,7 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
         word-break: break-word;
     }
     .fp-sub { font-size: 0.88rem; overflow-wrap: anywhere; }
-    .fp-edit {
+    button.fp-edit {
         margin: 0.35rem auto 0;      /* centered under the name, never floated */
         align-self: center;
     }
@@ -5648,7 +5646,10 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 }
 .proj-editor-body .field-label { margin-top: 0.6rem; font-weight: 600; }
 .proj-editor-body textarea.field-input { resize: vertical; }
-.proj-editor-actions { padding: 0.9rem 1.3rem 1.2rem; }
+/* Padding AND layout in one block — a later duplicate used to re-declare the
+   flex layout, which would silently out-cascade this media query if the
+   padding ever moved there. */
+.proj-editor-actions { display: flex; gap: 0.6rem; justify-content: flex-end; margin-top: 0.4rem; padding: 0.9rem 1.3rem 1.2rem; }
 @media (max-width: 560px) {
     .proj-editor-body { padding: 1rem 1rem 0.3rem; }
     .proj-editor-actions { padding: 0.8rem 1rem 1rem; }
@@ -5698,7 +5699,6 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 .pe-track-opt:hover { border-color: var(--accent-1); color: var(--text-primary); }
 .pe-track-opt.is-new { color: #6ee7b7; border-color: rgba(16, 185, 129, 0.35); }
 
-.proj-editor-actions { display: flex; gap: 0.6rem; justify-content: flex-end; margin-top: 0.4rem; }
 .proj-editor-actions .btn-primary, .proj-editor-actions .btn-secondary { width: auto; padding: 0.6rem 1.1rem; }
 .pe-status { margin-top: 0.5rem; font-size: 0.85rem; color: var(--text-secondary); text-align: right; }
 
