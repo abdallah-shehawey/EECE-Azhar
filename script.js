@@ -2897,6 +2897,14 @@ function renderProjects(animate = true) {
     }
 
     card.appendChild(cardTop);
+    // ── Project name (between category badge and track chips) ──
+    const projName = project.name || project.title || "";
+    if (projName) {
+      const nameEl = document.createElement("h3");
+      nameEl.className = "project-card-name";
+      nameEl.textContent = projName;
+      card.appendChild(nameEl);
+    }
     if (tracksEl) card.appendChild(tracksEl);
     if (descEl) card.appendChild(descEl);
     // Only show "Coming Soon" if the project has no description yet

@@ -2047,6 +2047,23 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     z-index: 1;
 }
 
+/* Project name (shown between category badge and track chips) */
+.project-card-name {
+    font-family: var(--font-primary);
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-top: 0.65rem;
+    line-height: 1.3;
+    position: relative;
+    z-index: 1;
+    /* Truncate very long names to 2 lines */
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
+
 /* Project track chips (primary first, then sub-tracks) */
 .project-tracks {
     display: flex;
