@@ -1723,6 +1723,13 @@ function initSubmissionForm() {
     // (ownerUid), mirror the change to /profiles/{ownerUid} too so it stays live.
     if ((adminAddMode || adminEditTarget) && isAdmin) {
       const rec = buildLiveRecord({ ...data, type: "student" });
+      // Admin-ADD keys fall back to the sanitized name; two students may share
+      // one, so never overwrite an existing card — suffix like projects do.
+      // (Edits target data.editKey and must keep writing in place.)
+      if (adminAddMode && !adminEditTarget) {
+        const clash = await get(ref(db, `students/${rec.key}`));
+        if (clash.exists()) rec.key = `${rec.key}_${Date.now().toString(36)}`;
+      }
       await set(ref(db, `${rec.node}/${rec.key}`), rec.payload);
       if (adminEditTarget && adminEditTarget.ownerUid) {
         try {
@@ -2430,10 +2437,23 @@ async function approve(id, btn) {
           const all = (snap.exists() && snap.val()) || {};
           const nrm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
           const unclaimed = Object.entries(all).filter(([, s]) => s && !s.ownerUid);
-          const hit =
-            unclaimed.find(([, s]) => data.email && s.email && nrm(s.email) === nrm(data.email)) ||
-            unclaimed.find(([, s]) => nrm(s.name) === nrm(data.name));
-          if (hit) data.editKey = hit[0];
+          const byEmail = unclaimed.find(([, s]) => data.email && s.email && nrm(s.email) === nrm(data.email));
+          const byName = unclaimed.filter(([, s]) => nrm(s.name) === nrm(data.name));
+          if (byEmail) {
+            data.editKey = byEmail[0];
+          } else if (byName.length === 1) {
+            // A name-only link needs the admin's explicit OK: names aren't
+            // unique, and a wrong link hands this account someone else's card.
+            const [key, card] = byName[0];
+            const ok = confirm(
+              `An existing card matches this name:\n\n` +
+              `  students/${key} — "${card.name}"\n\n` +
+              `Link this submission to that card? (Cancel keeps them separate.)`
+            );
+            if (ok) data.editKey = key;
+          } else if (byName.length > 1) {
+            notify(`⚠ ${byName.length} cards share the name "${data.name}" — not auto-linking; fix manually if needed.`);
+          }
         } catch (e) { console.warn("Card link lookup failed:", e.message); }
       }
     }
