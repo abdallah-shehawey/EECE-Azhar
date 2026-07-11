@@ -2739,7 +2739,10 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     font-size: 0.82rem;
     line-height: 1.55;
     color: #e2e8f0;
-    white-space: pre-wrap;
+    /* NOT pre-wrap: wrapping would fold an ASCII directory tree onto the next
+       line and destroy its alignment. Keep the lines intact and scroll instead. */
+    white-space: pre;
+    tab-size: 4;
 }
 .pd-desc .md-link { color: var(--accent-light, #c4b5fd); text-decoration: none; border-bottom: 1px solid rgba(139, 92, 246, 0.3); }
 .pd-desc .md-link:hover { color: #e0d4ff; border-bottom-color: var(--accent-light); }
@@ -2748,6 +2751,68 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 .pd-desc .md-ol { list-style: decimal; }
 .pd-desc .md-li, .pd-desc .md-li-ol { margin: 0.25em 0; line-height: 1.6; }
 .pd-desc .md-hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 1em 0; }
+
+/* — README extras: tables, quotes, images, task lists, strikethrough — */
+.md-rendered .md-table-wrap {
+    /* A wide table scrolls inside itself instead of stretching the modal. */
+    overflow-x: auto;
+    margin: 0.8em 0;
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    border-radius: var(--radius-md, 12px);
+}
+.md-rendered .md-table {
+    border-collapse: collapse;
+    width: 100%;
+    font-size: 0.86rem;
+}
+.md-rendered .md-table th,
+.md-rendered .md-table td {
+    padding: 0.5rem 0.75rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+    border-right: 1px solid rgba(255, 255, 255, 0.05);
+    text-align: left;
+    vertical-align: top;
+}
+.md-rendered .md-table th:last-child,
+.md-rendered .md-table td:last-child { border-right: none; }
+.md-rendered .md-table tbody tr:last-child td { border-bottom: none; }
+.md-rendered .md-table th {
+    background: rgba(139, 92, 246, 0.12);
+    color: var(--text-primary);
+    font-weight: 700;
+    white-space: nowrap;
+}
+.md-rendered .md-table tbody tr:nth-child(even) { background: rgba(255, 255, 255, 0.02); }
+
+.md-rendered .md-quote {
+    margin: 0.8em 0;
+    padding: 0.1rem 0 0.1rem 0.9rem;
+    border-left: 3px solid rgba(139, 92, 246, 0.55);
+    color: var(--text-muted);
+}
+.md-rendered .md-quote > *:first-child { margin-top: 0; }
+.md-rendered .md-quote > *:last-child { margin-bottom: 0; }
+
+.md-rendered .md-img {
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--radius-md, 12px);
+    margin: 0.6em 0;
+    display: block;
+}
+
+/* Alt text of an image whose src we couldn't safely resolve (relative repo path). */
+.md-rendered .md-img-alt { color: var(--text-muted); font-style: italic; }
+
+.md-rendered .md-task { list-style: none; margin-left: -1.1em; }
+.md-rendered .md-check { margin-right: 0.45rem; accent-color: var(--accent, #8b5cf6); }
+.md-rendered .md-del { color: var(--text-muted); }
+
+/* Nested lists sit tighter than the top level. */
+.md-rendered .md-ul .md-ul,
+.md-rendered .md-ul .md-ol,
+.md-rendered .md-ol .md-ul,
+.md-rendered .md-ol .md-ol { margin: 0.25em 0; }
 
 .pd-details {
     display: flex;
@@ -5245,7 +5310,8 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
     font-size: 0.82rem;
     line-height: 1.55;
     color: #e2e8f0;
-    white-space: pre-wrap;
+    white-space: pre;
+    tab-size: 4;
     word-break: break-word;
 }
 .fp-proj-desc .md-code-block code { background: none; border: none; padding: 0; color: inherit; font-size: inherit; }

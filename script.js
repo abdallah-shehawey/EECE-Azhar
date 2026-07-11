@@ -18,79 +18,248 @@ const EVENTS = {
   },
 };
 
-// ===== Lightweight Markdown → HTML renderer (XSS-safe) =====
-// Escapes all HTML first, then applies a safe subset of Markdown syntax:
-// headings, bold, italic, inline code, fenced code blocks, links,
-// unordered/ordered lists, horizontal rules, and paragraphs.
+// ===== Markdown → HTML renderer (XSS-safe) =====
+// Written so a project's README can be pasted straight into the description
+// field and come out looking like it does on GitHub. Supports: ATX headings,
+// bold/italic/bold-italic, strikethrough, inline code, fenced code blocks
+// (content kept verbatim), links, images, bare-URL autolinks, nested ordered/
+// unordered lists, task lists, blockquotes, tables with column alignment,
+// horizontal rules, and paragraphs.
+//
+// SAFETY: every piece of author text is HTML-escaped, and raw HTML tags in the
+// source are never emitted — they show up as literal text. Descriptions are
+// written by team members but rendered for the whole public site, so a stored
+// <script>/<img onerror> must not be reachable. URLs are scheme-checked, which
+// blocks javascript: hrefs. Do not "optimise" the escaping away.
+//
+// It parses in two passes — block structure first, then inline spans within
+// each block — rather than running a chain of regexes over the whole document.
+// That chain was the old bug: it happily rewrote `*` and `---` INSIDE fenced
+// code blocks, so an ASCII directory tree came out mangled.
 function renderMarkdown(raw) {
   if (!raw) return "";
-  const _esc = (s) =>
+
+  const esc = (s) =>
     String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
     );
-  let text = _esc(raw);
 
-  // Fenced code blocks: ```lang\n...\n```
-  text = text.replace(/```(\w*)\n([\s\S]*?)```/g, (_m, _lang, code) =>
-    `<pre class="md-code-block"><code>${code.replace(/\n$/, "")}</code></pre>`
-  );
+  // Only these schemes may reach an href/src. Notably excludes javascript:.
+  const SAFE_URL = /^(?:https?:\/\/|mailto:|#|\/(?!\/))/i;
 
-  // Inline code: `code`
-  text = text.replace(/`([^`\n]+)`/g, '<code class="md-inline-code">$1</code>');
+  // — Emphasis. Runs on already-escaped text, so it can't create tags. —
+  const emph = (s) =>
+    s
+      .replace(/\*\*\*([\s\S]+?)\*\*\*/g, "<strong><em>$1</em></strong>")
+      .replace(/___([\s\S]+?)___/g, "<strong><em>$1</em></strong>")
+      .replace(/\*\*([\s\S]+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/__([\s\S]+?)__/g, "<strong>$1</strong>")
+      .replace(/(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])/g, "<em>$1</em>")
+      // The word-boundary guards keep snake_case identifiers intact.
+      .replace(/(?<![\w_])_(?!\s)([^_\n]+?)(?<!\s)_(?![\w_])/g, "<em>$1</em>")
+      .replace(/~~([\s\S]+?)~~/g, '<del class="md-del">$1</del>');
 
-  // Headings: # H1 ... ###### H6 (must be at start of line)
-  text = text.replace(/^(#{1,6})\s+(.+)$/gm, (_m, hashes, content) => {
-    const level = hashes.length;
-    return `<h${level} class="md-heading md-h${level}">${content}</h${level}>`;
-  });
+  // — Inline spans within one block of text. —
+  function inline(src) {
+    const held = [];
+    // Park finished HTML behind a NUL-delimited index so later rules (which all
+    // operate on escaped text) can't reach inside it.
+    const hold = (html) => `\u0000${held.push(html) - 1}\u0000`;
 
-  // Horizontal rules: ---, ***, ___
-  text = text.replace(/^(?:---|\*\*\*|___)\s*$/gm, '<hr class="md-hr">');
+    // Code spans come out first: their content must survive every rule verbatim.
+    let s = String(src).replace(/(`+)([\s\S]+?)\1/g, (_m, _fence, code) =>
+      hold(`<code class="md-inline-code">${esc(code)}</code>`)
+    );
 
-  // Bold + Italic: ***text*** or ___text___
-  text = text.replace(/\*\*\*(.+?)\*\*\*/g, "<strong><em>$1</em></strong>");
-  text = text.replace(/___(.+?)___/g, "<strong><em>$1</em></strong>");
+    s = esc(s);
 
-  // Bold: **text** or __text__
-  text = text.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
-  text = text.replace(/__(.+?)__/g, "<strong>$1</strong>");
+    // A README's relative targets (V2V-STM32/README.md, images/x.png) point at
+    // repo files that don't exist on this site, and javascript: must never become
+    // an href. Both fail SAFE_URL and both degrade to the plain label — leaving
+    // the raw [text](target) syntax on screen would just look like broken
+    // Markdown, which is exactly what a pasted README would show.
+    s = s.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, alt, url) =>
+      SAFE_URL.test(url)
+        ? hold(`<img class="md-img" src="${url}" alt="${alt}" loading="lazy">`)
+        : hold(alt ? `<span class="md-img-alt">${alt}</span>` : "")
+    );
+    s = s.replace(/\[([^\]]*)\]\(([^)\s]+)\)/g, (_m, txt, url) =>
+      SAFE_URL.test(url)
+        ? hold(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="md-link">${emph(txt)}</a>`)
+        : hold(emph(txt))
+    );
+    // Bare URLs. Held links are already parked, so this can't double-wrap them.
+    s = s.replace(/(^|[\s(])(https?:\/\/[^\s<>()\u0000]+)/g, (_m, pre, url) =>
+      pre + hold(`<a href="${url}" target="_blank" rel="noopener noreferrer" class="md-link">${url}</a>`)
+    );
 
-  // Italic: *text* or _text_
-  text = text.replace(/\*(.+?)\*/g, "<em>$1</em>");
-  text = text.replace(/(?<!\w)_(.+?)_(?!\w)/g, "<em>$1</em>");
+    s = emph(s);
+    return s.replace(/\u0000(\d+)\u0000/g, (_m, i) => held[+i]);
+  }
 
-  // Links: [text](url)
-  text = text.replace(
-    /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,
-    '<a href="$2" target="_blank" rel="noopener noreferrer" class="md-link">$1</a>'
-  );
+  const lines = String(raw).replace(/\r\n?/g, "\n").replace(/\t/g, "    ").split("\n");
 
-  // Unordered lists: lines starting with - or *
-  text = text.replace(/^(?:[*-])\s+(.+)$/gm, '<li class="md-li">$1</li>');
-  text = text.replace(/((?:<li class="md-li">.*<\/li>\n?)+)/g, '<ul class="md-ul">$1</ul>');
+  const bullet = (ln) => {
+    const m = ln.match(/^(\s*)([-*+]|\d+[.)])\s+(.*)$/);
+    return m ? { indent: m[1].length, ordered: /\d/.test(m[2]), text: m[3] } : null;
+  };
+  const isFence = (ln) => /^\s{0,3}(`{3,}|~{3,})/.test(ln);
+  const isHr = (ln) => /^\s{0,3}(?:-{3,}|\*{3,}|_{3,})\s*$/.test(ln);
+  const isHeading = (ln) => /^\s{0,3}#{1,6}\s/.test(ln);
+  const isQuote = (ln) => /^\s{0,3}>/.test(ln);
+  // A table needs its delimiter row (|---|:--:|) directly under the header.
+  const isTableAt = (i) =>
+    lines[i].includes("|") &&
+    i + 1 < lines.length &&
+    /^[\s|:-]+$/.test(lines[i + 1]) &&
+    /-/.test(lines[i + 1]) &&
+    lines[i + 1].includes("|");
+  const startsBlock = (i) =>
+    isFence(lines[i]) || isHr(lines[i]) || isHeading(lines[i]) ||
+    isQuote(lines[i]) || !!bullet(lines[i]) || isTableAt(i);
 
-  // Ordered lists: lines starting with 1. 2. etc
-  text = text.replace(/^\d+\.\s+(.+)$/gm, '<li class="md-li-ol">$1</li>');
-  text = text.replace(/((?:<li class="md-li-ol">.*<\/li>\n?)+)/g, '<ol class="md-ol">$1</ol>');
+  // Nested lists: recurse whenever the indent grows.
+  function parseList(start, baseIndent) {
+    const ordered = bullet(lines[start]).ordered;
+    const items = [];
+    let i = start;
 
-  // Paragraphs: split by double newlines (skip blocks that are already wrapped)
-  text = text
-    .split(/\n{2,}/)
-    .map((block) => {
-      const trimmed = block.trim();
-      if (!trimmed) return "";
-      // Don't wrap blocks that are already HTML elements
-      if (/^<(?:h[1-6]|ul|ol|pre|hr|div|blockquote)/i.test(trimmed)) return trimmed;
-      return `<p>${trimmed}</p>`;
-    })
-    .join("\n");
+    while (i < lines.length) {
+      const ln = lines[i];
+      if (!ln.trim()) {
+        const next = i + 1;
+        const nb = next < lines.length ? bullet(lines[next]) : null;
+        if (nb && nb.indent >= baseIndent) { i++; continue; } // loose list, keep going
+        break;
+      }
+      const mk = bullet(ln);
+      if (!mk) {
+        // A plain line indented under the last bullet continues that item.
+        if (items.length && ln.search(/\S/) > baseIndent) {
+          items[items.length - 1].lines.push(ln.trim());
+          i++;
+          continue;
+        }
+        break;
+      }
+      if (mk.indent < baseIndent) break;
+      if (mk.indent > baseIndent) {
+        const [subHtml, next] = parseList(i, mk.indent);
+        if (items.length) items[items.length - 1].sub += subHtml;
+        i = next;
+        continue;
+      }
+      if (mk.ordered !== ordered) break; // a different list type starts here
+      items.push({ lines: [mk.text], sub: "" });
+      i++;
+    }
 
-  // Single newlines within paragraphs → <br>
-  text = text.replace(/<p>([\s\S]*?)<\/p>/g, (_m, inner) =>
-    `<p>${inner.replace(/\n/g, "<br>")}</p>`
-  );
+    const lis = items
+      .map((it) => {
+        const text = it.lines.join("\n");
+        const task = text.match(/^\[([ xX])\]\s+([\s\S]*)$/);
+        if (task) {
+          const checked = /[xX]/.test(task[1]) ? " checked" : "";
+          return `<li class="md-li md-task"><input type="checkbox" class="md-check" disabled${checked}>${inline(task[2])}${it.sub}</li>`;
+        }
+        const cls = ordered ? "md-li-ol" : "md-li";
+        return `<li class="${cls}">${inline(text).replace(/\n/g, "<br>")}${it.sub}</li>`;
+      })
+      .join("");
 
-  return text;
+    const tag = ordered ? "ol" : "ul";
+    return [`<${tag} class="md-${tag}">${lis}</${tag}>`, i];
+  }
+
+  const cells = (row) =>
+    row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+
+  const out = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const line = lines[i];
+
+    if (!line.trim()) { i++; continue; }
+
+    // Fenced code — copied out verbatim, escaped, untouched by every other rule.
+    const fence = line.match(/^\s{0,3}(`{3,}|~{3,})\s*([\w+#-]*)\s*$/);
+    if (fence) {
+      const marker = fence[1][0];
+      const lang = fence[2];
+      const buf = [];
+      i++;
+      while (i < lines.length && !new RegExp(`^\\s{0,3}\\${marker}{3,}\\s*$`).test(lines[i])) {
+        buf.push(lines[i]);
+        i++;
+      }
+      i++; // consume the closing fence
+      const langCls = lang ? ` data-lang="${esc(lang)}"` : "";
+      out.push(`<pre class="md-code-block"${langCls}><code>${esc(buf.join("\n"))}</code></pre>`);
+      continue;
+    }
+
+    const h = line.match(/^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/);
+    if (h) {
+      const lv = h[1].length;
+      out.push(`<h${lv} class="md-heading md-h${lv}">${inline(h[2])}</h${lv}>`);
+      i++;
+      continue;
+    }
+
+    if (isHr(line)) { out.push('<hr class="md-hr">'); i++; continue; }
+
+    if (isQuote(line)) {
+      const buf = [];
+      while (i < lines.length && isQuote(lines[i])) {
+        buf.push(lines[i].replace(/^\s{0,3}>\s?/, ""));
+        i++;
+      }
+      // Recurse: a quote can hold any block, including lists and code.
+      out.push(`<blockquote class="md-quote">${renderMarkdown(buf.join("\n"))}</blockquote>`);
+      continue;
+    }
+
+    if (isTableAt(i)) {
+      const head = cells(lines[i]);
+      const align = cells(lines[i + 1]).map((c) =>
+        /^:-+:$/.test(c) ? "center" : /:$/.test(c) ? "right" : /^:/.test(c) ? "left" : ""
+      );
+      const styleOf = (n) => (align[n] ? ` style="text-align:${align[n]}"` : "");
+      i += 2;
+      const body = [];
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) {
+        body.push(cells(lines[i]));
+        i++;
+      }
+      const thead = head.map((c, n) => `<th${styleOf(n)}>${inline(c)}</th>`).join("");
+      const tbody = body
+        .map((r) => `<tr>${head.map((_c, n) => `<td${styleOf(n)}>${inline(r[n] || "")}</td>`).join("")}</tr>`)
+        .join("");
+      // Wrapped so a wide table scrolls on its own instead of stretching the card.
+      out.push(
+        `<div class="md-table-wrap"><table class="md-table"><thead><tr>${thead}</tr></thead><tbody>${tbody}</tbody></table></div>`
+      );
+      continue;
+    }
+
+    if (bullet(line)) {
+      const [html, next] = parseList(i, bullet(line).indent);
+      out.push(html);
+      i = next;
+      continue;
+    }
+
+    // Paragraph: run on until a blank line or the start of another block.
+    const buf = [];
+    while (i < lines.length && lines[i].trim() && !startsBlock(i)) {
+      buf.push(lines[i]);
+      i++;
+    }
+    out.push(`<p>${inline(buf.join("\n")).replace(/\n/g, "<br>")}</p>`);
+  }
+
+  return out.join("\n");
 }
 
 // ===== Firebase Realtime Database Config =====
