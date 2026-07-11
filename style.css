@@ -3190,12 +3190,6 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     box-shadow: 0 4px 12px rgba(139, 92, 246, 0.2);
 }
 
-.footer-btn-icon {
-    width: 16px;
-    height: 16px;
-    object-fit: contain;
-    filter: invert(1) opacity(0.9);
-}
 
 .heart {
     display: inline-block;
@@ -3435,11 +3429,6 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         padding: 7px 11px;
         font-size: 11px;
         gap: 5px;
-    }
-
-    .footer-btn-icon {
-        width: 13px;
-        height: 13px;
     }
 
     /* On phones use the SHORT labels so all 3 pills fit one row, side by
