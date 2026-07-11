@@ -38,21 +38,27 @@ EECE-Azhar/
 ├── index.html          # Main HTML — structure, navigation, and layout
 ├── style.css           # Core styles (glassmorphism, animations, grid layouts)
 ├── mobile_perf.css     # Mobile-specific performance optimizations
-├── script.js           # All JavaScript logic (data, countdown, yearbook, projects, PWA)
+├── script.js           # Public site (yearbook, projects, markdown, routing, PWA)
+├── portal.js           # Account portal (Firebase auth, profile/project editors, approvals)
 ├── sw.js               # Service worker (offline shell + instant repeat loads)
 ├── manifest.webmanifest# PWA manifest (installable / add-to-home-screen)
-├── og-image.png        # 1200×630 social share preview image
+├── database.rules.json # Firebase Realtime Database security rules
 ├── robots.txt          # Crawler directives + sitemap pointer
 ├── sitemap.xml         # Sitemap for search engines
-├── sort_students.js    # Utility script for sorting student data
-├── favicon.ico         # Browser tab icon
-├── websiteicon.png     # 64×64 PNG site icon
-├── apple-touch-icon.png# 180×180 iOS home-screen icon
-├── logo-faculty.webp   # Faculty of Engineering logo
-├── logo-university.webp # Al-Azhar University logo
+├── vercel.json         # Vercel routing + serverless function config
+├── api/                # Serverless functions (upload → Cloudflare R2, notify → Resend)
+├── scripts/            # One-off admin/migration scripts + local dev server
 ├── audio/              # Background music tracks (4 × .m4a)
-├── icons/              # Social/UI icons (SVG + PNG) + PWA icons (192/512/maskable)
-└── font/               # Self-hosted PoetsenOne font (WOFF2 + TTF fallback)
+├── font/               # Self-hosted PoetsenOne font (WOFF2 + TTF fallback)
+└── icons/              # Every image the site ships:
+    ├── logo-faculty.webp     # Faculty of Engineering logo
+    ├── logo-university.webp  # Al-Azhar University logo
+    ├── og-image.png          # 1200×630 social share preview
+    ├── favicon.ico           # Browser tab icon
+    ├── websiteicon.png       # 64×64 PNG site icon
+    ├── apple-touch-icon.png  # 180×180 iOS home-screen icon
+    ├── icon-192.png / icon-512.png / maskable-512.png   # PWA icons
+    └── *.svg                 # Social/UI icons
 ```
 
 ---

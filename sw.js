@@ -16,7 +16,9 @@
  * Bump CACHE_VERSION on any deploy you want to wipe the offline cache entirely.
  * ========================================================================== */
 
-const CACHE_VERSION = "eece-v2";
+// v3: the brand images moved from the root into icons/, so the old precache
+// still points at paths that no longer exist — it has to be dropped, not reused.
+const CACHE_VERSION = "eece-v3";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -28,10 +30,10 @@ const PRECACHE_URLS = [
   "./script.js",
   "./manifest.webmanifest",
   "./font/PoetsenOne-Regular.woff2",
-  "./logo-faculty.webp",
-  "./logo-university.webp",
-  "./favicon.ico",
-  "./websiteicon.png",
+  "./icons/logo-faculty.webp",
+  "./icons/logo-university.webp",
+  "./icons/favicon.ico",
+  "./icons/websiteicon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
 ];
