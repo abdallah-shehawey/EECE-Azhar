@@ -1269,7 +1269,17 @@ function openFullProfile(student, opts = {}) {
   const mine = norm(student.name);
   // Is the signed-in user viewing their OWN profile? (controls project-edit access)
   const isOwnerViewing = !!(window.__myUid && student.ownerUid && window.__myUid === student.ownerUid);
+  // Membership is decided by account uid (memberUids) first. The name match is
+  // only a fallback for VETTED records — admin-entered student cards and
+  // approved profiles. The create-editor seed and a pending profile carry a
+  // name the user typed (or Google chose) themselves; matching on it would
+  // show another team's project to anyone whose Google display name happens
+  // to equal a team member's name.
+  const viewerUid = student.ownerUid || "";
+  const nameIsVetted = !student._isNewProfile && student.status !== "pending";
   const projects = (GRADUATION_PROJECTS || []).filter((p) => {
+    if (viewerUid && p.memberUids && p.memberUids[viewerUid] === true) return true;
+    if (!nameIsVetted) return false;
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
     return team.some((m) => norm(m.name) === mine);
   });
@@ -1303,7 +1313,11 @@ function openFullProfile(student, opts = {}) {
       const icon = `<span class="fp-proj-icon cat-${catKey}">${categoryIcon(p.category).html}</span>`;
       const catLabel = CAT_LABELS[p.category] || p.category || "Project";
       // Any team member (or admin) may edit the project — shared ownership.
-      const viewerIsMember = team.some((m) => norm(m.name) === norm(student.name));
+      // Edit rights mirror the write rules: the caller's uid must be in the
+      // project's memberUids. A name is never enough — display names are
+      // self-chosen, so a name match would offer an Edit button whose save
+      // the rules then reject.
+      const viewerIsMember = !!(window.__myUid && p.memberUids && p.memberUids[window.__myUid] === true);
       const canEdit = isOwnerViewing && (viewerIsMember || window.__isAdmin);
       const editBtn = canEdit
         ? `<button type="button" class="fp-proj-edit" data-proj-key="${esc(p._key || "")}">✎ Edit project</button>`
@@ -1352,21 +1366,34 @@ function openFullProfile(student, opts = {}) {
       btn.addEventListener("click", () => openPhotoModal(rec));
     });
   } else if (projTabBtn && projPanel) {
-    // No project on this person yet.
-    if (isOwnerViewing) {
-      // The owner sees an empty-state with a call to action so they can add one.
+    // No project on this person yet. Projects are created by the ADMIN only
+    // (who also picks the team); members then edit them — so the create CTA
+    // is admin-only, seeded with the viewed student as the leader.
+    if (window.__isAdmin && !student._isNewProfile) {
       projTabBtn.style.display = "";
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">🚀</div>
           <h4 class="fp-proj-empty-title">No GP Project Added Yet</h4>
-          <p class="fp-proj-empty-sub">Add your graduation project so juniors and recruiters can see what you built.</p>
+          <p class="fp-proj-empty-sub">Create this student's graduation project and add their team.</p>
           <button type="button" class="btn-primary fp-add-proj">+ Add GP Project</button>
         </div>`;
       const addBtn = projPanel.querySelector(".fp-add-proj");
       if (addBtn) addBtn.addEventListener("click", () => {
-        if (typeof window.openNewProjectForMe === "function") window.openNewProjectForMe();
+        if (typeof window.openProjectEditor === "function") {
+          window.openProjectEditor({ team: [{ name: student.name, leader: true }] }, { isNew: true });
+        }
       });
+    } else if (isOwnerViewing) {
+      // The owner sees a passive empty state: the admin adds the project, then
+      // it appears here and every team member can edit it.
+      projTabBtn.style.display = "";
+      projPanel.innerHTML = `
+        <div class="fp-proj-empty">
+          <div class="fp-proj-empty-icon">🚀</div>
+          <h4 class="fp-proj-empty-title">No GP Project Yet</h4>
+          <p class="fp-proj-empty-sub">Graduation projects are added by the admin. Once your team's project is added, it will appear here and you'll be able to edit it.</p>
+        </div>`;
     } else {
       // Visitors just don't see the tab when there's nothing to show.
       projTabBtn.style.display = "none";
