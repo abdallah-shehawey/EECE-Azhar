@@ -1302,8 +1302,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     overflow-y: auto;
     padding: 14px 16px 16px;
     border-radius: 16px;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-    background: var(--bg-panel, rgba(20, 16, 38, 0.96));
+    border: 1px solid rgba(34, 211, 238, 0.18);
+    background: rgba(4, 18, 28, 0.96);
     backdrop-filter: blur(22px);
     box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
     text-align: left;
@@ -1474,7 +1474,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         position: sticky; top: 0; z-index: 2;
         margin: 0;
         padding: 8px 18px 12px;
-        background: var(--bg-panel, rgba(20, 16, 38, 0.98));
+        background: rgba(4, 18, 28, 0.98);
         border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     }
     .filter-panel-title { font-size: 15px; }
@@ -1494,7 +1494,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         flex: 0 0 auto;
         position: sticky; bottom: 0;
         padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
-        background: var(--bg-panel, rgba(20, 16, 38, 0.98));
+        background: rgba(4, 18, 28, 0.98);
         border-top: 1px solid rgba(255, 255, 255, 0.08);
     }
     .filter-sheet-reset, .filter-sheet-apply {
@@ -1718,7 +1718,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     width: 100vw;
     height: 100vh;
     height: 100dvh;            /* track the dynamic viewport so it never leaves a gap on mobile */
-    background: rgba(10, 10, 15, 0.85);
+    background: rgba(2, 8, 15, 0.85);
     backdrop-filter: blur(8px);
     z-index: 9999;
     display: none;
@@ -1738,11 +1738,14 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     align-items: center;
     transform: scale(0.9);
     transition: transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275);
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: linear-gradient(170deg, rgba(10, 42, 60, 0.5) 0%, rgba(3, 14, 24, 0.9) 100%);
+    border: 1px solid rgba(34, 211, 238, 0.2);
     border-radius: 24px;
     padding: 40px 60px;
-    box-shadow: 0 30px 60px rgba(0, 0, 0, 0.5);
+    box-shadow:
+        0 30px 60px rgba(0, 0, 0, 0.55),
+        0 0 50px rgba(34, 211, 238, 0.08),
+        inset 0 1px 0 rgba(255, 255, 255, 0.07);
     backdrop-filter: blur(12px);
 }
 
@@ -1756,8 +1759,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     height: 250px;
     border-radius: 50%;
     object-fit: cover;
-    border: 2px solid rgba(255, 255, 255, 0.1);
-    box-shadow: 0 6px 20px rgba(0,0,0,0.4);
+    border: 2px solid rgba(34, 211, 238, 0.3);
+    box-shadow: 0 6px 20px rgba(0,0,0,0.4), 0 0 24px rgba(34, 211, 238, 0.12);
 }
 
 .photo-modal-avatar {
@@ -2580,7 +2583,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     left: 0;
     right: 0;
     height: 24px;
-    background: linear-gradient(transparent, rgba(10, 11, 26, 0.85));
+    background: linear-gradient(transparent, rgba(4, 15, 24, 0.85));
     pointer-events: none;
 }
 /* Reset inner markdown spacing for compact card view */
@@ -2599,13 +2602,13 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     align-items: center;
     justify-content: center;
     padding: 2rem 1rem;
-    background: rgba(2, 3, 10, 0);
+    background: rgba(1, 8, 14, 0);
     backdrop-filter: blur(0px);
     transition: background 0.3s ease, backdrop-filter 0.3s ease;
     overflow-y: auto;
 }
 .proj-detail-overlay.is-open {
-    background: rgba(2, 3, 10, 0.78);
+    background: rgba(1, 8, 14, 0.8);
     backdrop-filter: blur(8px);
 }
 
@@ -2620,7 +2623,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     flex-direction: column;
     overflow: hidden;
     border-radius: var(--radius-lg, 22px);
-    background: rgba(12, 13, 28, 0.92);
+    background: rgba(3, 16, 26, 0.93);
     border: 1px solid rgba(34, 211, 238, 0.25);
     box-shadow:
         0 30px 80px rgba(0, 0, 0, 0.6),
@@ -2648,8 +2651,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     overflow-y: auto;
     margin: 0 2rem;
     padding: 0.9rem 1.1rem;
-    background: rgba(255, 255, 255, 0.025);
-    border: 1px solid rgba(255, 255, 255, 0.07);
+    background: rgba(34, 211, 238, 0.04);
+    border: 1px solid rgba(34, 211, 238, 0.12);
     border-radius: var(--radius-md, 12px);
     overscroll-behavior: contain;   /* don't chain the scroll to the page */
     scrollbar-width: thin;
@@ -3019,7 +3022,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     gap: 8px;
     padding: 12px 14px;
     margin-top: 2px;
-    background: rgba(10, 10, 30, 0.42);
+    background: rgba(3, 16, 26, 0.45);
     border: 1px solid rgba(165, 243, 252, 0.18);
     border-radius: 12px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
@@ -3395,7 +3398,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         align-items: stretch;
         gap: 2px;
         padding: 8px;
-        background: rgba(10, 11, 24, 0.97);
+        background: rgba(3, 14, 22, 0.97);
         backdrop-filter: blur(16px);
         -webkit-backdrop-filter: blur(16px);
         border-bottom: 1px solid var(--glass-border);
@@ -3730,7 +3733,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     max-width: calc(100vw - 32px);
     padding: 12px 22px;
     border-radius: 50px;
-    background: rgba(20, 16, 38, 0.92);
+    background: rgba(4, 18, 28, 0.92);
     border: 1px solid rgba(34, 211, 238, 0.5);
     color: var(--text-primary);
     font-family: var(--font-primary);
@@ -3881,7 +3884,7 @@ body.auth-ready .auth-skeleton { display: none; }
     top: calc(100% + 0.5rem);
     right: 0;
     min-width: 210px;
-    background: rgba(16, 16, 32, 0.96);
+    background: rgba(4, 18, 28, 0.96);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--border-glass);
@@ -3982,6 +3985,8 @@ body.portal-active .footer { display: none !important; }
 .home-badge {
     display: inline-block;
     background: rgba(34, 211, 238, 0.14);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border: 1px solid var(--border-accent);
     border-radius: 99px;
     color: var(--accent-light);
@@ -4030,6 +4035,8 @@ body.portal-active .footer { display: none !important; }
 .home-cta-primary:hover { transform: translateY(-2px); filter: brightness(1.08); box-shadow: 0 10px 28px rgba(34, 211, 238, 0.55); }
 .home-cta-secondary {
     background: transparent;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border: 1px solid var(--glass-border);
     color: var(--text-primary);
 }
@@ -4040,6 +4047,8 @@ body.portal-active .footer { display: none !important; }
     max-width: 1400px;
     margin: 2.5rem auto 0;
     background: rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--glass-border);
     border-radius: 22px;
     padding: 1.8rem 1.6rem;
@@ -4112,6 +4121,8 @@ body.portal-active .footer { display: none !important; }
     align-items: center;
     gap: 0.8rem;
     background: rgba(255, 255, 255, 0.03);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border: 1px solid var(--glass-border);
     border-radius: 16px;
     padding: 0.85rem 1.25rem;
@@ -4192,6 +4203,8 @@ body.portal-active .footer { display: none !important; }
 }
 .home-feature {
     background: var(--glass-bg);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
     border: 1px solid var(--glass-border);
     border-radius: 18px;
     padding: 1.6rem 1.3rem;
@@ -4217,6 +4230,8 @@ body.portal-active .footer { display: none !important; }
     align-items: flex-start;
     gap: 0.8rem;
     background: var(--glass-bg);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border: 1px solid var(--glass-border);
     border-radius: 14px;
     padding: 1.1rem;
@@ -4578,7 +4593,7 @@ select.field-input option:checked { background: rgba(34, 211, 238, 0.25); color:
     z-index: 50;
     max-height: 280px;
     overflow-y: auto;
-    background: rgba(16, 16, 32, 0.98);
+    background: rgba(4, 18, 28, 0.98);
     backdrop-filter: blur(14px);
     -webkit-backdrop-filter: blur(14px);
     border: 1px solid var(--glass-border);
@@ -4606,7 +4621,7 @@ select.field-input option:checked { background: rgba(34, 211, 238, 0.25); color:
 .track-menu-search {
     position: sticky;
     top: 0;
-    background: rgba(16, 16, 32, 0.98);
+    background: rgba(4, 18, 28, 0.98);
     padding: 2px 4px 6px;
     margin-bottom: 4px;
     border-bottom: 1px solid var(--glass-border);
@@ -4664,7 +4679,7 @@ select.field-input option:checked { background: rgba(34, 211, 238, 0.25); color:
     align-items: center;
     justify-content: center;
     padding: 1rem;
-    background: rgba(2, 3, 10, 0.72);
+    background: rgba(1, 8, 14, 0.75);
     backdrop-filter: blur(6px);
     -webkit-backdrop-filter: blur(6px);
 }
@@ -5085,7 +5100,7 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
     height: 36px;
     border-radius: 50%;
     border: 2px solid rgba(255, 255, 255, 0.85);
-    background: rgba(10, 11, 24, 0.72);
+    background: rgba(3, 14, 22, 0.72);
     backdrop-filter: blur(6px);
     color: #fff;
     font-size: 16px;
@@ -5598,7 +5613,7 @@ button.fp-edit {
     align-items: flex-start;
     justify-content: center;
     padding: 6vh 1rem 1rem;
-    background: rgba(2, 3, 10, 0.72);
+    background: rgba(1, 8, 14, 0.75);
     backdrop-filter: blur(4px);
 }
 .admin-picker {
