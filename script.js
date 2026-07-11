@@ -504,34 +504,37 @@ function mergeStudentSources(studentsData, profilesData) {
   } else if (studentsData) {
     legacy = Object.entries(studentsData).map(([k, s]) => ({ ...s, _key: k }));
   }
+  // Key legacy cards by their own Firebase key — NEVER by name. Names aren't
+  // unique (two classmates can share one), so a name key would both collapse
+  // same-named cards into one and let a same-named profile swallow a different
+  // student's card.
   legacy.forEach((s) => {
     if (!s || !s.name) return;
     applyHierarchyDefaults(s);
-    byKey.set(s.ownerUid || `name:${nrm(s.name)}`, s);
+    byKey.set(`legacy:${s._key}`, s);
   });
 
   // Overlay live profiles. A profile is the source of truth, so it must REPLACE
-  // any legacy /students card for the same person (matched by ownerUid, the
-  // name key, or the assigned email) — otherwise the person shows up twice.
+  // the legacy /students card of the SAME ACCOUNT — matched only by an explicit
+  // link: the profile's claimKey (the exact card key, stamped at claim time),
+  // the card's ownerUid, or the card's admin-assigned email. A profile with no
+  // linked card is a new person and simply gets its own entry.
   if (profilesData) {
     Object.entries(profilesData).forEach(([uid, p]) => {
       if (!p || p.status !== "live" || !p.name) return;
-      // Find the legacy /students record this profile supersedes so we can carry
-      // its real Firebase key forward (needed for admin delete to remove BOTH the
-      // profile and the legacy mirror). Match by name, then by email.
+      // Find the legacy record this profile supersedes so we can drop the
+      // duplicate and carry its real Firebase key forward (needed for admin
+      // delete to remove BOTH the profile and the legacy mirror).
       let legacyKey = null;
-      const nameKey = `name:${nrm(p.name)}`;
-      if (byKey.has(nameKey)) legacyKey = byKey.get(nameKey)._key || null;
-      if (p.email) {
-        for (const [k, v] of byKey) {
-          if (!v.ownerUid && nrm(v.email) === nrm(p.email)) { legacyKey = legacyKey || v._key || null; }
-        }
-      }
-      // Drop the legacy duplicates this profile supersedes.
-      byKey.delete(nameKey);
-      if (p.email) {
-        for (const [k, v] of byKey) {
-          if (!v.ownerUid && nrm(v.email) === nrm(p.email)) byKey.delete(k);
+      for (const [k, v] of byKey) {
+        if (!k.startsWith("legacy:")) continue;
+        const linked =
+          (p.claimKey && v._key === p.claimKey) ||
+          (v.ownerUid && v.ownerUid === uid) ||
+          (!v.ownerUid && p.email && v.email && nrm(v.email) === nrm(p.email));
+        if (linked) {
+          legacyKey = legacyKey || v._key || null;
+          byKey.delete(k);
         }
       }
       byKey.set(uid, applyHierarchyDefaults({
