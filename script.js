@@ -735,11 +735,13 @@ const SOCIAL_CONFIG = {
 //   "student"      → /student            (quick card)
 //   "profile"      → /profile/<id>       (full profile)
 //   "profile-edit" → /profile/<id>/edit  (edit page)
+//   "project"      → /project/<key>      (project detail card)
 function _isOverlayPath(name) {
   const seg = location.pathname.replace(/^\/+|\/+$/g, "");
   if (name === "student") return seg === "student";
   if (name === "profile") return /^profile\/[^/]+$/.test(seg);
   if (name === "profile-edit") return /^profile\/[^/]+\/edit$/.test(seg);
+  if (name === "project") return /^project\/[^/]+$/.test(seg);
   return seg === name;
 }
 
@@ -3079,12 +3081,47 @@ function openProjectDetailModal(project, sortedTeam) {
   // Animate in
   requestAnimationFrame(() => overlay.classList.add("is-open"));
 
-  // Close handlers
-  const close = () => {
+  // History entry so the hardware/browser Back button closes THIS card instead
+  // of switching the section behind it (mirrors the student quick-card). The
+  // URL becomes the project's shareable /project/<key> deep link while open.
+  if (!_isOverlayPath("project")) {
+    _overlayReturnScroll = window.scrollY;
+    const key = projectId(project);
+    try {
+      history.pushState(
+        { overlay: "project", mode: currentMode },
+        "",
+        key ? `/project/${encodeURIComponent(key)}` : location.pathname
+      );
+    } catch (_) {}
+  }
+
+  // Close handlers. Closing via UI (×, backdrop, Esc) consumes our history
+  // entry with history.back(); closing via popstate must NOT step back again.
+  let closed = false;
+  const close = (fromPopState = false) => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("popstate", onPop);
+    document.removeEventListener("keydown", onKey);
     overlay.classList.remove("is-open");
     setTimeout(() => { overlay.remove(); document.body.style.overflow = ""; }, 280);
+    if (!fromPopState && _isOverlayPath("project")) history.back();
   };
-  overlay.querySelector(".pd-close").addEventListener("click", close);
+  // Back pops the /project/<key> entry → the path is no longer the overlay's,
+  // so tear the card down. Back from a member card ON TOP of this one lands
+  // back on /project/<key>, which keeps this card open — one step at a time.
+  const onPop = () => { if (!_isOverlayPath("project")) close(true); };
+  const onKey = (e) => {
+    if (e.key !== "Escape") return;
+    // A member's photo card stacked on top owns the first Escape.
+    const pm = document.getElementById("photoModal");
+    if (pm && pm.style.display === "flex") return;
+    close();
+  };
+  window.addEventListener("popstate", onPop);
+  document.addEventListener("keydown", onKey);
+  overlay.querySelector(".pd-close").addEventListener("click", () => close());
   overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
 
   // Clicking a team member → open their photo modal (same as the yearbook card)
@@ -3414,9 +3451,13 @@ function initSwipeGesture() {
       touchStartY = e.touches[0].clientY;
       isSwiping = true;
 
-      // Block mode-switch if the gesture starts inside a horizontally scrollable element
-      // (e.g. project-tabs track bar) so the user can scroll it freely.
-      const scrollableParent = e.target.closest(".project-tabs, [data-no-swipe]");
+      // Block mode-switch if the gesture starts inside a horizontally scrollable
+      // element (e.g. project-tabs track bar) so the user can scroll it freely,
+      // or inside a modal overlay — a swipe there must never flip the section
+      // hiding behind the open card.
+      const scrollableParent = e.target.closest(
+        ".project-tabs, [data-no-swipe], .proj-detail-overlay, .photo-modal"
+      );
       swipeBlockedByScroll = !!scrollableParent;
     },
     { passive: true },
@@ -3465,6 +3506,10 @@ function initKeyboardNav() {
     // Don't switch modes while the photo modal is open (Esc closes it)
     const modal = document.getElementById("photoModal");
     if (modal && modal.style.display === "flex") return;
+
+    // Same for the project detail card — arrows must not flip the section
+    // hiding behind the open overlay (Esc closes it via its own handler).
+    if (document.querySelector(".proj-detail-overlay")) return;
 
     // On a portal page (Submit / Approvals) the nav keys are disabled so they
     // don't yank the user out mid-form; Esc takes them back home instead.
@@ -3735,6 +3780,9 @@ function pathToMode(pathname = location.pathname) {
   // cold Back. It sits on top of the yearbook, so resolve it to the yearbook
   // section (returning home would drop the user to the top of the site).
   if (seg === "student") return "yearbook";
+  // /project/<key> is the project detail card overlay — it sits on the
+  // Projects section, so Back/Forward landing on it replays that grid.
+  if (/^project\//.test(seg)) return "projects";
   return VALID_MODES.includes(seg) ? seg : "home";
 }
 
