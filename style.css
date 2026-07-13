@@ -2398,11 +2398,15 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     width: 100%;
     max-width: 700px;
     max-height: 85vh;
-    /* Column layout: pinned header, scrolling description, pinned footer.
-       The panel itself never scrolls — only .pd-body does. */
+    /* One continuous scroll for the whole panel (description → supervisor/repo
+       → team), same as the <600px layout below — a scrollbar buried inside a
+       small inner box goes unnoticed, so nothing scrolls independently here. */
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
     border-radius: var(--radius-lg, 22px);
     background: rgba(3, 16, 26, 0.93);
     border: 1px solid rgba(34, 211, 238, 0.25);
@@ -2414,67 +2418,56 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     opacity: 0;
     transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.3s ease;
 }
+.pd-panel::-webkit-scrollbar { width: 8px; }
+.pd-panel::-webkit-scrollbar-track { background: transparent; }
+.pd-panel::-webkit-scrollbar-thumb {
+    background: rgba(34, 211, 238, 0.45);
+    border-radius: 99px;
+}
+.pd-panel::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, 0.7); }
 .proj-detail-overlay.is-open .pd-panel {
     transform: translateY(0) scale(1);
     opacity: 1;
 }
 
-/* — Pinned title block (category, meta, tracks, project name) — */
+/* — Title block (category, meta, tracks, project name) — */
 .pd-top {
     flex: 0 0 auto;
     padding: 1.8rem 2rem 0.9rem;
 }
 
-/* — Scrolling middle: the description box — */
+/* — Description box: flows with the panel scroll, no inner scrollbar of its own — */
 .pd-body {
-    flex: 1 1 auto;
-    /* Never collapses below ~3 lines: a big team shrinks the footer (which
-       scrolls internally) instead of squeezing the description to a sliver. */
-    min-height: 5.5rem;
-    overflow-y: auto;
+    flex: none;
+    min-height: 0;
+    overflow: visible;
     margin: 0 2rem;
     padding: 0.9rem 1.1rem;
     background: rgba(34, 211, 238, 0.04);
     border: 1px solid rgba(34, 211, 238, 0.12);
     border-radius: var(--radius-md, 12px);
-    overscroll-behavior: contain;   /* don't chain the scroll to the page */
-    scrollbar-width: thin;
-    scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
 }
-.pd-body:focus-visible { outline: 2px solid rgba(34, 211, 238, 0.6); outline-offset: 2px; }
-.pd-body::-webkit-scrollbar { width: 8px; }
-.pd-body::-webkit-scrollbar-track { background: transparent; }
-.pd-body::-webkit-scrollbar-thumb {
-    background: rgba(34, 211, 238, 0.45);
-    border-radius: 99px;
-}
-.pd-body::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, 0.7); }
 
-/* — Pinned footer (supervisor, repo, team) — */
+/* — Footer (supervisor, repo, team): flows with the panel scroll too — */
 .pd-foot {
-    /* Shrinkable: with a long team list it scrolls inside itself rather than
-       pushing the panel past its max-height or starving the description. */
-    flex: 0 1 auto;
+    flex: none;
     min-height: 0;
-    overflow-y: auto;
+    overflow: visible;
     padding: 1rem 2rem 1.5rem;
-    overscroll-behavior: contain;
-    scrollbar-width: thin;
-    scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
 }
-.pd-foot::-webkit-scrollbar { width: 8px; }
-.pd-foot::-webkit-scrollbar-track { background: transparent; }
-.pd-foot::-webkit-scrollbar-thumb {
-    background: rgba(34, 211, 238, 0.45);
-    border-radius: 99px;
-}
-.pd-foot::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, 0.7); }
 
 .pd-close {
-    position: absolute;
-    top: 1rem;
+    /* Sticky (not absolute) so the × rides the panel's own scroll and stays
+       reachable no matter how far down the description/team you've scrolled.
+       The negative bottom margin cancels the row it would otherwise occupy in
+       the flex column, so it floats over the corner instead of pushing the
+       header down — same trick the <600px layout already used. */
+    position: sticky;
+    top: 0.65rem;
+    align-self: flex-end;
+    margin: 0.65rem 0.65rem calc(-36px - 0.65rem) 0;
     right: 1rem;
-    background: rgba(255, 255, 255, 0.06);
+    background: rgba(6, 20, 31, 0.85);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 50%;
     width: 36px;
@@ -2486,7 +2479,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     align-items: center;
     justify-content: center;
     transition: background 0.2s, color 0.2s, transform 0.15s;
-    z-index: 2;
+    z-index: 3;
 }
 .pd-close:hover { background: rgba(255, 255, 255, 0.12); color: var(--text-primary); transform: scale(1.08); }
 
@@ -5111,7 +5104,7 @@ button.fp-edit {
     margin: 1em 0;
 }
 
-/* Empty state shown on the owner's own profile when they have no GP project. */
+/* Empty state shown on a profile with no GP project yet (admin/owner/visitor variants). */
 .fp-proj-empty {
     text-align: center;
     padding: 2.4rem 1.2rem;
@@ -5122,7 +5115,7 @@ button.fp-edit {
 .fp-proj-empty-icon { font-size: 2.6rem; line-height: 1; margin-bottom: 0.6rem; }
 .fp-proj-empty-title { margin: 0 0 0.35rem; font-size: 1.15rem; color: var(--text-primary); }
 .fp-proj-empty-sub { margin: 0 auto 1.2rem; max-width: 360px; color: var(--text-secondary); line-height: 1.55; }
-.fp-add-proj { width: auto; padding: 0.6rem 1.3rem; }
+.fp-add-proj, .fp-request-proj { width: auto; padding: 0.6rem 1.3rem; }
 .fp-muted { color: var(--text-muted); font-style: italic; }
 .fp-proj-team-title { margin: 1rem 0 0.6rem; font-size: 0.95rem; color: var(--text-primary); }
 

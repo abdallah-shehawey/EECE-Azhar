@@ -1380,19 +1380,40 @@ function openFullProfile(student, opts = {}) {
         }
       });
     } else if (isOwnerViewing) {
-      // The owner sees a passive empty state: the admin adds the project, then
-      // it appears here and every team member can edit it.
+      // The owner gets an actionable nudge: message the developer with the
+      // project's name/track + their own name, so the admin can add it. Once
+      // added, this account's uid lands in memberUids and Edit unlocks here
+      // automatically — no separate "request access" step needed.
       projTabBtn.style.display = "";
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">🚀</div>
           <h4 class="fp-proj-empty-title">No GP Project Yet</h4>
-          <p class="fp-proj-empty-sub">Graduation projects are added by the admin. Once your team's project is added, it will appear here and you'll be able to edit it.</p>
+          <p class="fp-proj-empty-sub">Graduation projects are added by the admin. Want yours added? Send the project's name, track, and your name (as shown here) via Contact Developer — once it's added, you'll be able to edit it yourself.</p>
+          <button type="button" class="btn-primary fp-request-proj">✉️ Contact Developer</button>
         </div>`;
+      const reqBtn = projPanel.querySelector(".fp-request-proj");
+      if (reqBtn) reqBtn.addEventListener("click", () => {
+        if (typeof openContactModal === "function") openContactModal();
+        const nameInput = document.getElementById("cfName");
+        if (nameInput && !nameInput.value) nameInput.value = student.name || "";
+        const emailInput = document.getElementById("cfEmail");
+        if (emailInput && !emailInput.value) emailInput.value = student.email || "";
+        const msg = document.getElementById("cfMessage");
+        if (msg && !msg.value) {
+          msg.value = `Hi! I'd like to add my graduation project.\n\nProject name: \nTrack: \nMy name (as shown on the site): ${student.name || ""}`;
+        }
+      });
     } else {
-      // Visitors just don't see the tab when there's nothing to show.
-      projTabBtn.style.display = "none";
-      projPanel.innerHTML = "";
+      // A visitor just learns there's nothing here yet — no CTA, since only the
+      // admin (or the owner, via Contact Developer above) can act on it.
+      projTabBtn.style.display = "";
+      projPanel.innerHTML = `
+        <div class="fp-proj-empty">
+          <div class="fp-proj-empty-icon">🚀</div>
+          <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
+          <p class="fp-proj-empty-sub">${esc(student.name || "This student")} hasn't added a graduation project yet.</p>
+        </div>`;
     }
   }
 
@@ -3042,10 +3063,9 @@ function openProjectDetailModal(project, sortedTeam) {
 
   const overlay = document.createElement("div");
   overlay.className = "proj-detail-overlay";
-  // Three fixed regions: the title block stays pinned at the top, the supervisor
-  // /repo/team block stays pinned at the bottom, and only the description in the
-  // middle scrolls — so a long write-up never pushes the project's identity or
-  // its credits out of view.
+  // Single scroll for the whole panel: title stays at the top, then description,
+  // supervisor/repo, and team all flow one after another — matching the phone
+  // layout instead of giving the description its own easy-to-miss inner scrollbar.
   overlay.innerHTML = `
     <div class="pd-panel glass-panel">
       <button type="button" class="pd-close" aria-label="Close">&times;</button>
@@ -3062,7 +3082,7 @@ function openProjectDetailModal(project, sortedTeam) {
         ${project.name ? `<h2 class="pd-name">${esc(project.name)}</h2>` : ""}
       </div>
 
-      <div class="pd-body" tabindex="0">
+      <div class="pd-body">
         ${descHtml}
       </div>
 
