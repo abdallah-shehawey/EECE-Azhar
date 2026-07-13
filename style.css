@@ -2398,11 +2398,18 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     width: 100%;
     max-width: 700px;
     max-height: 85vh;
-    /* One continuous scroll for the whole panel (description → supervisor/repo
-       → team), same as the <600px layout below — a scrollbar buried inside a
-       small inner box goes unnoticed, so nothing scrolls independently here. */
+    /* Column layout: pinned title, scrolling description, pinned footer.
+       The panel itself never scrolls — the description scrolls in the middle, so
+       the project's identity (top) and its credits/team (bottom) stay in view.
+       A long team no longer fights the description for room: the team grid caps
+       its own height and scrolls (see .pd-member-grid). */
     display: flex;
     flex-direction: column;
+    /* SAFETY VALVE, not the normal scroll: .pd-body soaks up the free space, so
+       on any sane screen the column fits exactly and this never engages. It only
+       does on a pathologically short viewport, where the pinned footer + a
+       legible description can't both fit — and scrolling the panel there beats
+       `overflow: hidden` silently clipping the team off the bottom. */
     overflow-y: auto;
     overscroll-behavior: contain;
     scrollbar-width: thin;
@@ -2430,44 +2437,53 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     opacity: 1;
 }
 
-/* — Title block (category, meta, tracks, project name) — */
+/* — Pinned title block (category, meta, tracks, project name) — */
 .pd-top {
     flex: 0 0 auto;
     padding: 1.8rem 2rem 0.9rem;
 }
 
-/* — Description box: flows with the panel scroll, no inner scrollbar of its own — */
+/* — Scrolling middle: the description box — */
 .pd-body {
-    flex: none;
-    min-height: 0;
-    overflow: visible;
+    flex: 1 1 auto;
+    min-height: 5.5rem;   /* never squeezed below ~3 lines */
+    overflow-y: auto;
     margin: 0 2rem;
     padding: 0.9rem 1.1rem;
     background: rgba(34, 211, 238, 0.04);
     border: 1px solid rgba(34, 211, 238, 0.12);
     border-radius: var(--radius-md, 12px);
+    overscroll-behavior: contain;   /* don't chain the scroll to the page */
+    scrollbar-width: thin;
+    scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
 }
+.pd-body:focus-visible { outline: 2px solid rgba(34, 211, 238, 0.6); outline-offset: 2px; }
+.pd-body::-webkit-scrollbar { width: 8px; }
+.pd-body::-webkit-scrollbar-track { background: transparent; }
+.pd-body::-webkit-scrollbar-thumb {
+    background: rgba(34, 211, 238, 0.45);
+    border-radius: 99px;
+}
+.pd-body::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, 0.7); }
 
-/* — Footer (supervisor, repo, team): flows with the panel scroll too — */
+/* — Pinned footer (supervisor, repo, team) — */
 .pd-foot {
-    flex: none;
-    min-height: 0;
-    overflow: visible;
+    /* Never shrinks. It must not: a long description gives .pd-body an enormous
+       flex-basis, so any shrink the panel needs would be charged mostly to it —
+       and a squeezed footer means a clipped, unreachable team. Its height stays
+       bounded because the team grid inside caps itself and scrolls. */
+    flex: 0 0 auto;
     padding: 1rem 2rem 1.5rem;
 }
 
 .pd-close {
-    /* Sticky (not absolute) so the × rides the panel's own scroll and stays
-       reachable no matter how far down the description/team you've scrolled.
-       The negative bottom margin cancels the row it would otherwise occupy in
-       the flex column, so it floats over the corner instead of pushing the
-       header down — same trick the <600px layout already used. */
-    position: sticky;
-    top: 0.65rem;
-    align-self: flex-end;
-    margin: 0.65rem 0.65rem calc(-36px - 0.65rem) 0;
+    /* The panel doesn't scroll here (only the description does), so the × can
+       sit absolutely in the corner. The <600px layout — where the whole panel
+       scrolls — overrides this to sticky so it stays reachable. */
+    position: absolute;
+    top: 1rem;
     right: 1rem;
-    background: rgba(6, 20, 31, 0.85);
+    background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 50%;
     width: 36px;
@@ -2479,7 +2495,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     align-items: center;
     justify-content: center;
     transition: background 0.2s, color 0.2s, transform 0.15s;
-    z-index: 3;
+    z-index: 2;
 }
 .pd-close:hover { background: rgba(255, 255, 255, 0.12); color: var(--text-primary); transform: scale(1.08); }
 
@@ -2695,14 +2711,36 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     letter-spacing: 0.04em;
 }
 .pd-member-grid {
-    display: flex;
-    flex-wrap: wrap;
+    /* Exactly 3 members per row. Rows are a fixed height so the cap below lands
+       predictably: with ≤3 members the grid is one row tall and doesn't scroll;
+       with more, it stops at one full row plus a sliver of the next — that peek
+       is the cue that the list continues — and scrolls inside itself, leaving
+       the description and the pinned footer untouched. */
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-auto-rows: 44px;
     gap: 0.5rem;
+    max-height: 70px;   /* 44 row + 8 gap + 18 peek of the next row */
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 0.25rem;   /* breathing room for the scrollbar */
+    scrollbar-width: thin;
+    scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
 }
+.pd-member-grid::-webkit-scrollbar { width: 8px; }
+.pd-member-grid::-webkit-scrollbar-track { background: transparent; }
+.pd-member-grid::-webkit-scrollbar-thumb {
+    background: rgba(34, 211, 238, 0.45);
+    border-radius: 99px;
+}
+.pd-member-grid::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, 0.7); }
 .pd-member {
     display: inline-flex;
     align-items: center;
     gap: 0.5rem;
+    width: 100%;      /* fill the grid cell so the 3 columns line up */
+    height: 100%;
+    min-width: 0;
     padding: 0.35rem 0.8rem 0.35rem 0.35rem;
     border-radius: 99px;
     border: 1px solid var(--card-border);
@@ -2710,6 +2748,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     color: var(--text-primary);
     font-size: 0.88rem;
     font-weight: 600;
+    text-align: left;
     cursor: pointer;
     transition: border-color 0.2s, background 0.2s, transform 0.15s;
 }
@@ -2736,36 +2775,62 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     font-weight: 700;
     color: #fff;
 }
-.pd-member-name { white-space: nowrap; }
+/* Names now live in a fixed-width column, so let a long one wrap onto a second
+   line inside the pill instead of pushing out of its cell. */
+.pd-member-name {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.15;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+}
 
 @media (max-width: 600px) {
-    /* On a phone the pinned-header/footer layout starves the description as
-       soon as the team list is long, so the WHOLE panel scrolls as one column
-       instead: description always fully visible, team continues below it. */
+    /* Same pinned layout as desktop — title on top, description scrolling in the
+       middle, credits + team pinned below — just tighter spacing. The team grid
+       still scrolls inside itself, so a long list never starves the description. */
     .pd-panel {
         max-height: 90vh;
         max-height: 92dvh; /* dvh tracks the browser chrome collapsing */
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        scrollbar-width: thin;
-        scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
     }
     .pd-top { padding: 1.3rem 1.1rem 0.7rem; }
     .pd-body {
-        flex: none;
-        overflow: visible;
-        min-height: 0;
+        /* A lower floor than desktop's 5.5rem: on a short phone the pinned
+           footer needs the room more than a 4th visible line of text does. */
+        min-height: 3.5rem;
         margin: 0 1.1rem;
         padding: 0.7rem 0.85rem;
     }
-    .pd-foot {
-        flex: none;
-        overflow: visible;
-        padding: 0.8rem 1.1rem 1.2rem;
+    .pd-foot { padding: 0.8rem 1.1rem 1.2rem; }
+    .pd-name { font-size: 1.25rem; }
+    /* Two per row, not three: three pills would crush the names at phone widths.
+       Cap at two full rows plus a peek of the third — a phone has the vertical
+       room for it, and the peek still signals there's more to scroll. */
+    .pd-member-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-auto-rows: 40px;
+        max-height: 104px;   /* 40 + 8 + 40 = two rows, + 16 peek */
     }
-    /* The × rides the panel scroll: sticky (not absolute) so it stays
-       reachable however far down the team list goes. The negative bottom
-       margin gives its row back, so the header keeps its position. */
+    /* Compact member pills; long names wrap inside the pill (base rule clamps
+       them to two lines, which keeps every row exactly 40px tall). */
+    .pd-member { font-size: 0.82rem; padding: 0.3rem 0.7rem 0.3rem 0.3rem; }
+    .pd-member-av { width: 28px; height: 28px; }
+    .proj-detail-overlay { padding: 1rem 0.5rem; }
+}
+
+/* A short viewport (small phone, or a squat desktop window) can't seat the
+   pinned footer AND a readable description. The footer must not shrink — it'd
+   clip the team — so instead it ASKS FOR LESS: the team grid drops to a single
+   row plus a peek, and the description gives up its taller floor. */
+@media (max-height: 700px) {
+    .pd-member-grid { max-height: 64px; }   /* one 40px row + gap + peek */
+    .pd-body { min-height: 3.5rem; }
+    /* This is the one case where the panel itself may scroll, so the × has to
+       ride along instead of sliding out of view. The negative bottom margin
+       cancels the row it would take in the flex column. */
     .pd-close {
         position: sticky;
         top: 0.65rem;
@@ -2774,12 +2839,6 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         background: rgba(6, 20, 31, 0.85);
         z-index: 3;
     }
-    .pd-name { font-size: 1.25rem; }
-    /* Compact member pills; long names wrap instead of overflowing the card. */
-    .pd-member { font-size: 0.82rem; padding: 0.3rem 0.7rem 0.3rem 0.3rem; }
-    .pd-member-av { width: 28px; height: 28px; }
-    .pd-member-name { white-space: normal; overflow-wrap: anywhere; text-align: left; }
-    .proj-detail-overlay { padding: 1rem 0.5rem; }
 }
 
 /* ===== Coming Soon Block ===== */

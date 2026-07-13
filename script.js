@@ -3063,9 +3063,11 @@ function openProjectDetailModal(project, sortedTeam) {
 
   const overlay = document.createElement("div");
   overlay.className = "proj-detail-overlay";
-  // Single scroll for the whole panel: title stays at the top, then description,
-  // supervisor/repo, and team all flow one after another — matching the phone
-  // layout instead of giving the description its own easy-to-miss inner scrollbar.
+  // Three fixed regions: the title block stays pinned at the top, the supervisor
+  // /repo/team block stays pinned at the bottom, and only the description in the
+  // middle scrolls — so a long write-up never pushes the project's identity or
+  // its credits out of view. A long TEAM doesn't fight the description either:
+  // the member grid caps its own height and scrolls (3 per row).
   overlay.innerHTML = `
     <div class="pd-panel glass-panel">
       <button type="button" class="pd-close" aria-label="Close">&times;</button>
@@ -3082,7 +3084,7 @@ function openProjectDetailModal(project, sortedTeam) {
         ${project.name ? `<h2 class="pd-name">${esc(project.name)}</h2>` : ""}
       </div>
 
-      <div class="pd-body">
+      <div class="pd-body" tabindex="0">
         ${descHtml}
       </div>
 
