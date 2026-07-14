@@ -3110,22 +3110,46 @@ function openProjectEditor(project, opts = {}) {
     // first, capped at EDIT_LOG_MAX. Note this is self-reported by whoever
     // saves — the rules can't verify it — so it's an audit *aid*, not proof.
     const EDIT_LOG_MAX = 25;
+    // Each change is {field, from, to} — the values, not just the field name, so
+    // an admin can see WHAT a member rewrote without diffing anything by hand.
+    // Long text (a whole description) is clipped: this rides in the project
+    // record, and 25 entries of full before/after would bloat every read.
+    const VALUE_MAX = 180;
+    const clip = (v) => {
+      const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
+      return s.length > VALUE_MAX ? s.slice(0, VALUE_MAX) + "…" : s;
+    };
     const changedFields = () => {
       if (isNew) return [];
       const out = [];
+      const diff = (label, before, after) => {
+        if (String(before || "") === String(after || "")) return;
+        out.push({ field: label, from: clip(before), to: clip(after) });
+      };
       [
         ["name", "Name"], ["category", "Category"], ["description", "Description"],
         ["university", "University"], ["faculty", "Faculty"], ["department", "Department"],
         ["classYear", "Class year"], ["supervisor", "Supervisor"], ["repo", "Repo"],
-      ].forEach(([field, label]) => {
-        if (String(project[field] || "") !== String(payload[field] || "")) out.push(label);
-      });
-      const oldTracks = (window.projectTracks ? window.projectTracks(project) : []).join("|");
-      if (oldTracks !== track.join("|")) out.push("Tracks");
-      const teamSig = (members) =>
-        (members || []).map((m) => `${m.name}${m.leader ? "*" : ""}`).sort().join("|");
+      ].forEach(([field, label]) => diff(label, project[field], payload[field]));
+
+      const oldTracks = (window.projectTracks ? window.projectTracks(project) : []);
+      diff("Tracks", oldTracks.join(", "), track.join(", "));
+
+      // Team is compared as a set of "Name (leader)" labels, so both a roster
+      // change and a leader hand-over show up.
+      const roster = (members) =>
+        (members || []).map((m) => `${m.name}${m.leader ? " (leader)" : ""}`).sort();
       const oldTeam = Array.isArray(project.team) ? project.team : Object.values(project.team || {});
-      if (teamSig(oldTeam) !== teamSig(sorted)) out.push("Team");
+      const before = roster(oldTeam), after = roster(sorted);
+      if (before.join("|") !== after.join("|")) {
+        const added = after.filter((n) => !before.includes(n));
+        const removed = before.filter((n) => !after.includes(n));
+        out.push({
+          field: "Team",
+          from: clip(removed.length ? "removed: " + removed.join(", ") : ""),
+          to: clip(added.length ? "added: " + added.join(", ") : ""),
+        });
+      }
       return out;
     };
     const changes = changedFields();

@@ -3045,6 +3045,23 @@ function projectHistoryHtml(project) {
   // Numbered oldest-first (#1 = the first ever edit) but listed newest-first, so
   // "who edited it second" is readable straight off the list.
   const total = log.length;
+  // A change is {field, from, to}. Entries written before the values were
+  // recorded are a bare field name — still render those, just without the diff.
+  const changeHtml = (c) => {
+    if (typeof c === "string") return `<div class="pd-hist-change"><span class="pd-hist-chip">${esc(c)}</span></div>`;
+    if (!c || !c.field) return "";
+    const val = (v, cls) => (String(v || "").trim()
+      ? `<span class="pd-hist-val ${cls}">${esc(v)}</span>`
+      : `<span class="pd-hist-val pd-hist-val-empty">empty</span>`);
+    return `<div class="pd-hist-change">
+      <span class="pd-hist-chip">${esc(c.field)}</span>
+      <span class="pd-hist-diff">
+        ${val(c.from, "pd-hist-from")}
+        <span class="pd-hist-arrow">→</span>
+        ${val(c.to, "pd-hist-to")}
+      </span>
+    </div>`;
+  };
   return `<ol class="pd-hist-list">${log.map((e, i) => {
     const who = e.name || e.email || "Unknown";
     const stamp = e.at ? new Date(e.at).toLocaleString() : "";
@@ -3059,7 +3076,7 @@ function projectHistoryHtml(project) {
         </div>
         ${e.email && e.email !== who ? `<div class="pd-hist-email">${esc(e.email)}</div>` : ""}
         ${e.via ? `<div class="pd-hist-email">${esc(e.via)}</div>` : ""}
-        ${changes.length ? `<div class="pd-hist-changes">${changes.map((c) => `<span class="pd-hist-chip">${esc(c)}</span>`).join("")}</div>` : ""}
+        ${changes.length ? `<div class="pd-hist-changes">${changes.map(changeHtml).join("")}</div>` : ""}
       </div>
       <time class="pd-hist-when" title="${esc(stamp)}">${esc(editLogWhen(e.at))}</time>
     </li>`;

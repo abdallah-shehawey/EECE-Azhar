@@ -2958,13 +2958,21 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     font-size: 0.75rem;
     overflow-wrap: anywhere;
 }
+/* One row per changed field: the field's chip, then before → after. */
 .pd-hist-changes {
     display: flex;
-    flex-wrap: wrap;
+    flex-direction: column;
     gap: 0.3rem;
-    margin-top: 0.35rem;
+    margin-top: 0.4rem;
+}
+.pd-hist-change {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.35rem;
 }
 .pd-hist-chip {
+    flex: 0 0 auto;
     padding: 0.1rem 0.45rem;
     border-radius: 99px;
     border: 1px solid rgba(34, 211, 238, 0.25);
@@ -2973,6 +2981,24 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     font-size: 0.7rem;
     font-weight: 600;
 }
+.pd-hist-diff {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    min-width: 0;
+    font-size: 0.76rem;
+    line-height: 1.45;
+}
+.pd-hist-val { overflow-wrap: anywhere; }
+.pd-hist-from {
+    color: var(--text-muted);
+    text-decoration: line-through;
+    text-decoration-color: rgba(248, 113, 113, 0.6);
+}
+.pd-hist-to { color: var(--text-primary); }
+.pd-hist-val-empty { color: var(--text-muted); font-style: italic; }
+.pd-hist-arrow { color: var(--accent-light, #a5f3fc); flex: 0 0 auto; }
 .pd-hist-when {
     flex: 0 0 auto;
     color: var(--text-muted);
