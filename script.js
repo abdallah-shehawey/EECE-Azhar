@@ -4173,6 +4173,9 @@ function switchMode(mode, fromHistory = false) {
   // Portal pages + the profile page take over the screen: hide the top nav chrome.
   const isPortal = PORTAL_MODES.includes(mode) || mode === "profile";
   document.body.classList.toggle("portal-active", isPortal);
+  // The portal modes still render inside .container; the profile doesn't, so it
+  // gets its own flag that collapses the (then empty) container away.
+  document.body.classList.toggle("profile-active", mode === "profile");
 
   // Highlight the active section link (only the 3 section modes have a link).
   document

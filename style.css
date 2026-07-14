@@ -5058,15 +5058,23 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 /* The profile is now a real in-page view (a section switchMode shows/hides),
    not a fixed overlay. It flows in the normal document so the page scrolls
    naturally and Back/Forward behave like any other section. */
+/* Transparent on purpose: an opaque background here would paint over the fixed
+   .bg-orbs layer and cut the site's orbs/PCB pattern off at the profile's top
+   edge. Letting it through keeps this page on the same background as every
+   other section. */
 .full-profile {
     position: relative;
+    z-index: 1;
     width: 100%;
     min-height: 100vh;
     min-height: 100dvh;
-    background:
-        radial-gradient(1100px 600px at 50% -10%, rgba(34, 211, 238, 0.18), transparent 60%),
-        var(--bg-deep, #020b12);
+    background: transparent;
 }
+
+/* The profile lives outside .container, so in profile mode the container is
+   left with nothing but its own padding — a bare strip between the navbar and
+   the Back button. Take it out of the flow. */
+body.profile-active .container { display: none; }
 
 .fp-inner {
     max-width: 980px;
