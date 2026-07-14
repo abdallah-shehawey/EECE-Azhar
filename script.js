@@ -2761,17 +2761,21 @@ function renderProjects(animate = true) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // Combine the category tab + the text search + the dimension filters
-  // (University / Faculty / Department / Class / Track), then sort by leader.
+  // (University / Faculty / Department / Class / Track), then sort by project
+  // name — the title the card actually shows. A project that isn't named yet
+  // has no title to sort on, so those sink to the end, ordered by team leader.
+  const leaderName = (p) => { const l = (p.team || []).find((m) => m.leader); return l ? l.name : ""; };
   const filtered = GRADUATION_PROJECTS
     .filter((p) => currentProjectCat === "All" || p.category === currentProjectCat)
     .filter((p) => matchesProjectScope(p))
     .filter((p) => matchesProjectSearch(p))
     .sort((a, b) => {
-      const aLeader = (a.team || []).find(m => m.leader);
-      const bLeader = (b.team || []).find(m => m.leader);
-      const aName = aLeader ? aLeader.name : "";
-      const bName = bLeader ? bLeader.name : "";
-      return aName.localeCompare(bName);
+      const aName = (a.name || a.title || "").trim();
+      const bName = (b.name || b.title || "").trim();
+      if (!aName !== !bName) return aName ? -1 : 1; // unnamed projects last
+      return (aName && bName)
+        ? aName.localeCompare(bName, undefined, { sensitivity: "base", numeric: true })
+        : leaderName(a).localeCompare(leaderName(b));
     });
 
   if (filtered.length === 0) {
