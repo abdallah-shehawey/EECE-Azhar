@@ -3273,6 +3273,10 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
     setTimeout(() => { overlay.remove(); document.body.style.overflow = ""; }, 280);
     if (!fromPopState && _isOverlayPath("project")) history.back();
   };
+  // Take the card off the screen WITHOUT touching history — for navigation that
+  // pushes forward off this card (opening a member's full profile, a nav link).
+  // The /project/<key> entry stays in the stack, so Back rebuilds the card.
+  overlay._teardown = () => close(true);
   // Back pops the /project/<key> entry → the path is no longer the overlay's,
   // so tear the card down. Back from a member card ON TOP of this one lands
   // back on /project/<key>, which keeps this card open — one step at a time.
@@ -4147,6 +4151,20 @@ function switchMode(mode, fromHistory = false) {
   // change, so push when the PATH changes too (not just when the mode changes).
   if (!fromHistory && (prevMode !== mode || (mode === "profile" && location.pathname !== modeToPath(mode)))) {
     try { history.pushState({ mode }, "", modeToPath(mode)); } catch (_) {}
+  }
+
+  // ── Overlays belong to their own URL; leaving it takes them off the screen ──
+  // Both cards (project detail, member quick-card) are modals pinned to a path:
+  // /project/<key> and /student. They tear themselves down on popstate, but a
+  // navigation that pushes FORWARD off them (opening a member's full profile,
+  // clicking a nav link) fires no popstate — so without this they stayed pasted
+  // over the new view. Their history entries survive, so Back rebuilds them.
+  const _pd = document.querySelector(".proj-detail-overlay");
+  if (_pd && !_isOverlayPath("project") && typeof _pd._teardown === "function") _pd._teardown();
+  const _pm = document.getElementById("photoModal");
+  if (_pm && _pm.style.display === "flex" && !_isOverlayPath("student") &&
+      typeof _pm.closeModal === "function") {
+    _pm.closeModal(true); // true → don't step back; we navigated forward
   }
 
   // Always close the mobile nav drawer when navigating.
