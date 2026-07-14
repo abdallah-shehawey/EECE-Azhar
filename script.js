@@ -292,6 +292,10 @@ function readOfflineCache() {
 function applyDbPayload({ studentsData, projectsData, profilesData }) {
   if (studentsData == null && projectsData == null) return false;
 
+  // New data invalidates every rendered grid: bump the version so history
+  // replays know a stamped grid is stale and re-render it (see switchMode).
+  _dbVersion++;
+
   STUDENTS = mergeStudentSources(studentsData, profilesData);
   // Expose for the profile portal module (ES modules can't see top-level lets).
   window.STUDENTS = STUDENTS;
@@ -384,6 +388,12 @@ function applyDbPayload({ studentsData, projectsData, profilesData }) {
 // Students and projects — populated by fetchFirebaseData()
 let STUDENTS = [];
 let GRADUATION_PROJECTS = [];
+
+// Monotonic data version. Bumped whenever fresh Firebase data lands; the grids
+// stamp it when they render (dataset.dbv). A Back/Forward replay whose grid
+// still carries the current stamp is up to date and is NOT re-rendered — this
+// is what keeps closing a card / leaving a profile from looking like a reload.
+let _dbVersion = 0;
 
 // Defaults for any legacy record that predates the institution/class-year
 // system. Everyone already on the site belongs to this exact group.
@@ -977,18 +987,26 @@ function openPhotoModal(student) {
   void modal.offsetWidth;
   modal.classList.add("active");
 
-  // Add state to browser history for mobile back button. We tag the entry with
-  // the section it sits on (base mode) so popstate can tear the card down and
-  // restore the right grid even if it's read as a navigation target. Opening a
-  // member card from ON a full profile (Projects → member → profile → member)
-  // must NOT clobber the section the profile returns to, so we keep the existing
-  // base when one is already open.
+  // Add state to browser history for mobile back button. The entry records
+  // everything needed to REBUILD this exact spot when Back/Forward lands ON it
+  // (e.g. Back from the full profile the card led to):
+  //   mode        → the base SECTION under the card. pathToMode can't know it
+  //                 (/student is ambiguous), and it's never "profile" — a base
+  //                 must be a real section Back can land on.
+  //   student     → this card's student, so the card itself re-opens.
+  //   baseProfile → the full profile the card was opened from, if any.
+  //   baseProject → the project detail card underneath, if any.
   if (!_isOverlayPath("student")) {
-    const base = _isOverlayPath("profile") ? _fpReturnMode : currentMode;
+    const onProfile = _isOverlayPath("profile") || _isOverlayPath("profile-edit");
+    const base = onProfile ? _fpReturnMode : currentMode;
+    const entry = { overlay: "student", mode: base, student: studentKey(student) };
+    if (onProfile && _openProfileStudent) entry.baseProfile = profileId(_openProfileStudent);
+    const projSeg = location.pathname.replace(/^\/+|\/+$/g, "").match(/^project\/([^/]+)$/);
+    if (projSeg) entry.baseProject = decodeURIComponent(projSeg[1]);
     // Remember where the user was in the grid so closing returns to the same
     // card rather than scrolling back to the very first one.
-    if (!_isOverlayPath("profile")) _overlayReturnScroll = window.scrollY;
-    history.pushState({ overlay: "student", mode: base }, "", "/student");
+    if (!onProfile) _overlayReturnScroll = window.scrollY;
+    history.pushState(entry, "", "/student");
   }
 }
 
@@ -1147,6 +1165,11 @@ let _fpAboutTemplate = null;
 function openFullProfile(student, opts = {}) {
   const page = document.getElementById("fullProfile");
   if (!page || !student) return;
+  // Re-rendering the profile that's ALREADY on screen (auth resolved, fresh
+  // Firebase data, history replay) must keep the tab the user is on — only a
+  // genuinely different profile starts back at About.
+  const _sameReopen = !!(_openProfileStudent && currentMode === "profile" &&
+    profileId(_openProfileStudent) === profileId(student));
   _openProfileStudent = student;
   // The owner's "My profile" is hosted on the submit page (which is otherwise
   // blank behind the overlay) — return them to home on Back/close instead of a
@@ -1430,7 +1453,17 @@ function openFullProfile(student, opts = {}) {
     };
   }
 
-  fpShowTab("about");
+  // Keep the active tab on a same-profile re-render; fall back to About when
+  // the kept tab no longer exists (project tab hidden) or the editor is opening
+  // (it renders inside the About panel).
+  let _startTab = "about";
+  if (_sameReopen && !_fpEditing) {
+    const act = document.querySelector(".fp-tab.active");
+    if (act && act.dataset.fptab) _startTab = act.dataset.fptab;
+    const ptb = document.getElementById("fpProjectTabBtn");
+    if (_startTab === "project" && ptb && ptb.style.display === "none") _startTab = "about";
+  }
+  fpShowTab(_startTab);
   // Remember the grid scroll position before the profile takes over the screen,
   // so closing the profile lands back on the same card. (When we arrived via the
   // quick card, openPhotoModal already captured it — don't clobber that.)
@@ -1957,6 +1990,7 @@ function renderYearbook(list = STUDENTS, animate = true) {
   const noResults = document.getElementById("noResults");
   if (!grid) return;
   grid.innerHTML = "";
+  grid.dataset.dbv = String(_dbVersion); // rendered against the current data
 
   if (list.length === 0) {
     noResults.style.display = "block";
@@ -2719,6 +2753,7 @@ function switchProjectCat(cat) {
 function renderProjects(animate = true) {
   const grid = document.getElementById("projectsGrid");
   if (!grid) return;
+  grid.dataset.dbv = String(_dbVersion); // rendered against the current data
   // Returning from a member's card/profile (history replay) must NOT replay the
   // entrance animation — the grid should stay put, like the yearbook.
   grid.classList.toggle("no-anim", !animate);
@@ -3091,7 +3126,7 @@ function projectHistoryHtml(log) {
 // Opened when a user clicks a project card in the GP grid. Shows all project
 // info in a scrollable overlay: name, category, tracks, full description,
 // supervisor, GitHub repo, and clickable team members.
-function openProjectDetailModal(project, sortedTeam) {
+function openProjectDetailModal(project, sortedTeam, opts = {}) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
@@ -3212,7 +3247,9 @@ function openProjectDetailModal(project, sortedTeam) {
   // History entry so the hardware/browser Back button closes THIS card instead
   // of switching the section behind it (mirrors the student quick-card). The
   // URL becomes the project's shareable /project/<key> deep link while open.
-  if (!_isOverlayPath("project")) {
+  // A history replay (Back/Forward re-opening this card) must not push again —
+  // the entry it belongs to is already the current one.
+  if (!opts.fromHistory && !_isOverlayPath("project")) {
     _overlayReturnScroll = window.scrollY;
     const key = projectId(project);
     try {
@@ -3239,7 +3276,15 @@ function openProjectDetailModal(project, sortedTeam) {
   // Back pops the /project/<key> entry → the path is no longer the overlay's,
   // so tear the card down. Back from a member card ON TOP of this one lands
   // back on /project/<key>, which keeps this card open — one step at a time.
-  const onPop = () => { if (!_isOverlayPath("project")) close(true); };
+  // Landing ON a /student entry that recorded THIS card as its base (Back from
+  // the member's full profile) also keeps the card open: the member card is
+  // re-opened on top of it by the global popstate handler.
+  const onPop = (e) => {
+    if (_isOverlayPath("project")) return;
+    const st = (e && e.state) || {};
+    if (_isOverlayPath("student") && st.baseProject === projectId(project)) return;
+    close(true);
+  };
   const onKey = (e) => {
     if (e.key !== "Escape") return;
     // A member's photo card stacked on top owns the first Escape.
@@ -3545,6 +3590,24 @@ function initProjectFilters() {
 // it a brief highlight, so a refresh / shared link lands on the right project.
 function projectId(project) { return project && (project._key || ""); }
 
+// Open a project's DETAIL CARD from just its key. Used by history replays —
+// Back/Forward landing on a /project/<key> entry, or on a member-card entry
+// that recorded this project as its base — so the exact card the user saw is
+// put back on screen. fromHistory keeps it from pushing a duplicate entry.
+function openProjectDetailById(id, opts = {}) {
+  if (!id) return false;
+  const proj = (GRADUATION_PROJECTS || []).find((p) => (p._key || "") === id);
+  if (!proj) return false;
+  const team = Array.isArray(proj.team) ? proj.team : Object.values(proj.team || {});
+  const sortedTeam = [...team].sort((a, b) => {
+    if (a.leader && !b.leader) return -1;
+    if (!a.leader && b.leader) return 1;
+    return a.name.localeCompare(b.name);
+  });
+  openProjectDetailModal(proj, sortedTeam, opts);
+  return true;
+}
+
 function openProjectFromId(id) {
   if (!id) return false;
   const proj = (GRADUATION_PROJECTS || []).find((p) => (p._key || "") === id);
@@ -3741,10 +3804,47 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   // Browser Back/Forward (and backspace) navigate between views in-page.
   window.addEventListener("popstate", (e) => {
+    const st = e.state || {};
     // Resolve the target mode from the URL first (survives state loss on refresh),
     // falling back to the history state, then home.
     const urlMode = pathToMode();
-    const mode = urlMode || (e.state && e.state.mode) || "home";
+    const mode = urlMode || st.mode || "home";
+
+    // ── Landing ON a member quick-card entry (/student) ──
+    // Back from the full profile the card led to, or Forward after closing it.
+    // The entry's state records the real base (the path alone can't — /student
+    // sits on any section, on a project card, or on a full profile): rebuild
+    // whatever is missing underneath, then re-open the card itself on top.
+    if (st.overlay === "student") {
+      const member = st.student && typeof findStudentByKey === "function"
+        ? findStudentByKey(st.student) : null;
+      const baseOwner = st.baseProfile ? findStudentById(st.baseProfile) : null;
+      if (baseOwner) {
+        // The card was opened from ON a full profile → put that profile back
+        // underneath, unless it never left the screen.
+        if (!(currentMode === "profile" && _openProfileStudent && !_fpEditing &&
+              profileId(_openProfileStudent) === st.baseProfile)) {
+          _fpEditing = false;
+          openFullProfile(baseOwner, { fromHistory: true });
+        }
+      } else {
+        const base = st.mode || "yearbook";
+        if (currentMode !== base) {
+          if (typeof closeFullProfile === "function") closeFullProfile();
+          const restoreScroll = _overlayReturnScroll;
+          switchMode(base, true);
+          if (restoreScroll != null) _restoreScrollRobust(restoreScroll);
+        }
+        // The card sat on a project detail card → restore it underneath (it
+        // stays open on its own when we only stepped one entry off it).
+        if (st.baseProject && !document.querySelector(".proj-detail-overlay")) {
+          openProjectDetailById(st.baseProject, { fromHistory: true });
+        }
+      }
+      // URL is already /student, so this re-open pushes nothing.
+      if (member) openPhotoModal(member);
+      return;
+    }
 
     // Landing on a /profile/<id>[/edit] entry (e.g. Back from another section, or
     // Forward into the inline editor). Rebuild the same full-page profile.
@@ -3752,10 +3852,20 @@ document.addEventListener("DOMContentLoaded", async () => {
       // Leaving any open edit form that lived in submit mode.
       if (typeof window.__hideEditForm === "function") window.__hideEditForm();
       const urlId = profileIdFromPath();
-      _fpEditing = /\/edit\/?$/.test(location.pathname);
+      const wantEdit = /\/edit\/?$/.test(location.pathname);
+      // The SAME profile is already on screen, read-only on both sides (e.g. we
+      // just closed a member quick-card that was opened from it): the page under
+      // the card never changed. Rebuilding it would reset the active tab and the
+      // scroll position — leave it alone. The card's own popstate listener
+      // removes the card itself.
+      if (currentMode === "profile" && _openProfileStudent && !_fpEditing && !wantEdit &&
+          profileId(_openProfileStudent) === urlId) {
+        return;
+      }
+      _fpEditing = wantEdit;
       let s = (urlId && findStudentById(urlId)) || null;
       if (!s) {
-        let key = (e.state && e.state.student) || null;
+        let key = st.student || null;
         if (!key) { try { key = (JSON.parse(sessionStorage.getItem("eece-open-profile") || "null") || {}).student; } catch (_) {} }
         s = key && typeof findStudentByKey === "function" ? findStudentByKey(key) : null;
       }
@@ -3769,8 +3879,25 @@ document.addEventListener("DOMContentLoaded", async () => {
       return;
     }
 
+    const profileWasOpen = currentMode === "profile";
     // Any other mode: tear down the profile page if it was open, then replay.
     if (typeof closeFullProfile === "function") closeFullProfile();
+
+    // ── Same section already on screen, nothing was covering it but an overlay ──
+    // We only stepped off an overlay entry (member quick-card / project card)
+    // that sat directly on the CURRENT section. Its DOM never changed — replaying
+    // it here is what made closing a card feel like a full page refresh (grid
+    // rebuilt, images flashing, scroll jumping). Leave it untouched; the
+    // overlay's own popstate listener tears the card down.
+    if (!profileWasOpen && mode === currentMode) {
+      _overlayReturnScroll = null;
+      // Forward onto a /project/<key> entry → make sure that card is up.
+      if (_isOverlayPath("project") && !document.querySelector(".proj-detail-overlay")) {
+        const seg = location.pathname.replace(/^\/+|\/+$/g, "").match(/^project\/([^/]+)$/);
+        if (seg) openProjectDetailById(decodeURIComponent(seg[1]), { fromHistory: true });
+      }
+      return;
+    }
 
     // Closing an overlay (quick card / full profile) → we have a saved scroll
     // position to restore so the user lands back on the same card. switchMode
@@ -3782,6 +3909,11 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (restoreScroll != null) {
       _restoreScrollRobust(restoreScroll);
       _overlayReturnScroll = null;
+    }
+    // Landing on a /project/<key> entry from elsewhere → reopen that card too.
+    if (_isOverlayPath("project") && !document.querySelector(".proj-detail-overlay")) {
+      const seg = location.pathname.replace(/^\/+|\/+$/g, "").match(/^project\/([^/]+)$/);
+      if (seg) openProjectDetailById(decodeURIComponent(seg[1]), { fromHistory: true });
     }
   });
 
@@ -3821,7 +3953,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   } else if (urlProjectId) {
     startMode = "projects";
   } else if (rawPath === "student") {
-    startMode = "yearbook";
+    // The quick card can't be resurrected cold (no live student object), but
+    // history.state survives a reload — land on the section the card actually
+    // sat on (not always the yearbook: it may have been over the Projects flow).
+    const persisted = (history.state && history.state.mode) || null;
+    startMode = BASE_SECTIONS.includes(persisted) ? persisted : "yearbook";
   } else {
     startMode = pathToMode();
   }
@@ -4058,7 +4194,13 @@ function switchMode(mode, fromHistory = false) {
     }
     // Returning via Back/Forward (from a card or profile) → no entrance
     // animation. Fresh entry from another section → animate the grid in.
-    applyFilters(!fromHistory);
+    // A replay onto a grid that still carries the current data stamp (and whose
+    // filters couldn't have changed while it was hidden) keeps its DOM as-is —
+    // rebuilding it made every "Back" look like the page reloading.
+    const _yGrid = document.getElementById("studentsGrid");
+    if (!(fromHistory && _yGrid && _yGrid.dataset.dbv === String(_dbVersion))) {
+      applyFilters(!fromHistory);
+    }
   } else if (mode === "projects") {
     sections.projects.style.display = "block";
     // Fresh entry from another section → start clean (clear search + filters).
@@ -4070,10 +4212,15 @@ function switchMode(mode, fromHistory = false) {
       currentProjectSearch = "";
       FILTER_DIMENSIONS.forEach((dim) => projectFilter[dim.key].clear());
     }
-    buildProjectFilterPanel();
-    // Fresh entry → animate the grid in; Back/Forward (returning from a card)
-    // → no animation, so it doesn't look like you're "entering" again.
-    renderProjects(!fromHistory);
+    // Same stamp rule as the yearbook: a Back/Forward replay onto a grid that
+    // is still current keeps its DOM (and its filter panel) untouched.
+    const _pGrid = document.getElementById("projectsGrid");
+    if (!(fromHistory && _pGrid && _pGrid.dataset.dbv === String(_dbVersion))) {
+      buildProjectFilterPanel();
+      // Fresh entry → animate the grid in; Back/Forward (returning from a card)
+      // → no animation, so it doesn't look like you're "entering" again.
+      renderProjects(!fromHistory);
+    }
   } else if (mode === "submit" && sections.submit) {
     sections.submit.style.display = "block";
   } else if (mode === "admin" && sections.admin) {
