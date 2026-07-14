@@ -34,6 +34,18 @@
         ".write": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || ((!data.exists() || data.child('submittedByUid').val() === auth.uid) && (!newData.exists() || newData.child('submittedByUid').val() === auth.uid)))",
         ".validate": "newData.hasChildren(['type','status','submittedByUid','payload'])"
       }
+    },
+
+    "projectAudit": {
+      "$pid": {
+        ".read": "auth != null && auth.token.email === 'shehawey9@gmail.com'",
+        "$entryId": {
+          ".write": "auth != null && !data.exists() && newData.exists() && (auth.token.email === 'shehawey9@gmail.com' || root.child('projects').child($pid).child('memberUids').child(auth.uid).exists())",
+          ".validate": "newData.hasChildren(['at','uid','action'])",
+          "uid": { ".validate": "newData.val() === auth.uid || auth.token.email === 'shehawey9@gmail.com'" },
+          "at": { ".validate": "newData.isNumber()" }
+        }
+      }
     }
   }
 }

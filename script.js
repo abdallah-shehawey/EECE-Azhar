@@ -3007,10 +3007,15 @@ function projectDetailsHtml(project) {
 }
 
 // ===== Project edit history (admin-only) =====
-// The trail portal.js appends on every save: newest first, {at, action, name,
-// email, role, changes}. Stored on the project record itself, so it survives a
-// reload — but it's written by whoever saved, not by the server, so treat it as
-// an audit aid rather than proof.
+// The trail lives in a separate, append-only Firebase node (projectAudit/$pid)
+// that only the admin can read and no member can rewrite or delete — see the
+// rules in database.rules.json. portal.js owns the Firebase handle, so the pane
+// pulls the entries through window.fetchProjectAudit(). Each entry is {at,
+// action, uid, email, name, role, changes:[{field,from,to}]}.
+//
+// Legacy fallback: a few projects briefly carried the log inside their own
+// record (project.editLog) before it moved to the audit node. Still render that
+// if the audit node has nothing.
 function projectEditLog(project) {
   const raw = project && project.editLog;
   if (!raw) return [];
@@ -3034,12 +3039,11 @@ function editLogWhen(ts) {
   return new Date(ts).toLocaleDateString();
 }
 
-function projectHistoryHtml(project) {
+function projectHistoryHtml(log) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
-  const log = projectEditLog(project);
-  if (!log.length) {
+  if (!Array.isArray(log) || !log.length) {
     return `<p class="pd-hist-empty">No edits recorded yet. The trail starts with the next save.</p>`;
   }
   // Numbered oldest-first (#1 = the first ever edit) but listed newest-first, so
@@ -3142,12 +3146,11 @@ function openProjectDetailModal(project, sortedTeam) {
 
   // Edit history: admins only. The pane slides over the panel instead of living
   // in the flex column — growing the pinned footer would push the card into its
-  // scroll safety valve.
+  // scroll safety valve. Contents load from the audit node on first open (async).
   const showHistory = !!window.__isAdmin;
-  const editCount = showHistory ? projectEditLog(project).length : 0;
   const historyBtnHtml = showHistory
     ? `<button type="button" class="pd-hist-btn" aria-expanded="false">
-         <span class="pd-hist-btn-icon">🕘</span> Edit history${editCount ? ` · ${editCount}` : ""}
+         <span class="pd-hist-btn-icon">🕘</span> Edit history
        </button>`
     : "";
   const historyPaneHtml = showHistory
@@ -3156,7 +3159,7 @@ function openProjectDetailModal(project, sortedTeam) {
            <h4 class="pd-hist-title">Edit history</h4>
            <button type="button" class="pd-hist-close" aria-label="Close edit history">&times;</button>
          </div>
-         <div class="pd-hist-scroll">${projectHistoryHtml(project)}</div>
+         <div class="pd-hist-scroll"><p class="pd-hist-empty">Loading…</p></div>
        </div>`
     : "";
 
@@ -3261,15 +3264,38 @@ function openProjectDetailModal(project, sortedTeam) {
   });
 
   // Admin-only edit history: slides over the card, closed by its ×, Escape, or
-  // the toggle itself.
+  // the toggle itself. Contents come from the append-only audit node, fetched
+  // once on first open.
   const histBtn = overlay.querySelector(".pd-hist-btn");
   const histPane = overlay.querySelector(".pd-hist-pane");
+  let histLoaded = false;
   function closeHistory() {
     if (!histPane || histPane.hidden) return;
     histPane.classList.remove("is-open");
     histBtn.setAttribute("aria-expanded", "false");
     setTimeout(() => { histPane.hidden = true; }, 200);
     histBtn.focus();
+  }
+  async function loadHistory() {
+    if (histLoaded) return;
+    histLoaded = true;
+    const scroll = histPane.querySelector(".pd-hist-scroll");
+    let entries = null;
+    if (typeof window.fetchProjectAudit === "function") {
+      entries = await window.fetchProjectAudit(project._key);
+    }
+    if (entries === null) {
+      // A read error (rules not published yet, or offline). Fall back to any
+      // legacy in-record log so something still shows, and flag the state.
+      const legacy = projectEditLog(project);
+      scroll.innerHTML =
+        `<p class="pd-hist-empty">Couldn't load the secure audit log${legacy.length ? " — showing the older in-record copy" : ""}.</p>` +
+        (legacy.length ? projectHistoryHtml(legacy) : "");
+      return;
+    }
+    // Audit node is the source of truth; if it's empty, show the legacy copy.
+    const log = entries.length ? entries : projectEditLog(project);
+    scroll.innerHTML = projectHistoryHtml(log);
   }
   if (histBtn && histPane) {
     histBtn.addEventListener("click", () => {
@@ -3278,6 +3304,7 @@ function openProjectDetailModal(project, sortedTeam) {
       requestAnimationFrame(() => histPane.classList.add("is-open"));
       histBtn.setAttribute("aria-expanded", "true");
       histPane.querySelector(".pd-hist-close").focus();
+      loadHistory();
     });
     histPane.querySelector(".pd-hist-close").addEventListener("click", closeHistory);
   }

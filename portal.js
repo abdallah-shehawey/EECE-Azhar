@@ -2481,19 +2481,25 @@ async function approve(id, btn) {
     if (rec.node === "projects") {
       const clash = await get(ref(db, `projects/${rec.key}`));
       if (clash.exists()) rec.key = `${rec.key}_${Date.now().toString(36)}`;
-      // Seed the edit trail with the person who SUBMITTED it, not the admin who
-      // pressed Approve — otherwise every project reads as "created by admin".
-      rec.payload.editLog = [{
-        at: Date.now(),
-        action: "created",
-        uid: entry.submittedByUid || "",
-        email: entry.submittedByEmail || "",
-        name: entry.submittedByName || entry.submittedByEmail || "",
-        role: "member",
-        via: "submission approved by admin",
-      }];
     }
     await set(ref(db, `${rec.node}/${rec.key}`), rec.payload);
+    // Open the audit trail with a "created" entry attributed to the SUBMITTER,
+    // not the admin who approved — otherwise every project reads as admin-made.
+    // The admin is the one authenticated here, which the rules allow (they let
+    // the admin attribute an entry to another uid); a member could never.
+    if (rec.node === "projects") {
+      try {
+        await push(ref(db, `projectAudit/${rec.key}`), {
+          at: Date.now(),
+          action: "created",
+          uid: entry.submittedByUid || "",
+          email: entry.submittedByEmail || "",
+          name: entry.submittedByName || entry.submittedByEmail || "",
+          role: "member",
+          via: "submission approved by admin",
+        });
+      } catch (auditErr) { console.warn("Audit seed failed:", auditErr.message); }
+    }
     // A Google-linked student profile (ownerUid set) becomes a LIVE /profiles
     // record now. Pending profiles are no longer pre-written to /profiles (they'd
     // be public), so approval is what publishes them — as "live" — and future
@@ -3104,16 +3110,18 @@ function openProjectEditor(project, opts = {}) {
     delete payload._key; // never store the helper key inside the record
 
     // ── Edit trail ──────────────────────────────────────────────────────────
-    // Who touched this project, in order, so an admin can see whether a member
-    // or the admin made a given change. It has to ride inside the payload: a
-    // save rewrites the whole node, so a sibling child would be wiped. Newest
-    // first, capped at EDIT_LOG_MAX. Note this is self-reported by whoever
-    // saves — the rules can't verify it — so it's an audit *aid*, not proof.
-    const EDIT_LOG_MAX = 25;
+    // Every save appends one entry to a SEPARATE, append-only node —
+    // projectAudit/$pid — NOT to the project record. That's deliberate: the
+    // project node is rewritten wholesale on each save, so a log stored inside
+    // it could be silently dropped or rewritten by whoever saves next. The
+    // audit node is locked down by database.rules.json instead: any team member
+    // may PUSH a new entry, but no one (member) can edit or delete an existing
+    // one, its `uid` is forced to equal the writer's, and only the admin can
+    // read it. So "who changed the last thing / who broke it" is tamper-evident,
+    // not self-reported. (Publish the rules for this to bite — see the memory.)
     // Each change is {field, from, to} — the values, not just the field name, so
-    // an admin can see WHAT a member rewrote without diffing anything by hand.
-    // Long text (a whole description) is clipped: this rides in the project
-    // record, and 25 entries of full before/after would bloat every read.
+    // the admin sees WHAT was rewritten. Long text is clipped so entries stay
+    // small.
     const VALUE_MAX = 180;
     const clip = (v) => {
       const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
@@ -3154,29 +3162,35 @@ function openProjectEditor(project, opts = {}) {
     };
     const changes = changedFields();
     // A save that changed nothing shouldn't pad the log with a no-op entry.
-    if (isNew || changes.length) {
-      const prevLog = Array.isArray(project.editLog)
-        ? project.editLog
-        : Object.values(project.editLog || {});
-      const entry = {
-        at: Date.now(),
-        action: isNew ? "created" : "updated",
-        uid: currentUser ? currentUser.uid : "",
-        email: currentUser ? currentUser.email || "" : "",
-        name: currentUser ? currentUser.displayName || currentUser.email || "" : "",
-        role: isAdmin ? "admin" : "member",
-      };
-      if (changes.length) entry.changes = changes;
-      payload.editLog = [entry, ...prevLog.filter(Boolean)].slice(0, EDIT_LOG_MAX);
-    }
+    const auditEntry = (isNew || changes.length) ? {
+      at: Date.now(),
+      action: isNew ? "created" : "updated",
+      uid: currentUser ? currentUser.uid : "",
+      email: currentUser ? currentUser.email || "" : "",
+      name: currentUser ? currentUser.displayName || currentUser.email || "" : "",
+      role: isAdmin ? "admin" : "member",
+      ...(changes.length ? { changes } : {}),
+    } : null;
 
     statusEl.style.display = ""; statusEl.textContent = "Saving…";
     try {
+      let savedKey;
       if (isNew) {
-        // A brand-new project gets a fresh Firebase key.
-        await set(push(ref(db, "projects")), payload);
+        // A brand-new project gets a fresh Firebase key; grab it so the audit
+        // entry lands under the same key.
+        const newRef = push(ref(db, "projects"));
+        savedKey = newRef.key;
+        await set(newRef, payload);
       } else {
+        savedKey = project._key;
         await set(ref(db, `projects/${project._key}`), payload);
+      }
+      // Append to the tamper-evident audit node. A failure here (e.g. rules not
+      // yet published) must not fail the save itself — the edit is already
+      // stored — so it only warns.
+      if (auditEntry && savedKey) {
+        try { await push(ref(db, `projectAudit/${savedKey}`), auditEntry); }
+        catch (auditErr) { console.warn("Audit log write failed:", auditErr.message); }
       }
       statusEl.textContent = isNew ? "Created ✓" : "Saved ✓";
       if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
@@ -3187,6 +3201,25 @@ function openProjectEditor(project, opts = {}) {
   });
 }
 window.openProjectEditor = openProjectEditor;
+
+// Admin-only reader for the tamper-evident audit trail. script.js (not a module,
+// no Firebase handle) calls this when an admin opens a project's Edit history.
+// Returns entries newest-first; resolves to [] for non-admins (the rules deny
+// the read) or on any error, so the pane just shows "no history".
+async function fetchProjectAudit(pid) {
+  if (!pid || !isAdmin) return [];
+  try {
+    const snap = await get(ref(db, `projectAudit/${pid}`));
+    const val = snap.val() || {};
+    return Object.values(val)
+      .filter((e) => e && typeof e === "object")
+      .sort((a, b) => (b.at || 0) - (a.at || 0));
+  } catch (e) {
+    console.warn("Audit read failed:", e.message);
+    return null; // distinct from [] → the pane can flag a read error
+  }
+}
+window.fetchProjectAudit = fetchProjectAudit;
 
 
 /* ════════════════════════════════════════════
