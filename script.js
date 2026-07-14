@@ -375,8 +375,8 @@ function applyDbPayload({ studentsData, projectsData, profilesData }) {
   if (_pendingProjectId && typeof openProjectFromId === "function") {
     if (openProjectFromId(_pendingProjectId)) {
       _pendingProjectId = null;
-    } else if ((GRADUATION_PROJECTS || []).length && !(GRADUATION_PROJECTS || []).some((p) => (p._key || "") === _pendingProjectId)) {
-      // Projects are loaded but this key isn't among them → stale link.
+    } else if ((GRADUATION_PROJECTS || []).length && !findProjectById(_pendingProjectId)) {
+      // Projects are loaded but this id matches none of them → stale link.
       if (typeof showToast === "function") showToast("That project couldn't be found.");
       _pendingProjectId = null;
     }
@@ -3589,10 +3589,50 @@ function initProjectFilters() {
 }
 
 // ── Project deep-linking ──
-// A project is addressed by its Firebase key in the URL (/project/<key>).
 // openProjectFromId scrolls the Projects grid to that project's card and gives
 // it a brief highlight, so a refresh / shared link lands on the right project.
-function projectId(project) { return project && (project._key || ""); }
+//
+// A project's URL id is its own name once it has one (/project/v2x-collision-
+// avoidance). Until then it falls back to the Firebase key, which is the
+// placeholder the project was created with (/project/Network_AhmedTaha).
+// The key itself NEVER changes: it still addresses /projects/<key>, the audit
+// log and memberUids, so renaming a project only moves its URL — nothing in the
+// database is rewritten and no permission is lost.
+
+// Short, stable tail off the immutable key. Only used to break a tie when two
+// projects carry the same name.
+function projectKeyTail(key) {
+  let h = 0;
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return h.toString(36).slice(0, 6);
+}
+
+function projectSlug(project) {
+  return project ? slugify(project.name || project.title || "") : "";
+}
+
+function projectId(project) {
+  if (!project) return "";
+  const slug = projectSlug(project);
+  if (!slug) return project._key || ""; // unnamed (or Arabic-only name) → placeholder key
+  const sameSlug = (GRADUATION_PROJECTS || []).filter((p) => projectSlug(p) === slug);
+  if (sameSlug.length > 1 && project._key) return `${slug}-${projectKeyTail(project._key)}`;
+  return slug;
+}
+
+// Resolve a URL id back to a project. Matches (in order) the raw Firebase key,
+// the current name slug, then the bare slug of a disambiguated id — so links
+// shared before a project was named, or before it was renamed, keep resolving.
+function findProjectById(id) {
+  if (!id) return null;
+  const projects = GRADUATION_PROJECTS || [];
+  return (
+    projects.find((p) => (p._key || "") === id) ||
+    projects.find((p) => projectId(p) === id) ||
+    projects.find((p) => projectSlug(p) && projectSlug(p) === id) ||
+    null
+  );
+}
 
 // Open a project's DETAIL CARD from just its key. Used by history replays —
 // Back/Forward landing on a /project/<key> entry, or on a member-card entry
@@ -3600,7 +3640,7 @@ function projectId(project) { return project && (project._key || ""); }
 // put back on screen. fromHistory keeps it from pushing a duplicate entry.
 function openProjectDetailById(id, opts = {}) {
   if (!id) return false;
-  const proj = (GRADUATION_PROJECTS || []).find((p) => (p._key || "") === id);
+  const proj = findProjectById(id);
   if (!proj) return false;
   const team = Array.isArray(proj.team) ? proj.team : Object.values(proj.team || {});
   const sortedTeam = [...team].sort((a, b) => {
@@ -3614,7 +3654,7 @@ function openProjectDetailById(id, opts = {}) {
 
 function openProjectFromId(id) {
   if (!id) return false;
-  const proj = (GRADUATION_PROJECTS || []).find((p) => (p._key || "") === id);
+  const proj = findProjectById(id);
   if (!proj) return false;
   if (currentMode !== "projects") return false; // grid not rendered yet
   // The category tab must include this project for its card to exist.
@@ -3623,8 +3663,9 @@ function openProjectFromId(id) {
   }
   const grid = document.getElementById("projectsGrid");
   if (!grid) return false;
-  // Find the card by matching the leader name (cards are rendered in order).
-  const card = grid.querySelector(`[data-proj-key="${CSS.escape(id)}"]`);
+  // Cards are tagged with the Firebase key, not the URL id — a renamed project
+  // still has to find its own card.
+  const card = grid.querySelector(`[data-proj-key="${CSS.escape(proj._key || "")}"]`);
   if (!card) return false;
   card.scrollIntoView({ behavior: "auto", block: "center" });
   card.classList.add("project-card-highlight");

@@ -402,6 +402,33 @@ function sanitizeKey(str) {
   return String(str).replace(/[\.\$\#\[\]\/\s]/g, "");
 }
 
+/**
+ * The /projects key for a NEW project: the project's own name, made key-safe
+ * (e.g. "V2X - Collision Avoidance" → "V2X-Collision-Avoidance"). Callers fall
+ * back to the old "Category_Leader" placeholder when a project has no name.
+ * The key is permanent once written — it anchors memberUids and the audit log —
+ * so a later rename only moves the public /project/<slug> URL, never this.
+ */
+function projectKeyFromName(name) {
+  return String(name || "")
+    .trim()
+    .replace(/[\.\$\#\[\]\/]/g, "") // characters Firebase forbids in a key
+    .replace(/\s+/g, "-")
+    .replace(/-{2,}/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 80);
+}
+
+/** Never overwrite an existing project: suffix -2, -3 … until the key is free. */
+async function uniqueProjectKey(base) {
+  let key = base;
+  for (let n = 2; (await get(ref(db, `projects/${key}`))).exists(); n++) {
+    key = `${base}-${n}`;
+    if (n > 50) { key = `${base}-${Date.now().toString(36)}`; break; }
+  }
+  return key;
+}
+
 function sanitiseFileName(original) {
   const ext = original.split(".").pop().toLowerCase();
   const base = original.slice(0, original.lastIndexOf("."));
@@ -1593,6 +1620,7 @@ function initSubmissionForm() {
         } else el.classList.remove("invalid");
       });
     } else {
+      req($("inputProjectName"), "Project Name is required.");
       if (!inputCategory.value) {
         errors.push("Please select a Project Category.");
         inputCategory.classList.add("invalid");
@@ -1935,6 +1963,7 @@ function initSubmissionForm() {
         inputCategory.value === "other" ? inputCategoryOther.value.trim() : inputCategory.value;
       data = {
         type: "project",
+        name: cleanText($("inputProjectName").value),
         category: cleanText(finalCategory),
         icon: $("inputIcon").value.trim(),
         team,
@@ -2230,8 +2259,12 @@ function buildLiveRecord(data, submittedByUid) {
   });
   return {
     node: "projects",
-    key: `${catKey}_${leaderKey}`,
+    // Key by the project's own name; only a nameless project (older submissions,
+    // or a name we can't turn into a key — e.g. Arabic-only) falls back to the
+    // "Category_Leader" placeholder.
+    key: projectKeyFromName(data.name) || `${catKey}_${leaderKey}`,
     payload: {
+      name: data.name || "",
       category: data.category,
       icon: data.icon,
       team: teamObj,
@@ -2347,7 +2380,8 @@ function renderPending() {
           .join("");
         body = `
           <div class="pc-project">
-            <div class="pc-name">${esc(d.icon || "")} ${esc(d.category)}</div>
+            <div class="pc-name">${esc(d.icon || "")} ${esc(d.name || d.category)}</div>
+            <div class="pc-meta">${esc(d.category)}${d.name ? ` · /project/${projectKeyFromName(d.name)}` : ""}</div>
             <div class="chip-container">${team}</div>
           </div>`;
       }
@@ -2475,13 +2509,11 @@ async function approve(id, btn) {
       }
     }
     const rec = buildLiveRecord(data, entry.submittedByUid);
-    // Project keys are `${category}_${leader}` — readable, but two teams with
-    // the same category and leader name would silently overwrite each other.
-    // A new approval never replaces an existing project; suffix instead.
-    if (rec.node === "projects") {
-      const clash = await get(ref(db, `projects/${rec.key}`));
-      if (clash.exists()) rec.key = `${rec.key}_${Date.now().toString(36)}`;
-    }
+    // A project key is the project's name — readable, but two teams could pick
+    // the same name (and nameless projects still key on category+leader, where
+    // two teams could share both). A new approval never replaces an existing
+    // project; suffix instead.
+    if (rec.node === "projects") rec.key = await uniqueProjectKey(rec.key);
     await set(ref(db, `${rec.node}/${rec.key}`), rec.payload);
     // Open the audit trail with a "created" entry attributed to the SUBMITTER,
     // not the admin who approved — otherwise every project reads as admin-made.
@@ -3060,6 +3092,7 @@ function openProjectEditor(project, opts = {}) {
     const classYear = cleanText(readSelectWithOther("peClassYearSel"));
     const supervisor = val(".pe-supervisor");
     const fail = (msg) => { statusEl.style.display = ""; statusEl.textContent = msg; };
+    if (!name) return fail("Project name is required."); // it titles the card and addresses the page
     if (!category) return fail("Category is required.");
     if (!track.length) return fail("Add at least one track.");
     if (!university) return fail("University is required.");
@@ -3176,11 +3209,12 @@ function openProjectEditor(project, opts = {}) {
     try {
       let savedKey;
       if (isNew) {
-        // A brand-new project gets a fresh Firebase key; grab it so the audit
-        // entry lands under the same key.
-        const newRef = push(ref(db, "projects"));
-        savedKey = newRef.key;
-        await set(newRef, payload);
+        // A brand-new project is keyed by its own name (suffixed if that key is
+        // taken). Only a name we can't turn into a key at all — Arabic-only, say
+        // — falls back to a generated Firebase key.
+        const base = projectKeyFromName(name);
+        savedKey = base ? await uniqueProjectKey(base) : push(ref(db, "projects")).key;
+        await set(ref(db, `projects/${savedKey}`), payload);
       } else {
         savedKey = project._key;
         await set(ref(db, `projects/${project._key}`), payload);
