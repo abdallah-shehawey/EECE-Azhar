@@ -2481,6 +2481,17 @@ async function approve(id, btn) {
     if (rec.node === "projects") {
       const clash = await get(ref(db, `projects/${rec.key}`));
       if (clash.exists()) rec.key = `${rec.key}_${Date.now().toString(36)}`;
+      // Seed the edit trail with the person who SUBMITTED it, not the admin who
+      // pressed Approve — otherwise every project reads as "created by admin".
+      rec.payload.editLog = [{
+        at: Date.now(),
+        action: "created",
+        uid: entry.submittedByUid || "",
+        email: entry.submittedByEmail || "",
+        name: entry.submittedByName || entry.submittedByEmail || "",
+        role: "member",
+        via: "submission approved by admin",
+      }];
     }
     await set(ref(db, `${rec.node}/${rec.key}`), rec.payload);
     // A Google-linked student profile (ownerUid set) becomes a LIVE /profiles
@@ -3091,6 +3102,49 @@ function openProjectEditor(project, opts = {}) {
     };
     if (isNew) payload.createdAt = Date.now();
     delete payload._key; // never store the helper key inside the record
+
+    // ── Edit trail ──────────────────────────────────────────────────────────
+    // Who touched this project, in order, so an admin can see whether a member
+    // or the admin made a given change. It has to ride inside the payload: a
+    // save rewrites the whole node, so a sibling child would be wiped. Newest
+    // first, capped at EDIT_LOG_MAX. Note this is self-reported by whoever
+    // saves — the rules can't verify it — so it's an audit *aid*, not proof.
+    const EDIT_LOG_MAX = 25;
+    const changedFields = () => {
+      if (isNew) return [];
+      const out = [];
+      [
+        ["name", "Name"], ["category", "Category"], ["description", "Description"],
+        ["university", "University"], ["faculty", "Faculty"], ["department", "Department"],
+        ["classYear", "Class year"], ["supervisor", "Supervisor"], ["repo", "Repo"],
+      ].forEach(([field, label]) => {
+        if (String(project[field] || "") !== String(payload[field] || "")) out.push(label);
+      });
+      const oldTracks = (window.projectTracks ? window.projectTracks(project) : []).join("|");
+      if (oldTracks !== track.join("|")) out.push("Tracks");
+      const teamSig = (members) =>
+        (members || []).map((m) => `${m.name}${m.leader ? "*" : ""}`).sort().join("|");
+      const oldTeam = Array.isArray(project.team) ? project.team : Object.values(project.team || {});
+      if (teamSig(oldTeam) !== teamSig(sorted)) out.push("Team");
+      return out;
+    };
+    const changes = changedFields();
+    // A save that changed nothing shouldn't pad the log with a no-op entry.
+    if (isNew || changes.length) {
+      const prevLog = Array.isArray(project.editLog)
+        ? project.editLog
+        : Object.values(project.editLog || {});
+      const entry = {
+        at: Date.now(),
+        action: isNew ? "created" : "updated",
+        uid: currentUser ? currentUser.uid : "",
+        email: currentUser ? currentUser.email || "" : "",
+        name: currentUser ? currentUser.displayName || currentUser.email || "" : "",
+        role: isAdmin ? "admin" : "member",
+      };
+      if (changes.length) entry.changes = changes;
+      payload.editLog = [entry, ...prevLog.filter(Boolean)].slice(0, EDIT_LOG_MAX);
+    }
 
     statusEl.style.display = ""; statusEl.textContent = "Saving…";
     try {

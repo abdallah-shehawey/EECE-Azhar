@@ -3006,6 +3006,66 @@ function projectDetailsHtml(project) {
   return `<div class="pd-details">${supervisor}${repo}</div>`;
 }
 
+// ===== Project edit history (admin-only) =====
+// The trail portal.js appends on every save: newest first, {at, action, name,
+// email, role, changes}. Stored on the project record itself, so it survives a
+// reload — but it's written by whoever saved, not by the server, so treat it as
+// an audit aid rather than proof.
+function projectEditLog(project) {
+  const raw = project && project.editLog;
+  if (!raw) return [];
+  const list = Array.isArray(raw) ? raw : Object.values(raw);
+  return list
+    .filter((e) => e && typeof e === "object")
+    .sort((a, b) => (b.at || 0) - (a.at || 0));
+}
+
+// "3 hours ago" / "5 days ago" — the exact stamp rides in the title attribute.
+function editLogWhen(ts) {
+  if (!ts) return "";
+  const diff = Date.now() - ts;
+  const mins = Math.round(diff / 60000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min${mins === 1 ? "" : "s"} ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} hour${hrs === 1 ? "" : "s"} ago`;
+  const days = Math.round(hrs / 24);
+  if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
+  return new Date(ts).toLocaleDateString();
+}
+
+function projectHistoryHtml(project) {
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+  const log = projectEditLog(project);
+  if (!log.length) {
+    return `<p class="pd-hist-empty">No edits recorded yet. The trail starts with the next save.</p>`;
+  }
+  // Numbered oldest-first (#1 = the first ever edit) but listed newest-first, so
+  // "who edited it second" is readable straight off the list.
+  const total = log.length;
+  return `<ol class="pd-hist-list">${log.map((e, i) => {
+    const who = e.name || e.email || "Unknown";
+    const stamp = e.at ? new Date(e.at).toLocaleString() : "";
+    const changes = Array.isArray(e.changes) ? e.changes : [];
+    return `<li class="pd-hist-item">
+      <span class="pd-hist-num">#${total - i}</span>
+      <div class="pd-hist-body">
+        <div class="pd-hist-line">
+          <span class="pd-hist-who">${esc(who)}</span>
+          <span class="pd-hist-role pd-hist-role-${e.role === "admin" ? "admin" : "member"}">${e.role === "admin" ? "Admin" : "Member"}</span>
+          <span class="pd-hist-action">${e.action === "created" ? "created" : "edited"}</span>
+        </div>
+        ${e.email && e.email !== who ? `<div class="pd-hist-email">${esc(e.email)}</div>` : ""}
+        ${e.via ? `<div class="pd-hist-email">${esc(e.via)}</div>` : ""}
+        ${changes.length ? `<div class="pd-hist-changes">${changes.map((c) => `<span class="pd-hist-chip">${esc(c)}</span>`).join("")}</div>` : ""}
+      </div>
+      <time class="pd-hist-when" title="${esc(stamp)}">${esc(editLogWhen(e.at))}</time>
+    </li>`;
+  }).join("")}</ol>`;
+}
+
 // ===== Project Detail Modal =====
 // Opened when a user clicks a project card in the GP grid. Shows all project
 // info in a scrollable overlay: name, category, tracks, full description,
@@ -3045,7 +3105,8 @@ function openProjectDetailModal(project, sortedTeam) {
     project.classYear || DEFAULT_CLASS_YEAR,
   ].filter(Boolean);
 
-  // Team members
+  // Team members: photo only. The name isn't printed — it rides on title/aria-label
+  // (hover tooltip + screen readers), and clicking still opens the student's card.
   const membersHtml = sortedTeam.map((m) => {
     const student = STUDENTS.find((s) => s.name === m.name);
     const initials = getInitials(m.name);
@@ -3056,10 +3117,31 @@ function openProjectDetailModal(project, sortedTeam) {
     } else {
       avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${student ? student.color : "linear-gradient(135deg,#22d3ee,#3b82f6)"}">${initials}</span>`;
     }
-    return `<button type="button" class="pd-member${isLeader ? " is-leader" : ""}${student ? "" : " pd-member-static"}" data-name="${esc(m.name)}">
-      ${isLeader ? '<span class="pd-leader-star">★</span>' : ""}${avatarHtml}<span class="pd-member-name">${esc(m.name)}</span>
+    const label = esc(m.name) + (isLeader ? " — Team leader" : "");
+    return `<button type="button" class="pd-member${isLeader ? " is-leader" : ""}${student ? "" : " pd-member-static"}" data-name="${esc(m.name)}" title="${label}" aria-label="${label}">
+      ${avatarHtml}${isLeader ? '<span class="pd-leader-star" aria-hidden="true">★</span>' : ""}
     </button>`;
   }).join("");
+
+  // Edit history: admins only. The pane slides over the panel instead of living
+  // in the flex column — growing the pinned footer would push the card into its
+  // scroll safety valve.
+  const showHistory = !!window.__isAdmin;
+  const editCount = showHistory ? projectEditLog(project).length : 0;
+  const historyBtnHtml = showHistory
+    ? `<button type="button" class="pd-hist-btn" aria-expanded="false">
+         <span class="pd-hist-btn-icon">🕘</span> Edit history${editCount ? ` · ${editCount}` : ""}
+       </button>`
+    : "";
+  const historyPaneHtml = showHistory
+    ? `<div class="pd-hist-pane" hidden>
+         <div class="pd-hist-head">
+           <h4 class="pd-hist-title">Edit history</h4>
+           <button type="button" class="pd-hist-close" aria-label="Close edit history">&times;</button>
+         </div>
+         <div class="pd-hist-scroll">${projectHistoryHtml(project)}</div>
+       </div>`
+    : "";
 
   const overlay = document.createElement("div");
   overlay.className = "proj-detail-overlay";
@@ -3067,7 +3149,7 @@ function openProjectDetailModal(project, sortedTeam) {
   // /repo/team block stays pinned at the bottom, and only the description in the
   // middle scrolls — so a long write-up never pushes the project's identity or
   // its credits out of view. A long TEAM doesn't fight the description either:
-  // the member grid caps its own height and scrolls (3 per row).
+  // it's one row of faces that scrolls sideways.
   overlay.innerHTML = `
     <div class="pd-panel glass-panel">
       <button type="button" class="pd-close" aria-label="Close">&times;</button>
@@ -3091,10 +3173,14 @@ function openProjectDetailModal(project, sortedTeam) {
       <div class="pd-foot">
         ${detailsHtml}
         <div class="pd-team-section">
-          <h4 class="pd-team-title">Team</h4>
+          <div class="pd-team-head">
+            <h4 class="pd-team-title">Team</h4>
+            ${historyBtnHtml}
+          </div>
           <div class="pd-member-grid">${membersHtml}</div>
         </div>
       </div>
+      ${historyPaneHtml}
     </div>`;
 
   document.body.appendChild(overlay);
@@ -3139,6 +3225,9 @@ function openProjectDetailModal(project, sortedTeam) {
     // A member's photo card stacked on top owns the first Escape.
     const pm = document.getElementById("photoModal");
     if (pm && pm.style.display === "flex") return;
+    // …and so does the history pane, if it's covering the card.
+    const pane = overlay.querySelector(".pd-hist-pane");
+    if (pane && !pane.hidden) return closeHistory();
     close();
   };
   window.addEventListener("popstate", onPop);
@@ -3153,6 +3242,28 @@ function openProjectDetailModal(project, sortedTeam) {
       if (student) openPhotoModal(student);
     });
   });
+
+  // Admin-only edit history: slides over the card, closed by its ×, Escape, or
+  // the toggle itself.
+  const histBtn = overlay.querySelector(".pd-hist-btn");
+  const histPane = overlay.querySelector(".pd-hist-pane");
+  function closeHistory() {
+    if (!histPane || histPane.hidden) return;
+    histPane.classList.remove("is-open");
+    histBtn.setAttribute("aria-expanded", "false");
+    setTimeout(() => { histPane.hidden = true; }, 200);
+    histBtn.focus();
+  }
+  if (histBtn && histPane) {
+    histBtn.addEventListener("click", () => {
+      if (!histPane.hidden) return closeHistory();
+      histPane.hidden = false;
+      requestAnimationFrame(() => histPane.classList.add("is-open"));
+      histBtn.setAttribute("aria-expanded", "true");
+      histPane.querySelector(".pd-hist-close").focus();
+    });
+    histPane.querySelector(".pd-hist-close").addEventListener("click", closeHistory);
+  }
 }
 
 // ===== GP Projects filtering (search + University/Faculty/Department/Class/Track) =====
