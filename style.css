@@ -2713,6 +2713,13 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     gap: 0.6rem;
     margin-bottom: 0.6rem;
 }
+/* Edit-project + Edit-history live together on the head's right side. */
+.pd-head-btns {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+}
 .pd-team-title {
     margin: 0;
     font-size: 0.9rem;

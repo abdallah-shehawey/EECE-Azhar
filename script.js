@@ -381,6 +381,10 @@ function applyDbPayload({ studentsData, projectsData, profilesData }) {
       if (typeof showToast === "function") showToast("That project couldn't be found.");
       _pendingProjectId = null;
     }
+  } else if (_openProjectDetail && typeof refreshOpenProjectDetail === "function") {
+    // A project card is already open — rebuild it with the fresh record (e.g.
+    // right after a save from its own Edit button refetched the data).
+    refreshOpenProjectDetail();
   }
 
   return true;
@@ -1087,6 +1091,9 @@ let _pendingProfileId = null;
 let _pendingEditAfterOpen = false;
 // The URL project id awaiting data (deep link / refresh on /project/<id>).
 let _pendingProjectId = null;
+// The project whose detail card is currently on screen (null when none) — lets
+// auth resolution and fresh data rebuild the open card in place.
+let _openProjectDetail = null;
 
 // A stable key for a student so a profile survives a page refresh. Prefer the
 // auth uid (unique); fall back to the normalised name (unique in practice).
@@ -3158,8 +3165,14 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
 
-  // Remove any existing modal
-  document.querySelector(".proj-detail-overlay")?.remove();
+  // Remove any existing modal — through its own teardown so its popstate/key
+  // listeners die with it (a bare .remove() would leave them attached, and the
+  // next Escape would run TWO close paths and step history back twice).
+  const prevOverlay = document.querySelector(".proj-detail-overlay");
+  if (prevOverlay) {
+    if (typeof prevOverlay._teardown === "function") prevOverlay._teardown();
+    prevOverlay.remove();
+  }
 
   const catKey = categoryFamily(project.category);
   const iconObj = categoryIcon(project.category);
@@ -3215,6 +3228,14 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
          <span class="pd-hist-btn-icon">🕘</span> Edit history
        </button>`
     : "";
+
+  // Edit button: mirrors the profile GP-tab rights and the write rules — the
+  // admin on every project, a member (uid in memberUids) on their own.
+  const canEditProject = !!window.__isAdmin ||
+    !!(window.__myUid && project.memberUids && project.memberUids[window.__myUid]);
+  const editBtnHtml = canEditProject
+    ? `<button type="button" class="pd-hist-btn pd-edit-btn">✎ Edit project</button>`
+    : "";
   const historyPaneHtml = showHistory
     ? `<div class="pd-hist-pane" hidden>
          <div class="pd-hist-head">
@@ -3257,7 +3278,7 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
         <div class="pd-team-section">
           <div class="pd-team-head">
             <h4 class="pd-team-title">Team</h4>
-            ${historyBtnHtml}
+            <span class="pd-head-btns">${editBtnHtml}${historyBtnHtml}</span>
           </div>
           <div class="pd-member-grid">${membersHtml}</div>
         </div>
@@ -3267,6 +3288,9 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
 
   document.body.appendChild(overlay);
   document.body.style.overflow = "hidden";
+  // Remember what's on screen so auth resolution / fresh data can rebuild it
+  // (refreshOpenProjectDetail). Set AFTER the old modal's teardown cleared it.
+  _openProjectDetail = project;
 
   // Animate in
   requestAnimationFrame(() => overlay.classList.add("is-open"));
@@ -3294,10 +3318,16 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
   const close = (fromPopState = false) => {
     if (closed) return;
     closed = true;
+    _openProjectDetail = null;
     window.removeEventListener("popstate", onPop);
     document.removeEventListener("keydown", onKey);
     overlay.classList.remove("is-open");
-    setTimeout(() => { overlay.remove(); document.body.style.overflow = ""; }, 280);
+    setTimeout(() => {
+      overlay.remove();
+      // Only release the page scroll if no NEW project card replaced this one
+      // (refreshOpenProjectDetail swaps the overlay without closing the view).
+      if (!document.querySelector(".proj-detail-overlay")) document.body.style.overflow = "";
+    }, 280);
     if (!fromPopState && _isOverlayPath("project")) history.back();
   };
   // Take the card off the screen WITHOUT touching history — for navigation that
@@ -3337,6 +3367,14 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
       const student = STUDENTS.find((s) => s.name === btn.dataset.name);
       if (student) openPhotoModal(student);
     });
+  });
+
+  // Edit project (admin: any project; member: their own) — opens the shared
+  // editor on top of this card; its save refetches, and applyDbPayload then
+  // rebuilds this card with the fresh record.
+  const pdEditBtn = overlay.querySelector(".pd-edit-btn");
+  if (pdEditBtn) pdEditBtn.addEventListener("click", () => {
+    if (typeof window.openProjectEditor === "function") window.openProjectEditor(project);
   });
 
   // Admin-only edit history: slides over the card, closed by its ×, Escape, or
@@ -3678,6 +3716,16 @@ function openProjectDetailById(id, opts = {}) {
   openProjectDetailModal(proj, sortedTeam, opts);
   return true;
 }
+
+// Rebuild the OPEN project card (if any) with the current record and auth
+// state. Its Edit/history buttons render by auth, which may resolve after a
+// /project/<key> deep link already opened the card — portal.js calls this from
+// onAuthStateChanged — and applyDbPayload calls it when fresh data lands.
+function refreshOpenProjectDetail() {
+  if (!_openProjectDetail) return;
+  openProjectDetailById(projectId(_openProjectDetail), { fromHistory: true });
+}
+window.refreshOpenProjectAuth = refreshOpenProjectDetail;
 
 function openProjectFromId(id) {
   if (!id) return false;

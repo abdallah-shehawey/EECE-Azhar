@@ -633,6 +633,13 @@ onAuthStateChanged(auth, async (user) => {
     window.refreshOpenProfileAuth();
   }
 
+  // Same idea for an open project card: its Edit / history buttons render by
+  // auth state, which may resolve after a /project/<key> deep link already put
+  // the card on screen. No-op when no card is open.
+  if (typeof window.refreshOpenProjectAuth === "function") {
+    window.refreshOpenProjectAuth();
+  }
+
   // Mark auth as resolved so the UI can stop showing the "checking session"
   // state. The very first callback is the real, restored session — there is no
   // separate "signed out then in" flash once we gate the UI on this flag.
@@ -1079,9 +1086,11 @@ function updateAuthUI() {
   const menuAdminAdd = $("menuAdminAddBtn");
   const menuAdminEdit = $("menuAdminEditBtn");
   const menuAdminAddProj = $("menuAdminAddProjBtn");
+  const menuAdminEditProj = $("menuAdminEditProjBtn");
   if (menuAdminAdd) menuAdminAdd.style.display = isAdmin ? "" : "none";
   if (menuAdminEdit) menuAdminEdit.style.display = isAdmin ? "" : "none";
   if (menuAdminAddProj) menuAdminAddProj.style.display = isAdmin ? "" : "none";
+  if (menuAdminEditProj) menuAdminEditProj.style.display = isAdmin ? "" : "none";
 
   // Dropdown profile item: "Create profile" (no profile yet) → "My profile".
   const menuSubmitLabel = document.querySelector("#menuSubmitBtn span");
@@ -2747,6 +2756,67 @@ function openAdminEditPicker() {
 }
 
 /**
+ * Admin-only: searchable picker over every graduation project → opens the
+ * shared project editor. The exact "Edit a profile" flow, for projects.
+ */
+function openAdminProjectPicker() {
+  if (!isAdmin) return;
+  const projects = Array.isArray(window.GRADUATION_PROJECTS) ? [...window.GRADUATION_PROJECTS] : [];
+  const label = (p) => p.name || p.category || p._key || "Untitled project";
+  projects.sort((a, b) => String(label(a)).localeCompare(String(label(b))));
+
+  let overlay = document.getElementById("adminProjPicker");
+  if (overlay) overlay.remove();
+  overlay = document.createElement("div");
+  overlay.id = "adminProjPicker";
+  overlay.className = "admin-picker-overlay";
+  overlay.innerHTML = `
+    <div class="admin-picker glass-panel" role="dialog" aria-modal="true" aria-label="Pick a project to edit">
+      <div class="admin-picker-head">
+        <h3>Edit a GP project</h3>
+        <button type="button" class="admin-picker-close" aria-label="Close">&times;</button>
+      </div>
+      <input type="search" class="field-input admin-picker-search" placeholder="Search by project name…" autocomplete="off" />
+      <div class="admin-picker-list"></div>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const listEl = overlay.querySelector(".admin-picker-list");
+  const searchEl = overlay.querySelector(".admin-picker-search");
+  const close = () => overlay.remove();
+
+  const render = (q = "") => {
+    const nq = q.trim().toLowerCase();
+    const rows = projects.filter((p) => !nq || String(label(p)).toLowerCase().includes(nq));
+    listEl.innerHTML = rows.map((p, i) => {
+      const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
+      const leader = team.find((m) => m.leader) || team[0] || {};
+      return `<button type="button" class="admin-picker-row" data-idx="${i}">
+        <span class="admin-picker-av" style="background:var(--gradient-2)">${esc(p.icon || "🎓")}</span>
+        <span class="admin-picker-meta">
+          <span class="admin-picker-name">${esc(label(p))}</span>
+          <span class="admin-picker-dept">${esc([p.category, leader.name].filter(Boolean).join(" · "))}</span>
+        </span>
+      </button>`;
+    }).join("") || `<p class="admin-picker-empty">No projects match.</p>`;
+    listEl.querySelectorAll(".admin-picker-row").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const p = rows[+btn.dataset.idx];
+        close();
+        openProjectEditor(p);
+      });
+    });
+  };
+
+  render();
+  searchEl.addEventListener("input", () => render(searchEl.value));
+  overlay.querySelector(".admin-picker-close").addEventListener("click", close);
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+  document.addEventListener("keydown", function esc(e) { if (e.key === "Escape") { close(); document.removeEventListener("keydown", esc); } });
+  setTimeout(() => searchEl.focus(), 50);
+}
+
+/**
  * Resolve a project's team (array of {name}) to the set of Firebase account uids
  * allowed to edit it: { <uid>: true }. This is what the /projects security rules
  * check — without it a team member's save is rejected as PERMISSION_DENIED.
@@ -3484,6 +3554,10 @@ function init() {
   if (adminAddProjBtn) adminAddProjBtn.addEventListener("click", startAdminAddProject);
   const menuAdminAddProjBtn = $("menuAdminAddProjBtn");
   if (menuAdminAddProjBtn) menuAdminAddProjBtn.addEventListener("click", () => { closeUserMenu(); startAdminAddProject(); });
+
+  // "Edit a GP project" from the menu → searchable project picker → editor.
+  const menuAdminEditProjBtn = $("menuAdminEditProjBtn");
+  if (menuAdminEditProjBtn) menuAdminEditProjBtn.addEventListener("click", () => { closeUserMenu(); openAdminProjectPicker(); });
   // "Edit a profile" from the menu → open a searchable student picker.
   const menuAdminEditBtn = $("menuAdminEditBtn");
   if (menuAdminEditBtn) menuAdminEditBtn.addEventListener("click", () => { closeUserMenu(); openAdminEditPicker(); });
