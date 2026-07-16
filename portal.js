@@ -752,7 +752,7 @@ function profileFromLegacy(rec) {
     name: rec.name,
     gender: rec.gender || "",
     photo: rec.photo && rec.photo.startsWith("http") ? rec.photo.split("/").pop() : (rec.photo || ""),
-    tracks: rec.track || [],
+    tracks: rec.tracks || [],
     skills: rec.skills || [],
     color: rec.color || "",
     university: rec.university || "",
@@ -944,13 +944,9 @@ function renderMyProjects() {
  */
 function profileToStudent(p) {
   if (!p) return null;
-  const tracks = p.tracks || p.track || [];
   return {
     ...p,
-    // Provide both aliases so every render path (which reads `track`) and the
-    // canonical schema (`tracks`) agree.
-    tracks,
-    track: tracks,
+    tracks: p.tracks || [],
     skills: p.skills || [],
     social: p.social || {},
     ownerUid: p.ownerUid || p.uid || (currentUser && currentUser.uid) || "",
@@ -1431,8 +1427,7 @@ function initSubmissionForm() {
     const set = new Set(BUILTIN_TRACKS);
     if (Array.isArray(window.STUDENTS)) {
       window.STUDENTS.forEach((s) => {
-        const t = Array.isArray(s.track) ? s.track : [s.track];
-        t.forEach((x) => { if (x) set.add(x); });
+        (s.tracks || []).forEach((x) => { if (x) set.add(x); });
       });
     }
     // Always include whatever's currently selected (e.g. a just-added custom one).
@@ -2503,14 +2498,14 @@ function viewPendingProfile(id) {
   const entry = pendingCache[id];
   if (!entry || !entry.payload || entry.payload.type !== "student") return;
   const d = entry.payload;
-  const tracks = d.tracks || d.track || [];
+  const tracks = d.tracks || [];
   const student = {
     name: d.name || "",
     gender: d.gender || "",
     photo: d.photo || "",
     cover: d.cover || "",
     color: d.color || "",
-    tracks, track: tracks,
+    tracks,
     skills: d.skills || [],
     university: d.university || "",
     faculty: d.faculty || "",
@@ -2889,7 +2884,7 @@ function openProjectEditor(project, opts = {}) {
     typeof v === "string" ? (v.trim() ? [v.trim()] : [])
     : Array.isArray(v) ? v.map((x) => String(x || "").trim()).filter(Boolean)
     : [];
-  let projTracks = _trackArr(project.track !== undefined ? project.track : project.tracks);
+  let projTracks = _trackArr(project.tracks);
   if (!projTracks.length && project.category) {
     projTracks = CAT_TO_TRACKS[project.category] ? [...CAT_TO_TRACKS[project.category]] : [project.category];
   }
@@ -3216,7 +3211,7 @@ function openProjectEditor(project, opts = {}) {
     const category = canonValue(readSelectWithOther("peCategorySel"), catOptions);
     // Project tracks (primary first), canonicalised against the known pool so
     // case/whitespace variants collapse to one spelling.
-    const track = canonTracks(projTracks);
+    const tracks = canonTracks(projTracks);
     const description = val(".pe-desc");
     const repo = val(".pe-repo");
     const university = canonValue(readSelectWithOther("peUniversitySel"), knownValues(UNIVERSITIES, "university"));
@@ -3227,7 +3222,7 @@ function openProjectEditor(project, opts = {}) {
     const fail = (msg) => { statusEl.style.display = ""; statusEl.textContent = msg; };
     if (!name) return fail("Project name is required."); // it titles the card and addresses the page
     if (!category) return fail("Category is required.");
-    if (!track.length) return fail("Add at least one track.");
+    if (!tracks.length) return fail("Add at least one track.");
     if (!university) return fail("University is required.");
     if (!department) return fail("Department is required.");
     if (!classYear) return fail("Class year is required.");
@@ -3259,7 +3254,7 @@ function openProjectEditor(project, opts = {}) {
       ...project,
       name,
       category,
-      track,
+      tracks,
       description,
       university,
       faculty,

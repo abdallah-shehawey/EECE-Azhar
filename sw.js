@@ -16,9 +16,9 @@
  * Bump CACHE_VERSION on any deploy you want to wipe the offline cache entirely.
  * ========================================================================== */
 
-// v4: full visual re-theme (electric cyan/blue/amber palette + circuit-board
-// background) — drop every cached copy of the old purple-themed CSS/JS.
-const CACHE_VERSION = "eece-v4";
+// v5: DOMPurify vendored into the shell + portal.js precached; drop caches
+// that predate the sanitiser so every offline load has it too.
+const CACHE_VERSION = "eece-v5";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -28,6 +28,8 @@ const PRECACHE_URLS = [
   "./style.css",
   "./mobile_perf.css",
   "./script.js",
+  "./portal.js",
+  "./vendor/purify.min.js",
   "./manifest.webmanifest",
   "./font/PoetsenOne-Regular.woff2",
   "./icons/logo-faculty.webp",

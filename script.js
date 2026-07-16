@@ -252,7 +252,15 @@ function renderMarkdown(raw) {
     out.push(`<p>${inline(buf.join("\n")).replace(/\n/g, "<br>")}</p>`);
   }
 
-  return out.join("\n");
+  // Defense in depth: the renderer above escapes its input and whitelists URL
+  // schemes, so this pass should never find anything — but descriptions are
+  // user-submitted and end up in innerHTML, so a second, independent sanitiser
+  // (vendor/purify.min.js) guards against any future renderer regression.
+  // ADD_ATTR keeps the two non-default attributes the renderer emits.
+  const html = out.join("\n");
+  return typeof DOMPurify !== "undefined"
+    ? DOMPurify.sanitize(html, { ADD_ATTR: ["target", "loading"] })
+    : html;
 }
 
 // ===== Firebase Realtime Database Config =====
@@ -264,7 +272,9 @@ const FIREBASE_DB_URL = "https://eece-azhar-6f18d-default-rtdb.firebaseio.com/";
 // so the live DB never lands in the HTTP cache. We persist the last successful
 // raw payload in localStorage and replay it when the network is unavailable, so
 // the yearbook/projects still render fully offline.
-const OFFLINE_CACHE_KEY = "eece-db-cache-v1";
+// v2: payloads are normalised to the `tracks` spelling only — discard v1
+// caches that may still carry the retired `track` field.
+const OFFLINE_CACHE_KEY = "eece-db-cache-v2";
 
 function saveOfflineCache(payload) {
   try {
@@ -427,13 +437,14 @@ const CAT_TO_TRACKS = {
 };
 
 /**
- * The graduation project's own track set as an array (primary first). Prefers the
- * explicit project.track field; falls back to the legacy category mapping. NEVER
- * derived from members. Returns [] when nothing is known.
+ * The graduation project's own track set as an array (primary first). Reads the
+ * canonical project.tracks field (scripts/migrate-tracks-and-keys.js retired the
+ * legacy `track` spelling); falls back to the category mapping. NEVER derived
+ * from members. Returns [] when nothing is known.
  */
 function projectTracks(p) {
   if (!p) return [];
-  let t = p.track !== undefined ? p.track : p.tracks;
+  let t = p.tracks;
   if (typeof t === "string") t = t.trim() ? [t.trim()] : [];
   else if (Array.isArray(t)) t = t.map((x) => String(x || "").trim()).filter(Boolean);
   else t = [];
@@ -454,12 +465,13 @@ function projectPrimaryTrack(p) {
 }
 
 /**
- * Coerce a student/profile's track field into a clean de-duped array. After the
- * Firebase field normalization the canonical field is `tracks`, but we still read
- * a stray legacy `track` defensively so old cached payloads don't break.
+ * Coerce a student/profile's tracks field into a clean de-duped array. `tracks`
+ * is the only spelling left — the DB was normalised once (every /students,
+ * /profiles and /projects record) and OFFLINE_CACHE_KEY was bumped so stale
+ * cached payloads with the old `track` field are simply discarded.
  */
 function studentTracks(rec) {
-  let raw = rec && rec.tracks !== undefined ? rec.tracks : (rec && rec.track);
+  let raw = rec && rec.tracks;
   if (typeof raw === "string") raw = raw.trim() ? [raw.trim()] : [];
   else if (Array.isArray(raw)) raw = raw.map((x) => String(x || "").trim()).filter(Boolean);
   else raw = [];
@@ -473,24 +485,20 @@ function applyHierarchyDefaults(rec) {
   if (!rec.faculty) rec.faculty = DEFAULT_FACULTY;
   if (!rec.department) rec.department = DEFAULT_DEPARTMENT;
   if (!rec.classYear) rec.classYear = DEFAULT_CLASS_YEAR;
-  // Canonicalise tracks onto BOTH `tracks` (the schema field) and `track` (the
-  // alias every render/filter path already reads) so the whole app sees one,
-  // consistent array no matter which field the source record used.
-  const t = studentTracks(rec);
-  rec.tracks = t;
-  rec.track = t;
+  // Canonicalise tracks in place — one field, one clean array.
+  rec.tracks = studentTracks(rec);
   return rec;
 }
 
 /**
- * Project-specific defaults. Stamps a `track` array derived from the legacy
- * category so old records (which only had `category`) filter correctly by
- * project track. Call AFTER applyHierarchyDefaults for projects.
+ * Project-specific defaults. Stamps a `tracks` array derived from the category
+ * when the record has none, so every project filters correctly by track.
+ * Call AFTER applyHierarchyDefaults for projects.
  */
 function applyProjectDefaults(proj) {
-  // Normalise track to an array (primary first); seed from category if absent.
+  // Normalise tracks to an array (primary first); seed from category if absent.
   const t = projectTracks(proj);
-  if (t.length) proj.track = t;
+  if (t.length) proj.tracks = t;
   return proj;
 }
 
@@ -549,8 +557,7 @@ function mergeStudentSources(studentsData, profilesData) {
         name: p.name,
         gender: p.gender || "",
         photo: p.photo || "",
-        // Canonical field is `tracks`; applyHierarchyDefaults mirrors it to `track`.
-        tracks: p.tracks || p.track || [],
+        tracks: p.tracks || [],
         skills: p.skills || [],
         color: p.color || "",
         social: p.social || {},
@@ -873,9 +880,8 @@ function openPhotoModal(student) {
 
   // ── Generate Tracks HTML ──
   let tracksHtml = "";
-  let tracks = student.track;
-  if (tracks) {
-    if (!Array.isArray(tracks)) tracks = [tracks];
+  const tracks = student.tracks || [];
+  if (tracks.length) {
     const badges = tracks
       .map((t) => `<span class="student-track">${esc(t)}</span>`)
       .join("");
@@ -1276,7 +1282,7 @@ function openFullProfile(student, opts = {}) {
     let a = arr; if (!Array.isArray(a)) a = a ? [a] : [];
     return a.map((x) => `<span class="${cls}">${esc(x)}</span>`).join("");
   };
-  fpBlock("fpTracksWrap", "fpTracks", chips(student.track, "chip"));
+  fpBlock("fpTracksWrap", "fpTracks", chips(student.tracks, "chip"));
   fpBlock("fpSkillsWrap", "fpSkills", chips(student.skills, "chip chip-skill"));
 
   // Social
@@ -1647,7 +1653,7 @@ function _knownInst(field) {
 function _knownTrackPoolJS() {
   const byKey = new Map();
   const add = (v) => { const c = String(v || "").replace(/\s+/g, " ").trim(); if (c && !byKey.has(c.toLowerCase())) byKey.set(c.toLowerCase(), c); };
-  (STUDENTS || []).forEach((s) => (Array.isArray(s.track) ? s.track : s.track ? [s.track] : []).forEach(add));
+  (STUDENTS || []).forEach((s) => (s.tracks || []).forEach(add));
   (GRADUATION_PROJECTS || []).forEach((p) => (projectTracks(p) || []).forEach(add));
   return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
 }
@@ -1661,7 +1667,7 @@ function _renderProfileEditInline(student) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // Working copy of the editable fields.
-  const tracks0 = Array.isArray(student.track) ? [...student.track] : (student.track ? [student.track] : []);
+  const tracks0 = Array.isArray(student.tracks) ? [...student.tracks] : [];
   const st = {
     name: student.name || "",
     university: student.university || "",
@@ -2124,16 +2130,12 @@ function renderYearbook(list = STUDENTS, animate = true) {
     const trackContainer = document.createElement("div");
     trackContainer.className = "student-track-container";
 
-    let tracks = student.track;
-    if (tracks) {
-      if (!Array.isArray(tracks)) tracks = [tracks];
-      tracks.forEach((trackName) => {
-        const trackEl = document.createElement("span");
-        trackEl.className = "student-track";
-        trackEl.textContent = trackName;
-        trackContainer.appendChild(trackEl);
-      });
-    }
+    (student.tracks || []).forEach((trackName) => {
+      const trackEl = document.createElement("span");
+      trackEl.className = "student-track";
+      trackEl.textContent = trackName;
+      trackContainer.appendChild(trackEl);
+    });
 
     const socialRow = document.createElement("div");
     socialRow.className = "social-links";
@@ -2460,11 +2462,7 @@ function applyFilters(animate = true) {
     // Text search (name or track)
     if (currentSearchQuery) {
       const inName = s.name.toLowerCase().includes(currentSearchQuery);
-      let inTrack = false;
-      if (s.track) {
-        const tracks = Array.isArray(s.track) ? s.track : [s.track];
-        inTrack = tracks.some((t) => t.toLowerCase().includes(currentSearchQuery));
-      }
+      const inTrack = (s.tracks || []).some((t) => t.toLowerCase().includes(currentSearchQuery));
       if (!inName && !inTrack) return false;
     }
 
@@ -2620,9 +2618,8 @@ function renderHomeTrackBreakdown() {
   // ── Data loaded → real, full track breakdown ──
   const counts = {};
   STUDENTS.forEach((s) => {
-    let tracks = s.track;
-    if (!tracks) return;
-    if (!Array.isArray(tracks)) tracks = [tracks];
+    const tracks = s.tracks || [];
+    if (!tracks.length) return;
     const seen = new Set(); // de-dupe variants within one student
     tracks.forEach((t) => {
       const key = canonicalTrack(t);
