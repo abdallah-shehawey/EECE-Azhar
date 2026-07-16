@@ -314,6 +314,7 @@ function applyDbPayload({ studentsData, projectsData, profilesData }) {
       applyHierarchyDefaults(project);
       applyProjectDefaults(project);
     });
+    _projectsLoaded = true;
   }
   // Expose for the portal module (ES module can't see top-level lets).
   window.GRADUATION_PROJECTS = GRADUATION_PROJECTS;
@@ -388,6 +389,13 @@ function applyDbPayload({ studentsData, projectsData, profilesData }) {
 // Students and projects — populated by fetchFirebaseData()
 let STUDENTS = [];
 let GRADUATION_PROJECTS = [];
+
+// True once a payload carrying projects has been applied (network or offline
+// cache). Until then an empty GRADUATION_PROJECTS means "still loading", not
+// "this student has no project" — the profile GP tab shows a loading state
+// instead of the misleading empty state while the first fetch (which retries
+// with backoff for several seconds on a bad connection) is still running.
+let _projectsLoaded = false;
 
 // Monotonic data version. Bumped whenever fresh Firebase data lands; the grids
 // stamp it when they render (dataset.dbv). A Back/Forward replay whose grid
@@ -1290,7 +1298,9 @@ function openFullProfile(student, opts = {}) {
   const viewerUid = student.ownerUid || "";
   const viewerKey = student._key || "";
   const projects = (GRADUATION_PROJECTS || []).filter((p) => {
-    if (viewerUid && p.memberUids && p.memberUids[viewerUid] === true) return true;
+    // Truthy, not === true: a self-stamped membership briefly holds the team
+    // entry key (portal.js ensureProjectMembership) before becoming true.
+    if (viewerUid && p.memberUids && p.memberUids[viewerUid]) return true;
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
     return team.some((m) =>
       (m.uid && viewerUid && m.uid === viewerUid) ||
@@ -1334,9 +1344,10 @@ function openFullProfile(student, opts = {}) {
       // Edit rights mirror the write rules: the caller's uid must be in the
       // project's memberUids. A name is never enough — display names are
       // self-chosen, so a name match would offer an Edit button whose save
-      // the rules then reject.
-      const viewerIsMember = !!(window.__myUid && p.memberUids && p.memberUids[window.__myUid] === true);
-      const canEdit = isOwnerViewing && (viewerIsMember || window.__isAdmin);
+      // the rules then reject. The admin sees Edit on EVERY project, from any
+      // profile — members only on their own profile's copy.
+      const viewerIsMember = !!(window.__myUid && p.memberUids && p.memberUids[window.__myUid]);
+      const canEdit = (isOwnerViewing && viewerIsMember) || window.__isAdmin;
       const editBtn = canEdit
         ? `<button type="button" class="fp-proj-edit" data-proj-key="${esc(p._key || "")}">✎ Edit project</button>`
         : "";
@@ -1387,7 +1398,19 @@ function openFullProfile(student, opts = {}) {
     // No project on this person yet. Projects are created by the ADMIN only
     // (who also picks the team); members then edit them — so the create CTA
     // is admin-only, seeded with the viewed student as the leader.
-    if (window.__isAdmin && !student._isNewProfile) {
+    if (!_projectsLoaded) {
+      // Projects haven't arrived yet — saying "no project" now would be a lie
+      // that lasts as long as the first fetch keeps retrying. Show a neutral
+      // loading state; applyDbPayload reopens this profile when data lands,
+      // and this same render then picks the real branch.
+      projTabBtn.style.display = "";
+      projPanel.innerHTML = `
+        <div class="fp-proj-empty">
+          <div class="fp-proj-empty-icon">⏳</div>
+          <h4 class="fp-proj-empty-title">Loading Projects…</h4>
+          <p class="fp-proj-empty-sub">Checking whether ${esc(student.name || "this student")} has a graduation project.</p>
+        </div>`;
+    } else if (window.__isAdmin && !student._isNewProfile) {
       projTabBtn.style.display = "";
       projPanel.innerHTML = `
         <div class="fp-proj-empty">

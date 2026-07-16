@@ -16,7 +16,10 @@
         ".write": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || (data.exists() && newData.exists() && data.child('memberUids').child(auth.uid).exists()))",
         ".validate": "newData.hasChildren(['category', 'team'])",
         "memberUids": {
-          "$uid": { ".validate": "newData.isBoolean()" }
+          "$uid": {
+            ".write": "auth != null && $uid === auth.uid && newData.isString() && root.child('students').child(root.child('projects').child($pid).child('team').child(newData.val()).child('key').val()).child('ownerUid').val() === auth.uid",
+            ".validate": "newData.isBoolean() || newData.isString()"
+          }
         }
       }
     },

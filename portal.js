@@ -604,6 +604,10 @@ onAuthStateChanged(auth, async (user) => {
         }
       }
     }
+    // Fire-and-forget: make sure this account's uid is stamped into its
+    // project (team entry + memberUids). Runs AFTER the claim above so a
+    // freshly stamped ownerUid is already in /students for the rules to check.
+    ensureProjectMembership(user);
   }
   updateAuthUI();
   // Signing in should NOT yank the user onto their profile — just sign in and
@@ -675,6 +679,63 @@ async function studentsForClaim() {
       : Object.entries(data).map(([k, s]) => ({ ...s, _key: k }));
   } catch (_) {
     return [];
+  }
+}
+
+/**
+ * Link a signed-in account into its graduation project: stamp the uid on the
+ * team entry that carries this user's card key, and add the uid to memberUids.
+ * The admin's project editor already stamps members who claimed BEFORE the
+ * project was saved; this covers the opposite order — a card claimed AFTER the
+ * project existed used to stay a "half member" (project visible on the profile,
+ * Edit locked) until the admin re-saved the team. Runs on every sign-in and
+ * self-heals quietly. The rules only allow the initial memberUids write when
+ * the named team entry's card key points at a students record this uid owns,
+ * so nobody can stamp themselves into someone else's project.
+ */
+async function ensureProjectMembership(user) {
+  if (!user) return;
+  try {
+    // Raw /students and /projects (both public-read), NOT the merged in-memory
+    // copies: we need the legacy card key and the keyed team objects, and the
+    // merged views rename/flatten both.
+    const [sRes, pRes] = await Promise.all([
+      fetch(`${firebaseConfig.databaseURL}/students.json`),
+      fetch(`${firebaseConfig.databaseURL}/projects.json`),
+    ]);
+    const studentsData = (await sRes.json()) || {};
+    const projectsData = (await pRes.json()) || {};
+    const cardKey = Object.keys(studentsData).find(
+      (k) => studentsData[k] && studentsData[k].ownerUid === user.uid
+    );
+    if (!cardKey) return; // no claimed card → nothing to link
+    for (const [pid, p] of Object.entries(projectsData)) {
+      const team = (p && p.team && !Array.isArray(p.team)) ? p.team : {};
+      const entryKey = Object.keys(team).find((k) => team[k] && team[k].key === cardKey);
+      if (!entryKey) continue;
+      let wrote = false;
+      // Order matters. The self-stamp rule validates the memberUids VALUE as
+      // the team-entry key (entry.key → students/<key>.ownerUid must be this
+      // uid); once that write lands the account is a member, so the follow-up
+      // writes pass the ordinary member rule, and the value is normalised to
+      // the boolean the admin editor writes.
+      if (!(p.memberUids && p.memberUids[user.uid])) {
+        await set(ref(db, `projects/${pid}/memberUids/${user.uid}`), entryKey);
+        wrote = true;
+      }
+      if (team[entryKey].uid !== user.uid) {
+        await set(ref(db, `projects/${pid}/team/${entryKey}/uid`), user.uid);
+        wrote = true;
+      }
+      if (!(p.memberUids && p.memberUids[user.uid] === true)) {
+        await set(ref(db, `projects/${pid}/memberUids/${user.uid}`), true);
+        wrote = true;
+      }
+      if (wrote && typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
+      return; // a student belongs to one GP project
+    }
+  } catch (e) {
+    console.warn("Project membership self-stamp failed:", e.message);
   }
 }
 
@@ -848,7 +909,9 @@ function renderMyProjects() {
   const myKey = (myProfile && myProfile.claimKey) || "";
   const projects = Array.isArray(window.GRADUATION_PROJECTS) ? window.GRADUATION_PROJECTS : [];
   const found = projects.filter((p) => {
-    if (myUid && p.memberUids && p.memberUids[myUid] === true) return true;
+    // Truthy, not === true: a self-stamped membership briefly holds the team
+    // entry key (see ensureProjectMembership) before it's normalised to true.
+    if (myUid && p.memberUids && p.memberUids[myUid]) return true;
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
     return team.some((m) =>
       (m.uid && myUid && m.uid === myUid) ||
