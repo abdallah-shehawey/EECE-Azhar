@@ -3377,7 +3377,11 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
   // Admin-only edit history: slides over the card, closed by its ×, Escape, or
   // the toggle itself. Contents come from the append-only audit node, fetched
   // once on first open.
-  const histBtn = overlay.querySelector(".pd-hist-btn");
+  // Both header buttons share .pd-hist-btn for styling and the edit button is
+  // rendered FIRST, so a bare ".pd-hist-btn" selector grabbed the edit button —
+  // wiring the history toggle onto "Edit project" and leaving "Edit history"
+  // dead. Exclude the edit button so this targets the real history toggle.
+  const histBtn = overlay.querySelector(".pd-hist-btn:not(.pd-edit-btn)");
   const histPane = overlay.querySelector(".pd-hist-pane");
   let histLoaded = false;
   function closeHistory() {

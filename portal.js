@@ -3059,14 +3059,24 @@ function openProjectEditor(project, opts = {}) {
     }));
   };
 
+  // Fold case + diacritics (Latin accents and Arabic tashkeel) so "abdallah"
+  // still matches an accented or vowel-marked spelling — names are free text a
+  // student typed, so we can't assume clean ASCII.
+  const foldName = (s) => String(s || "").normalize("NFD")
+    .replace(/[\u0300-\u036f\u064b-\u0652]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
   const renderResults = (q = "") => {
-    const nq = q.trim().toLowerCase();
+    const nq = foldName(q);
     if (!nq) { resultsEl.innerHTML = ""; return; }
     const students = getStudents();
     const onTeam = new Set(team.map((m) => norm(m.name)));
-    const rows = students
-      .filter((s) => s.name && !onTeam.has(norm(s.name)) && s.name.toLowerCase().includes(nq))
-      .slice(0, 12);
+    // Match on name first, THEN drop those already on this team. Keeping the two
+    // steps apart lets the empty state say WHY nobody is listed: still loading,
+    // everyone matched is already a member, or no profile matches at all. (There
+    // is no one-project-per-student limit — a student can be on many projects.)
+    const matches = students.filter((s) => s.name && foldName(s.name).includes(nq));
+    const rows = matches.filter((s) => !onTeam.has(norm(s.name))).slice(0, 12);
+    const allOnTeam = matches.length > 0 && rows.length === 0;
     resultsEl.innerHTML = rows.map((s, i) => `<button type="button" class="admin-picker-row" data-i="${i}">
       ${avatarHtml(s, s.name)}
       <span class="admin-picker-meta">
@@ -3074,7 +3084,11 @@ function openProjectEditor(project, opts = {}) {
         <span class="admin-picker-dept">${esc(s.department || "")}</span>
       </span>
     </button>`).join("")
-      || `<p class="admin-picker-empty">${students.length ? "No match." : "Loading students…"}</p>`;
+      || `<p class="admin-picker-empty">${
+           !students.length ? "Loading the yearbook…"
+           : allOnTeam ? "Already on the team."
+           : "No student in the yearbook matches that name."
+         }</p>`;
     resultsEl.querySelectorAll(".admin-picker-row").forEach((btn) => btn.addEventListener("click", () => {
       const s = rows[+btn.dataset.i];
       // Store the picked student's card key + account uid on the member: these
