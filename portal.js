@@ -3024,8 +3024,12 @@ function openProjectEditor(project, opts = {}) {
     if (!fromPop && history.state && history.state.projectEditor) history.back();
   };
 
-  const students = Array.isArray(window.STUDENTS) ? window.STUDENTS : [];
-  const studentByName = new Map(students.map((s) => [norm(s.name), s]));
+  // Read the yearbook live on every render: the Firebase fetch may still be in
+  // flight when the editor opens, so snapshotting window.STUDENTS here would
+  // freeze an empty list for the whole session — the search would then find
+  // nobody until you closed and reopened the editor.
+  const getStudents = () => (Array.isArray(window.STUDENTS) ? window.STUDENTS : []);
+  const studentByName = () => new Map(getStudents().map((s) => [norm(s.name), s]));
   const avatarHtml = (rec, name) => {
     const ini = (name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
     if (rec && rec.photo) {
@@ -3036,8 +3040,9 @@ function openProjectEditor(project, opts = {}) {
   };
 
   const renderTeam = () => {
+    const byName = studentByName();
     teamEl.innerHTML = team.map((m, i) => {
-      const rec = studentByName.get(norm(m.name));
+      const rec = byName.get(norm(m.name));
       return `<div class="pe-member">
         ${avatarHtml(rec, m.name)}
         <span class="pe-member-name">${esc(m.name)}</span>
@@ -3057,6 +3062,7 @@ function openProjectEditor(project, opts = {}) {
   const renderResults = (q = "") => {
     const nq = q.trim().toLowerCase();
     if (!nq) { resultsEl.innerHTML = ""; return; }
+    const students = getStudents();
     const onTeam = new Set(team.map((m) => norm(m.name)));
     const rows = students
       .filter((s) => s.name && !onTeam.has(norm(s.name)) && s.name.toLowerCase().includes(nq))
@@ -3067,7 +3073,8 @@ function openProjectEditor(project, opts = {}) {
         <span class="admin-picker-name">${esc(s.name)}</span>
         <span class="admin-picker-dept">${esc(s.department || "")}</span>
       </span>
-    </button>`).join("") || `<p class="admin-picker-empty">No match.</p>`;
+    </button>`).join("")
+      || `<p class="admin-picker-empty">${students.length ? "No match." : "Loading students…"}</p>`;
     resultsEl.querySelectorAll(".admin-picker-row").forEach((btn) => btn.addEventListener("click", () => {
       const s = rows[+btn.dataset.i];
       // Store the picked student's card key + account uid on the member: these
@@ -3193,6 +3200,17 @@ function openProjectEditor(project, opts = {}) {
 
   renderTeam();
   searchEl.addEventListener("input", () => renderResults(searchEl.value));
+  // If the editor opened before the yearbook finished loading, refresh once the
+  // data lands so the search results and member avatars fill in without a reopen.
+  if (!getStudents().length) {
+    const poll = setInterval(() => {
+      if (_closed) { clearInterval(poll); return; }
+      if (!getStudents().length) return;
+      clearInterval(poll);
+      renderTeam();
+      if (searchEl.value.trim()) renderResults(searchEl.value);
+    }, 400);
+  }
   // Wrap close() in handlers so the event object isn't passed as `fromPop`.
   overlay.querySelector(".admin-picker-close").addEventListener("click", () => close());
   overlay.querySelector(".pe-cancel").addEventListener("click", () => close());

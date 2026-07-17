@@ -2203,7 +2203,7 @@ const FILTER_DIMENSIONS = [
   { key: "faculty", label: "Faculty", field: "faculty", fallback: () => DEFAULT_FACULTY },
   { key: "department", label: "Department", field: "department", fallback: () => DEFAULT_DEPARTMENT },
   { key: "classYear", label: "Class", field: "classYear", fallback: () => DEFAULT_CLASS_YEAR },
-  { key: "track", label: "Track", field: "track", multi: true, fallback: () => "" },
+  { key: "track", label: "Track", field: "tracks", multi: true, fallback: () => "" },
 ];
 const yearbookFilter = {
   university: new Set(),
