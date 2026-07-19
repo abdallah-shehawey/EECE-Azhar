@@ -5727,7 +5727,13 @@ button.fp-edit {
 .pe-leader { font-size: 0.78rem; color: var(--text-secondary); display: inline-flex; align-items: center; gap: 0.25rem; white-space: nowrap; }
 .pe-remove { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 1rem; }
 .pe-remove:hover { color: var(--error, #ef4444); }
-.pe-results { max-height: 220px; }
+/* The results list is an overflow:auto scroll box, so as a flex child of the
+   scrolling .proj-editor-body its min-height resolves to 0 — when the body's
+   other fields overflow, the flex algorithm collapses this box to height 0 and
+   the (correctly matched) student rows get clipped to nothing. flex-shrink:0
+   keeps it at its content height (capped by max-height) so search results are
+   always visible; the body itself scrolls to make room. */
+.pe-results { max-height: 220px; flex-shrink: 0; }
 
 /* Track picker (multi-select chips) */
 .pe-tracks-selected { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem; }
