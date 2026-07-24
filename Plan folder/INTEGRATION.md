@@ -1,0 +1,221 @@
+# Integration & deployment notes
+
+Everything the code above needs that lives *outside* these files.
+
+---
+
+## 1. Dependencies
+
+```bash
+npm i @aws-sdk/s3-request-presigner firebase-admin
+```
+
+`@aws-sdk/client-s3` is already in `package.json`. The presigner is a separate
+package — it is what turns a `PutObjectCommand` into a URL the browser can PUT to.
+
+`firebase-admin` is new, and it is unavoidable. The spec requires
+`projects/*/thesis` to be non-writable by clients; enforcing that means the rules
+deny client writes and something privileged does the writing. Without it, any
+signed-in student could set their own book's status to `published` and skip the
+admin entirely.
+
+---
+
+## 2. `vercel.json`
+
+The existing config caps functions at 30s. Streaming ~100 MB to Zenodo needs more
+headroom than that.
+
+```json
+{
+  "functions": {
+    "api/*.js": { "maxDuration": 60 }
+  },
+  "rewrites": [
+    { "source": "/((?!api/|.*\\.[a-zA-Z0-9]+$).*)", "destination": "/index.html" }
+  ]
+}
+```
+
+60s is the Hobby-plan ceiling. Two things keep us inside it: the endpoints are
+flat files (`api/thesis-sign.js`, not `api/thesis/sign.js`) so the existing
+`api/*.js` glob still matches them, and **publish handles one destination per
+call** — Zenodo and archive.org are separate invocations, never both in one.
+
+Files under `api/_lib/` are ignored by Vercel's router because of the leading
+underscore, so they stay shared modules rather than becoming public endpoints.
+
+> **If 100 MB books time out anyway:** that is the honest signal that a serverless
+> function has stopped being the right tool, and the publish step should move to a
+> small always-on worker (Render / Fly.io free tier) that polls for `pending`
+> theses. Nothing else in the design changes — same R2 staging, same database
+> shape. Don't pre-build this; wait until a real file actually fails.
+
+---
+
+## 3. Environment variables (Vercel → Settings → Environment Variables)
+
+Already present:
+```
+CLOUDFLARE_ACCOUNT_ID
+R2_ACCESS_KEY_ID
+R2_SECRET_ACCESS_KEY
+R2_BUCKET_NAME
+```
+
+New:
+```
+FIREBASE_PROJECT_ID
+FIREBASE_CLIENT_EMAIL
+FIREBASE_PRIVATE_KEY          # paste the whole PEM; \n escapes are handled
+FIREBASE_DATABASE_URL         # https://<project>-default-rtdb.firebaseio.com
+ZENODO_TOKEN                  # scopes: deposit:write, deposit:actions
+ZENODO_SANDBOX                # "1" while testing — see §7
+ZENODO_COMMUNITY              # optional, if the department registers one
+IA_ACCESS_KEY                 # https://archive.org/account/s3.php
+IA_SECRET_KEY
+```
+
+None of these are `NEXT_PUBLIC_*` and none may ever be. The Firebase *web* API
+key inside `_lib/auth.js` is a different thing — it is public by design and
+already ships in `portal.js`.
+
+---
+
+## 4. R2 bucket setup
+
+Add a lifecycle rule on the bucket:
+
+| Prefix | Action |
+|---|---|
+| `staging/thesis/` | Delete after **7 days** |
+
+7 days, not 24 hours. A failed publish deliberately keeps its staged file so the
+admin can retry without making the student re-upload — a one-day window would
+delete the only copy over a weekend.
+
+CORS on the bucket must allow the presigned PUT from the site's origin:
+
+```json
+[{
+  "AllowedOrigins": ["https://eece-azhar.vercel.app", "https://<your-domain>"],
+  "AllowedMethods": ["PUT", "GET"],
+  "AllowedHeaders": ["content-type"],
+  "ExposeHeaders": ["etag"],
+  "MaxAgeSeconds": 3600
+}]
+```
+
+Without this the browser's PUT fails on preflight and the error looks like a
+network fault, which is a miserable thing to debug.
+
+---
+
+## 5. `database.rules.json`
+
+```jsonc
+"projects": {
+  "$pid": {
+    // ... existing rules ...
+
+    // World-readable (the site is public), never client-writable.
+    // Only the serverless functions touch this, via the Admin SDK — which
+    // bypasses rules entirely, so ".write": false does not block them.
+    "thesis": {
+      ".read": true,
+      ".write": false
+    }
+  }
+},
+
+// Rate-limit counters. Server-only; nothing should read or write these from
+// the client, and exposing them would let a caller see their own remaining
+// quota, which is a small hint they don't need.
+"serverMeta": {
+  ".read": false,
+  ".write": false
+}
+```
+
+Verify the admin path in `_lib/auth.js` matches whatever the existing rules use.
+The code assumes `admins/{uid} === true`; if the project keys admins some other
+way, fix it in `isAdmin()` only — every endpoint calls that one function.
+
+---
+
+## 6. Wiring into the existing files
+
+**`index.html`** — load before `portal.js`:
+```html
+<script src="thesis-upload.js"></script>
+```
+
+**`portal.js` → `openProjectEditor`** — inside the editor markup, between the
+GitHub repo input and the Team label:
+```js
+${window.Thesis ? window.Thesis.nudgeHtml(project) : ""}
+${window.Thesis ? window.Thesis.renderSection(project, { isAdmin }) : ""}
+```
+then after `document.body.appendChild(overlay)`:
+```js
+const thCtx = { projectKey: project._key, onSaved: () => window.fetchFirebaseData?.() };
+window.Thesis?.bindSection(overlay, thCtx);
+window.Thesis?.bindNudge(overlay, project._key || "");
+```
+and inside the existing `close()`, before `overlay.remove()`:
+```js
+if (thCtx.abortAll) thCtx.abortAll();   // don't leave an XHR running into a dead UI
+```
+
+**`script.js` → `renderProjects`** — in the card footer:
+```js
+${window.Thesis ? window.Thesis.cardBadge(project) : ""}
+```
+The chip is an `<a>` inside a clickable card, so the card's click handler must
+ignore it or every "read the book" click also opens the detail modal:
+```js
+if (e.target.closest("[data-book]")) return;   // add at the top of the card handler
+```
+
+**`script.js` → `openProjectDetailModal`** — in the same block as Supervisor /
+GitHub repo:
+```js
+${window.Thesis ? window.Thesis.detailRow(project, { canEdit }) : ""}
+```
+reusing the `canEdit` this function already computes.
+
+**Approvals page** — for each project whose `thesis.status` is `pending`:
+`POST /api/thesis-preview` for a 15-minute read link, then
+`POST /api/thesis-publish {target:"zenodo"}`, then
+`POST /api/thesis-publish {target:"ia"}`, or `POST /api/thesis-reject`.
+
+---
+
+## 7. Testing order — read this before touching production
+
+1. **`ZENODO_SANDBOX=1` first.** A published Zenodo record **cannot be deleted**
+   — only superseded by a new version. Every test record you publish to
+   production Zenodo sits in the department's list permanently.
+2. **archive.org items are nearly as permanent.** Removal is a support request,
+   not an API call. Test with an obviously-disposable identifier first.
+3. **Test on a preview deployment, not localhost.** The presigned PUT works
+   locally, but the origin won't match the bucket's CORS list and the notify
+   callback can't reach your machine.
+4. Upload a real 40–60 MB scanned thesis, on a phone, on mobile data. That is
+   the actual use case and it is where progress reporting and timeouts show up.
+
+---
+
+## 8. Deliberate design decisions worth not "fixing" later
+
+- **Zenodo before archive.org.** Zenodo mints the DOI, and the IA item embeds it
+  as a cross-reference. Reversed, the mirror points at nothing.
+- **The staged file survives failure.** It is the only copy. Deleting on error
+  would force the student to upload 60 MB again — the worst outcome this feature
+  has, and the easiest one to cause by "cleaning up" in a catch block.
+- **`partial` is a real state, not a failure.** Zenodo succeeded, IA didn't: the
+  book is live and citable, the mirror needs one retry click. Collapsing it into
+  `failed` would make an admin re-do work that already succeeded.
+- **One destination per invocation.** Retryability and the 60s ceiling, both.
+- **No public "no book" indicator.** A badge for absence turns the projects grid
+  into a leaderboard of who hasn't finished.

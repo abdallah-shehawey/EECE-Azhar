@@ -2980,6 +2980,9 @@ function openProjectEditor(project, opts = {}) {
         <label class="field-label">GitHub repo</label>
         <input type="url" class="field-input pe-repo" value="${esc(project.repo || "")}" placeholder="https://github.com/…" />
 
+        ${window.Thesis ? window.Thesis.nudgeHtml(project) : ""}
+        ${window.Thesis ? window.Thesis.renderSection(project, { isAdmin }) : ""}
+
         <label class="field-label" style="margin-top:0.6rem;">Team</label>
         <div class="pe-team"></div>
 
@@ -2994,6 +2997,11 @@ function openProjectEditor(project, opts = {}) {
       <div class="pe-status" style="display:none;"></div>
     </div>`;
   document.body.appendChild(overlay);
+
+  // ── Thesis upload section ─────────────────────────────────────────────
+  const thCtx = { projectKey: project._key, onSaved: () => window.fetchFirebaseData?.() };
+  window.Thesis?.bindSection(overlay, thCtx);
+  window.Thesis?.bindNudge(overlay, project._key || "");
 
   const teamEl = overlay.querySelector(".pe-team");
   const searchEl = overlay.querySelector(".pe-search");
@@ -3017,6 +3025,7 @@ function openProjectEditor(project, opts = {}) {
   const close = (fromPop = false) => {
     if (_closed) return;
     _closed = true;
+    if (thCtx.abortAll) thCtx.abortAll(); // don't leave an XHR running into a dead UI
     window.removeEventListener("popstate", onPop);
     overlay.remove();
     // If we still own the pushed entry (button/ESC close, not a real back),
@@ -3395,6 +3404,7 @@ function openProjectEditor(project, opts = {}) {
   });
 }
 window.openProjectEditor = openProjectEditor;
+window.apiAuthHeaders = apiAuthHeaders;
 
 // Admin-only reader for the tamper-evident audit trail. script.js (not a module,
 // no Firebase handle) calls this when an admin opens a project's Edit history.

@@ -5783,3 +5783,252 @@ button.fp-edit {
 .fp-proj-edit:hover { background: rgba(34, 211, 238, 0.22); transform: translateY(-1px); }
 /* When the edit button is present, the year shouldn't also push to the far right. */
 .fp-proj-head .fp-proj-edit + * { margin-left: 0; }
+
+/* ════════════════════════════════════════════
+   Thesis Upload UI Components
+════════════════════════════════════════════ */
+
+/* Drop zone */
+.th-drop {
+    border: 2px dashed rgba(34, 211, 238, 0.35);
+    border-radius: var(--radius-lg, 18px);
+    padding: 2rem 1.5rem;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.25s ease, background 0.25s ease, transform 0.15s ease;
+    background: rgba(34, 211, 238, 0.04);
+}
+.th-drop:hover, .th-drop:focus-visible {
+    border-color: rgba(34, 211, 238, 0.65);
+    background: rgba(34, 211, 238, 0.08);
+    transform: translateY(-1px);
+}
+.th-drop.is-over {
+    border-color: var(--accent, #22d3ee);
+    background: rgba(34, 211, 238, 0.14);
+    box-shadow: inset 0 0 20px rgba(34, 211, 238, 0.12);
+}
+.th-drop.is-busy {
+    pointer-events: none;
+    opacity: 0.6;
+}
+.th-drop-icon { font-size: 2rem; margin-bottom: 0.5rem; }
+.th-drop-title {
+    margin: 0 0 0.3rem;
+    font-size: 1rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+.th-drop-hint {
+    margin: 0;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+}
+.th-browse {
+    margin-top: 0.9rem;
+    width: auto;
+    padding: 0.55rem 1.3rem;
+}
+
+/* Box (pending / published / failed states) */
+.th-box {
+    border: 1px solid var(--card-border, rgba(255, 255, 255, 0.08));
+    border-radius: var(--radius-md, 14px);
+    padding: 0.9rem 1.1rem;
+    background: var(--card-bg, rgba(255, 255, 255, 0.03));
+}
+.th-box.th-done { border-color: rgba(16, 185, 129, 0.3); }
+.th-box.th-wait { border-color: rgba(245, 158, 11, 0.3); }
+.th-box.th-fail { border-color: rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.04); }
+
+.th-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+}
+.th-icon { font-size: 1.2rem; }
+.th-name {
+    font-weight: 600;
+    color: var(--text-primary);
+    word-break: break-word;
+}
+.th-size {
+    font-size: 0.78rem;
+    color: var(--text-muted);
+}
+.th-links {
+    margin-top: 0.5rem;
+    font-size: 0.82rem;
+}
+.th-links a {
+    color: var(--accent-light, #a5f3fc);
+    text-decoration: none;
+    border-bottom: 1px solid rgba(34, 211, 238, 0.25);
+    transition: border-color 0.2s;
+}
+.th-links a:hover { border-bottom-color: var(--accent-light); }
+
+/* Status chips */
+.th-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem 0.6rem;
+    border-radius: 99px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+}
+.th-ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3); }
+.th-warn { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
+.th-err { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+
+/* Progress bar */
+.th-progress { margin-top: 0.8rem; }
+.th-bar {
+    height: 6px;
+    background: rgba(255, 255, 255, 0.08);
+    border-radius: 99px;
+    overflow: hidden;
+}
+.th-bar-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--accent, #22d3ee), #818cf8);
+    border-radius: 99px;
+    transition: width 0.15s ease;
+}
+.th-progress-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-top: 0.4rem;
+}
+.th-pct { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
+.th-cancel {
+    width: auto;
+    padding: 0.3rem 0.8rem;
+    font-size: 0.78rem;
+}
+
+/* Status message */
+.th-status {
+    margin-top: 0.5rem;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
+.th-status-ok { color: #6ee7b7; }
+.th-status-err { color: #fca5a5; }
+.th-status-warn { color: #fbbf24; }
+
+/* Error text */
+.th-error {
+    margin: 0.5rem 0 0;
+    font-size: 0.8rem;
+    color: #fca5a5;
+    line-height: 1.4;
+}
+
+/* Replace / Retry buttons */
+.th-replace, .th-retry, .th-retry-ia {
+    margin-top: 0.6rem;
+    width: auto;
+    padding: 0.4rem 0.9rem;
+    font-size: 0.78rem;
+}
+
+/* Nudge banner */
+.th-nudge {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    padding: 0.8rem 1rem;
+    margin-bottom: 0.6rem;
+    border-radius: var(--radius-md, 14px);
+    border: 1px solid rgba(245, 158, 11, 0.3);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+.th-nudge strong { color: var(--text-primary); }
+.th-nudge-icon { font-size: 1.3rem; flex-shrink: 0; margin-top: 0.1rem; }
+.th-nudge-x {
+    margin-left: auto;
+    flex-shrink: 0;
+    background: none;
+    border: none;
+    color: var(--text-muted);
+    font-size: 1.2rem;
+    cursor: pointer;
+    padding: 0 0.2rem;
+    line-height: 1;
+}
+.th-nudge-x:hover { color: var(--text-primary); }
+
+/* ── GP card book badge ── */
+.project-book-row {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+.project-book-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    padding: 0.25rem 0.7rem;
+    border-radius: 99px;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #a5f3fc;
+    background: rgba(34, 211, 238, 0.14);
+    border: 1px solid rgba(34, 211, 238, 0.35);
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+}
+.project-book-chip:hover {
+    background: rgba(34, 211, 238, 0.26);
+    transform: translateY(-1px);
+    box-shadow: 0 0 12px rgba(34, 211, 238, 0.2);
+}
+
+/* ── Project detail modal book row ── */
+.pd-book {
+    flex-direction: column;
+    align-items: flex-start !important;
+    gap: 0.3rem;
+}
+.pd-book-empty {
+    flex-direction: row;
+    align-items: center;
+    gap: 0.6rem;
+}
+.pd-book-links {
+    font-size: 0.82rem;
+    margin-top: 0.2rem;
+}
+.pd-book-links a {
+    color: var(--accent-light, #a5f3fc);
+    text-decoration: none;
+    border-bottom: 1px solid rgba(34, 211, 238, 0.25);
+    transition: border-color 0.2s;
+}
+.pd-book-links a:hover { border-bottom-color: var(--accent-light); }
+.pd-add-book {
+    width: auto;
+    padding: 0.35rem 0.9rem;
+    font-size: 0.78rem;
+}
+
+/* License selector in thesis section */
+.th-license {
+    margin-top: 0.3rem;
+    max-width: 260px;
+}
+
+@media (max-width: 600px) {
+    .th-drop { padding: 1.4rem 1rem; }
+    .th-nudge { flex-direction: column; gap: 0.3rem; }
+}

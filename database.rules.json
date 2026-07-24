@@ -20,6 +20,10 @@
             ".write": "auth != null && $uid === auth.uid && newData.isString() && root.child('students').child(root.child('projects').child($pid).child('team').child(newData.val()).child('key').val()).child('ownerUid').val() === auth.uid",
             ".validate": "newData.isBoolean() || newData.isString()"
           }
+        },
+        "thesis": {
+          ".read": true,
+          ".write": false
         }
       }
     },
@@ -49,6 +53,16 @@
           "at": { ".validate": "newData.isNumber()" }
         }
       }
+    },
+
+    "admins": {
+      ".read": false,
+      ".write": "auth != null && auth.token.email === 'shehawey9@gmail.com'"
+    },
+
+    "serverMeta": {
+      ".read": false,
+      ".write": false
     }
   }
 }

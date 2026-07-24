@@ -3000,11 +3000,24 @@ function renderProjects(animate = true) {
     if (!project.description) card.appendChild(comingSoonEl);
     card.appendChild(teamSection);
 
+    // ── Book badge (appears only when published) ──
+    if (window.Thesis) {
+      const bookHtml = window.Thesis.cardBadge(project);
+      if (bookHtml) {
+        const bookEl = document.createElement("div");
+        bookEl.className = "project-book-row";
+        bookEl.innerHTML = bookHtml;
+        card.appendChild(bookEl);
+      }
+    }
+
     // ── Make the card clickable → open a full project detail modal ──
     card.classList.add("project-card-clickable");
     card.addEventListener("click", (e) => {
       // Don't hijack clicks on member pills (they open their own modal)
       if (e.target.closest(".project-member-pill")) return;
+      // Don't hijack clicks on the book badge (it links to the archive)
+      if (e.target.closest("[data-book]")) return;
       openProjectDetailModal(project, sortedTeam);
     });
 
@@ -3272,6 +3285,7 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
 
       <div class="pd-foot">
         ${detailsHtml}
+        ${window.Thesis ? window.Thesis.detailRow(project, { canEdit: canEditProject }) : ""}
         <div class="pd-team-section">
           <div class="pd-team-head">
             <h4 class="pd-team-title">Team</h4>
