@@ -195,13 +195,6 @@
         '<button type="button" class="btn-primary th-browse">Choose a file</button>' +
         '<input type="file" class="th-file" accept="application/pdf,.pdf" hidden />' +
       '</div>' +
-      '<label class="field-label" style="margin-top:0.5rem;">License</label>' +
-      '<select class="field-input th-license">' +
-        LICENSES.map(function (l) {
-          return '<option value="' + esc(l) + '"' + (l === "CC BY 4.0" ? " selected" : "") + ">" + esc(l) + "</option>";
-        }).join("") +
-      '</select>' +
-      '<p class="field-hint">CC BY lets others reuse the work with credit — the usual choice for an academic archive.</p>' +
       '<div class="th-progress" hidden>' +
         '<div class="th-bar"><div class="th-bar-fill"></div></div>' +
         '<div class="th-progress-row"><span class="th-pct">0%</span>' +
