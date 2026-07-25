@@ -31,6 +31,15 @@ function getS3Client() {
     region: 'auto',
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId, secretAccessKey },
+    // Both MUST stay 'WHEN_REQUIRED' for R2. Since @aws-sdk/client-s3 3.729 the
+    // flexible-checksums middleware is on by default, and when it runs against a
+    // PRESIGNED PutObject it has no body to hash — so it signs the CRC32 of zero
+    // bytes (x-amz-checksum-crc32=AAAAAA==) into the URL's query string. R2 then
+    // compares that against the 60 MB the browser actually sent and rejects the
+    // upload. The browser reports it as a bare network failure, because a
+    // rejected cross-origin PUT never exposes its status.
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
   });
   return s3Client;
 }
@@ -40,12 +49,18 @@ function getS3Client() {
 // never passes through a function.
 //
 // ContentType is pinned into the signature, so the browser cannot upload
-// something else under a URL we issued for a PDF.
+// something else under a URL we issued for a PDF. signableHeaders is what does
+// the pinning — without it the presigner signs `host` alone and the ContentType
+// on the command is merely a hint the client is free to ignore. The uploader
+// therefore MUST send exactly `Content-Type: application/pdf`, or R2 answers 403.
 async function presignPut(key, { expiresIn = 600 } = {}) {
   const cmd = new PutObjectCommand({
     Bucket: BUCKET(), Key: key, ContentType: 'application/pdf',
   });
-  return getSignedUrl(getS3Client(), cmd, { expiresIn });
+  return getSignedUrl(getS3Client(), cmd, {
+    expiresIn,
+    signableHeaders: new Set(['content-type']),
+  });
 }
 
 // A short-lived GET so the admin can read the PDF before approving it.

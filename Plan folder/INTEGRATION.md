@@ -107,11 +107,17 @@ Add a lifecycle rule on the bucket:
 admin can retry without making the student re-upload — a one-day window would
 delete the only copy over a weekend.
 
-CORS on the bucket must allow the presigned PUT from the site's origin:
+CORS on the bucket must allow the presigned PUT from the site's origin.
+Cloudflare dashboard → R2 → the bucket → **Settings** → **CORS Policy** → Edit:
 
 ```json
 [{
-  "AllowedOrigins": ["https://eece-azhar.vercel.app", "https://<your-domain>"],
+  "AllowedOrigins": [
+    "https://eece-azhar.vercel.app",
+    "https://eece57-azhar.vercel.app",
+    "https://eece-azhar-*.vercel.app",
+    "http://localhost:8080"
+  ],
   "AllowedMethods": ["PUT", "GET"],
   "AllowedHeaders": ["content-type"],
   "ExposeHeaders": ["etag"],
@@ -119,8 +125,28 @@ CORS on the bucket must allow the presigned PUT from the site's origin:
 }]
 ```
 
+Both `.vercel.app` aliases, not one: the project answers on both, and a student
+who happens to be on the alias you left out gets a failure that looks nothing
+like a CORS problem. The third entry covers branch previews (one `*` per origin
+is the most S3-style CORS allows).
+
 Without this the browser's PUT fails on preflight and the error looks like a
-network fault, which is a miserable thing to debug.
+network fault, which is a miserable thing to debug. Nothing else on the site
+needs bucket CORS — profile images go through `/api/upload` server-side — so
+this is the one feature that exposes a missing policy.
+
+**The other way to get that same fake "network error": SDK checksums.** From
+`@aws-sdk/client-s3` 3.729 on, flexible checksums are computed by default, and on
+a *presigned* PutObject there is no body to hash — the SDK signs the CRC32 of
+zero bytes into the URL (`x-amz-checksum-crc32=AAAAAA==`) and R2 rejects the real
+upload against it. `api/_lib/r2.js` pins `requestChecksumCalculation` and
+`responseChecksumValidation` to `WHEN_REQUIRED` for exactly this reason; don't
+drop them. Quick check on any presigned URL — if it carries a `x-amz-checksum-*`
+query param, it is already broken:
+
+```bash
+node -e 'new URL(process.argv[1]).searchParams.forEach((v,k)=>k.startsWith("x-amz-checksum")&&console.log("BROKEN:",k,v))' "<presigned-url>"
+```
 
 ---
 
