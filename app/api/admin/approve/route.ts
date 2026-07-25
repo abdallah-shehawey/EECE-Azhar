@@ -41,6 +41,12 @@ export async function POST(request: Request) {
     tracks?: string[];
     skills?: string[];
     social?: Student["social"];
+    // Set when the submitter uploaded a photo/cover through the simple
+    // flat-key /api/upload route (the old vanilla-JS frontend's submission
+    // form) rather than the presigned staging pipeline below — already a
+    // valid bucket-relative key, used as-is if no staged photo exists.
+    photo?: string;
+    cover?: string;
   };
 
   // Photo: staged under staging/photos/{pendingId}/ if the submitter chose
@@ -75,7 +81,8 @@ export async function POST(request: Request) {
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, ""),
-    photo: photoKey,
+    photo: photoKey ?? payload.photo,
+    cover: payload.cover,
     skills: payload.skills ?? [],
     social: payload.social ?? {},
     email: pending.submittedByEmail,

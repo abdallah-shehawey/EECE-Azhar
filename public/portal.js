@@ -29,6 +29,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  addDoc,
   collection,
   query,
   where,
@@ -249,6 +250,27 @@ async function fetchProjectDoc(id) {
 }
 window.fetchProjectDoc = fetchProjectDoc;
 
+/**
+ * Queue an R2 shard rebuild after a direct client write to students/projects
+ * (Rewrite-architecture-plan.md §5.5) — the write itself lands on Firestore
+ * immediately, but the public grid only reflects it once the debounced
+ * publisher (or an admin's "Publish now") picks up this dirty marker.
+ * Best-effort: a failed call just means the change surfaces a few minutes
+ * later than usual, never a lost write.
+ */
+async function markDirtyScope({ gender, classYear, department }) {
+  if (!gender || !classYear || !department) return;
+  try {
+    await fetch("/api/publish/mark-dirty", {
+      method: "POST",
+      headers: await apiAuthHeaders(),
+      body: JSON.stringify({ gender, classYear, department }),
+    });
+  } catch (e) {
+    console.warn("mark-dirty failed:", e.message);
+  }
+}
+
 // Resolve a department id ("ece") to its display name via script.js's
 // DEPARTMENTS_MAP (exposed as window.deptDisplayName — an ES module can't see
 // script.js's top-level declarations directly). Falls back to the raw value
@@ -434,23 +456,58 @@ function knownValues(builtin, field) {
   return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
 }
 
+/**
+ * Department select, sourced from the real backend department ids
+ * (window.DEPARTMENTS_MAP, populated from manifest.departments) instead of
+ * the old hardcoded free-text DEPARTMENTS list. The new backend buckets
+ * students/projects into R2 shards by this exact id (lib/publish/build.ts) —
+ * a submission with a department value that isn't one of these ids gets
+ * silently skipped by the publish pipeline and never appears on the site.
+ * No "Other…" here: departments are an admin-managed closed set now, not
+ * something a student can freely add. A legacy/unrecognized selected value
+ * (an old free-text department on an existing record) is still shown as its
+ * own option so opening the form doesn't silently blank it.
+ */
+function fillDepartmentSelect(selectId, { selected = "" } = {}) {
+  const sel = $(selectId);
+  if (!sel) return;
+  const depts = Object.values(window.DEPARTMENTS_MAP || {})
+    .filter((d) => d && d.active !== false)
+    .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const hasSelected = depts.some((d) => d.id === selected);
+  sel.innerHTML =
+    `<option value="" disabled${selected ? "" : " selected"}>Select…</option>` +
+    depts.map((d) => `<option value="${esc(d.id)}"${d.id === selected ? " selected" : ""}>${esc(d.nameEn)}</option>`).join("") +
+    (selected && !hasSelected ? `<option value="${esc(selected)}" selected>${esc(selected)}</option>` : "");
+}
+
 /** Fill every hierarchy select in both the student and project forms. */
 function populateInstitutionSelects(profile) {
   const p = profile || {};
   const unis = knownValues(UNIVERSITIES, "university");
   const facs = knownValues(FACULTIES, "faculty");
-  const deps = knownValues(DEPARTMENTS, "department");
   fillSelectWithOther("inputUniversity", unis, { selected: p.university || "" });
   fillSelectWithOther("inputFaculty", facs, { selected: p.faculty || "" });
-  fillSelectWithOther("inputDepartment", deps, { selected: p.department || "" });
+  fillDepartmentSelect("inputDepartment", { selected: p.department || "" });
   fillSelectWithOther("pjUniversity", unis, { selected: "" });
   fillSelectWithOther("pjFaculty", facs, { selected: "" });
-  fillSelectWithOther("pjDepartment", deps, { selected: "" });
+  fillDepartmentSelect("pjDepartment", { selected: "" });
 }
 
 /** Sanitize a string to be a valid Firebase key (mirrors the old server). */
 function sanitizeKey(str) {
   return String(str).replace(/[\.\$\#\[\]\/\s]/g, "");
+}
+
+/** Decorative URL slug for a new students/{id} doc — ignored on read
+ * (lib/schema.ts), mirrors script.js's own slugify() for consistency. */
+function slugifyForKey(name) {
+  return String(name || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[؀-ۿ]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
 }
 
 /**
@@ -1809,31 +1866,47 @@ function initSubmissionForm() {
   async function saveStudentProfile(data) {
     if (!currentUser) throw new Error("You must sign in first.");
 
-    // Admin adding OR editing someone else directly → write a live /students
-    // record (no profile, no approval). For an edit we target their existing key
-    // (data.editKey) so we update in place. If they've already linked a profile
-    // (ownerUid), mirror the change to /profiles/{ownerUid} too so it stays live.
+    // Admin adding OR editing someone else directly → a live students/{id}
+    // write, no approval step. There's no dedicated admin API route for this
+    // (only pending→approve is server-routed); firestore.rules give admin
+    // unrestricted write access to `students`, the same boundary the old
+    // RTDB rules gave, so this goes straight to Firestore. mark-dirty tells
+    // the debounced publisher to pick the change up.
     if ((adminAddMode || adminEditTarget) && isAdmin) {
-      const rec = buildLiveRecord({ ...data, type: "student" });
-      // Admin-ADD keys fall back to the sanitized name; two students may share
-      // one, so never overwrite an existing card — suffix like projects do.
-      // (Edits target data.editKey and must keep writing in place.)
-      if (adminAddMode && !adminEditTarget) {
-        const clash = await get(ref(db, `students/${rec.key}`));
-        if (clash.exists()) rec.key = `${rec.key}_${Date.now().toString(36)}`;
-      }
-      await set(ref(db, `${rec.node}/${rec.key}`), rec.payload);
-      if (adminEditTarget && adminEditTarget.ownerUid) {
+      const now = Date.now();
+      const studentId = (adminEditTarget && adminEditTarget._key) || doc(collection(db, "students")).id;
+      const ownerUid = data.ownerUid || (adminEditTarget && adminEditTarget.ownerUid) || "";
+      const payload = {
+        name: data.name,
+        gender: data.gender,
+        classYear: data.classYear,
+        department: data.department,
+        tracks: data.tracks || [],
+        slug: slugifyForKey(data.name),
+        photo: data.photo || "",
+        cover: data.cover || "",
+        skills: data.skills || [],
+        social: {
+          linkedin: data.linkedin || "",
+          github: data.github || "",
+          whatsapp: data.whatsapp || "",
+          facebook: data.facebook || "",
+        },
+        email: data.email || (adminEditTarget && adminEditTarget.email) || "",
+        ownerUid,
+        claimed: !!ownerUid,
+        sortOrder: (adminEditTarget && adminEditTarget.sortOrder) ?? now,
+        createdAt: (adminEditTarget && adminEditTarget.createdAt) || now,
+        updatedAt: now,
+      };
+      await setDoc(doc(db, "students", studentId), payload);
+      if (ownerUid) {
         try {
-          await set(ref(db, `profiles/${adminEditTarget.ownerUid}`), {
-            ...buildProfileObject({ ...data }),
-            uid: adminEditTarget.ownerUid,
-            email: data.email || adminEditTarget.email || "",
-            status: "live",
-            updatedAt: Date.now(),
-          });
+          await setDoc(doc(db, "profiles", ownerUid), { uid: ownerUid, studentId, updatedAt: now }, { merge: true });
         } catch (e) { console.warn("Mirror to profile failed:", e.message); }
       }
+      await markDirtyScope({ gender: data.gender, classYear: data.classYear, department: data.department });
+      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
       return true;
     }
 
@@ -1843,23 +1916,36 @@ function initSubmissionForm() {
     const now = Date.now();
 
     if (wasLive) {
-      await set(ref(db, `profiles/${uid}`), {
-        ...base,
-        status: "live",
-        createdAt: myProfile.createdAt || now,
+      const studentId = myProfile.claimKey;
+      // Self-edit is limited to onlyChanges(['name','photo','cover','color',
+      // 'skills','social','tracks','updatedAt']) per firestore.rules — no
+      // department/classYear/gender change through this path.
+      await updateDoc(doc(db, "students", studentId), {
+        name: base.name,
+        photo: base.photo,
+        cover: base.cover,
+        color: base.color,
+        skills: base.skills,
+        social: base.social,
+        tracks: base.tracks,
         updatedAt: now,
       });
+      await markDirtyScope({
+        gender: myProfile.gender || data.gender,
+        classYear: myProfile.classYear || data.classYear,
+        department: myProfile.department || data.department,
+      });
+      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
       return true;
     }
 
-    // New or pending: queue it for approval in /pending ONLY.
-    //
-    // SECURITY: /profiles is public-readable (so logged-out visitors can see the
-    // yearbook), so we must NOT write an un-approved profile there — that would
-    // expose pending users publicly. The full payload lives in /pending (which
-    // is readable only by the admin and the submitter), and the profile is
-    // written to /profiles only once the admin approves it (flipping to "live").
-    await set(ref(db, `pending/profile_${uid}`), {
+    // New or pending: queue it for approval in `pending` ONLY. /api/admin/approve
+    // reads exactly {name,gender,department,classYear,tracks,skills,social}
+    // off `payload` — anything else there is simply ignored, not an error.
+    const pendingRef = (myProfile && myProfile._pendingId)
+      ? doc(db, "pending", myProfile._pendingId)
+      : doc(collection(db, "pending"));
+    await setDoc(pendingRef, {
       type: "student",
       status: "pending",
       submittedByUid: uid,
@@ -1867,11 +1953,21 @@ function initSubmissionForm() {
       submittedByName: currentUser.displayName || "",
       createdAt: (myProfile && myProfile.createdAt) || now,
       updatedAt: now,
-      payload: { ...data, ownerUid: uid },
+      payload: {
+        name: data.name,
+        gender: data.gender,
+        department: data.department,
+        classYear: data.classYear,
+        tracks: data.tracks || [],
+        skills: data.skills || [],
+        social: base.social,
+        photo: data.photo || "",
+        cover: data.cover || "",
+      },
     });
     // Keep an in-memory copy so the form/profile reflects the pending submission
     // immediately, even though nothing public was written.
-    myProfile = { ...base, status: "pending", uid, createdAt: (myProfile && myProfile.createdAt) || now, updatedAt: now };
+    myProfile = { ...base, status: "pending", uid, _pendingId: pendingRef.id, createdAt: (myProfile && myProfile.createdAt) || now, updatedAt: now };
     // Tell the admin a new profile is waiting (best-effort email).
     notifyAdmin({ type: "submission", name: data.name, kind: "student profile" });
     return false;
@@ -1916,7 +2012,7 @@ function initSubmissionForm() {
       skills: Array.isArray(f.skills) ? f.skills : (base.skills || []),
       university: canonValue(f.university, knownValues(UNIVERSITIES, "university")),
       faculty: canonValue(f.faculty, knownValues(FACULTIES, "faculty")),
-      department: canonValue(f.department, knownValues(DEPARTMENTS, "department")),
+      department: cleanText(f.department), // fixed id (deptSelOpts in script.js), not free text
       classYear: year,
       linkedin: (f.social && f.social.linkedin) || "",
       github: (f.social && f.social.github) || "",
@@ -2004,7 +2100,9 @@ function initSubmissionForm() {
         color: formState.selectedColor,
         university: canonValue(readSelectWithOther("inputUniversity"), knownValues(UNIVERSITIES, "university")),
         faculty: canonValue(readSelectWithOther("inputFaculty"), knownValues(FACULTIES, "faculty")),
-        department: canonValue(readSelectWithOther("inputDepartment"), knownValues(DEPARTMENTS, "department")),
+        // No canonValue/knownValues here: department is now a fixed id from
+        // fillDepartmentSelect (window.DEPARTMENTS_MAP), not free text.
+        department: readSelectWithOther("inputDepartment"),
         classYear: cleanText(readSelectWithOther("inputClassYear")),
         linkedin: $("inputLinkedin").value.trim(),
         github: $("inputGithub").value.trim(),
@@ -2035,7 +2133,7 @@ function initSubmissionForm() {
         team,
         university: canonValue(readSelectWithOther("pjUniversity"), knownValues(UNIVERSITIES, "university")),
         faculty: canonValue(readSelectWithOther("pjFaculty"), knownValues(FACULTIES, "faculty")),
-        department: canonValue(readSelectWithOther("pjDepartment"), knownValues(DEPARTMENTS, "department")),
+        department: readSelectWithOther("pjDepartment"), // fixed id, not free text
         classYear: cleanText(readSelectWithOther("pjClassYear")),
       };
     }
@@ -2352,11 +2450,8 @@ async function loadDocQueue() {
   const host = $("thesisQueue");
   if (!host) return;
   try {
-    const snap = await get(ref(db, "projects"));
-    const raw = snap.val() || {};
-    const projects = Object.keys(raw)
-      .map((k) => (raw[k] ? { ...raw[k], _key: k } : null))
-      .filter(Boolean);
+    const snap = await getDocs(collection(db, "projects"));
+    const projects = snap.docs.map((d) => ({ ...d.data(), _key: d.id }));
     window.Thesis.renderAdminQueue(host, projects, () => {
       // Publishing moves the record on; re-read so the card reflects the new
       // state, and refresh the public data so the grid picks the DOI up too.
@@ -2376,8 +2471,12 @@ async function loadPending() {
   if (!list) return;
   list.innerHTML = '<p class="pending-loading">Loading…</p>';
   try {
-    const snap = await get(ref(db, "pending"));
-    pendingCache = snap.val() || {};
+    // Unlike the old RTDB /pending (removed on approve/reject), the new
+    // schema's pending docs stay forever with status flipped — only show
+    // the ones still actually awaiting a decision.
+    const snap = await getDocs(query(collection(db, "pending"), where("status", "==", "pending")));
+    pendingCache = {};
+    snap.docs.forEach((d) => { pendingCache[d.id] = d.data(); });
     renderPending();
   } catch (err) {
     console.error("Load pending failed:", err);
@@ -2548,6 +2647,13 @@ function viewPendingProfile(id) {
   }
 }
 
+// The new backend's approve route always creates a BRAND NEW students/{id}
+// doc keyed by the pending doc's own id (app/api/admin/approve/route.ts) —
+// it doesn't search for an existing unclaimed card by name/email the way the
+// old RTDB approve() did. That's fine: the common case (a matching Gmail) is
+// already handled at sign-in by the auto-claim in onAuthStateChanged; this
+// button just has to trigger the already-built, already-tested server logic
+// (photo copy-from-staging, profiles pointer, mark-dirty) correctly.
 async function approve(id, btn) {
   const entry = pendingCache[id];
   if (!entry || !entry.payload) return;
@@ -2563,99 +2669,13 @@ async function approve(id, btn) {
   btn.disabled = true;
   btn.textContent = "…";
   try {
-    const data = { ...entry.payload };
-    // Student submissions: link the submitter's account to an existing
-    // UNCLAIMED yearbook card once, at approval time — by assigned email
-    // first, then by exact name. This is the only place a name match is
-    // allowed: the admin is looking at the submission and can reject a
-    // same-name impostor. The render-time merge deliberately never matches
-    // by name, so an unlinked old card would otherwise show up as a
-    // duplicate next to the freshly approved live profile.
-    if (data.type === "student") {
-      if (!data.email && entry.submittedByEmail) data.email = entry.submittedByEmail;
-      if (!data.ownerUid && entry.submittedByUid) data.ownerUid = entry.submittedByUid;
-      if (!data.editKey) {
-        try {
-          const snap = await get(ref(db, "students"));
-          const all = (snap.exists() && snap.val()) || {};
-          const nrm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-          const unclaimed = Object.entries(all).filter(([, s]) => s && !s.ownerUid);
-          const byEmail = unclaimed.find(([, s]) => data.email && s.email && nrm(s.email) === nrm(data.email));
-          const byName = unclaimed.filter(([, s]) => nrm(s.name) === nrm(data.name));
-          if (byEmail) {
-            data.editKey = byEmail[0];
-          } else if (byName.length === 1) {
-            // A name-only link needs the admin's explicit OK: names aren't
-            // unique, and a wrong link hands this account someone else's card.
-            const [key, card] = byName[0];
-            const ok = confirm(
-              `An existing card matches this name:\n\n` +
-              `  students/${key} — "${card.name}"\n\n` +
-              `Link this submission to that card? (Cancel keeps them separate.)`
-            );
-            if (ok) data.editKey = key;
-          } else if (byName.length > 1) {
-            notify(`⚠ ${byName.length} cards share the name "${data.name}" — not auto-linking; fix manually if needed.`);
-          }
-        } catch (e) { console.warn("Card link lookup failed:", e.message); }
-      }
-    }
-    const rec = buildLiveRecord(data, entry.submittedByUid);
-    // A project key is the project's name — readable, but two teams could pick
-    // the same name (and nameless projects still key on category+leader, where
-    // two teams could share both). A new approval never replaces an existing
-    // project; suffix instead.
-    if (rec.node === "projects") rec.key = await uniqueProjectKey(rec.key);
-    await set(ref(db, `${rec.node}/${rec.key}`), rec.payload);
-    // Open the audit trail with a "created" entry attributed to the SUBMITTER,
-    // not the admin who approved — otherwise every project reads as admin-made.
-    // The admin is the one authenticated here, which the rules allow (they let
-    // the admin attribute an entry to another uid); a member could never.
-    if (rec.node === "projects") {
-      try {
-        await push(ref(db, `projectAudit/${rec.key}`), {
-          at: Date.now(),
-          action: "created",
-          uid: entry.submittedByUid || "",
-          email: entry.submittedByEmail || "",
-          name: entry.submittedByName || entry.submittedByEmail || "",
-          role: "member",
-          via: "submission approved by admin",
-        });
-      } catch (auditErr) { console.warn("Audit seed failed:", auditErr.message); }
-    }
-    // A Google-linked student profile (ownerUid set) becomes a LIVE /profiles
-    // record now. Pending profiles are no longer pre-written to /profiles (they'd
-    // be public), so approval is what publishes them — as "live" — and future
-    // self-edits then write straight through without re-approval.
-    const ownerUid = data.ownerUid || entry.submittedByUid;
-    if (data.type === "student" && ownerUid) {
-      const now = Date.now();
-      const d = data;
-      await set(ref(db, `profiles/${ownerUid}`), {
-        uid: ownerUid,
-        email: d.email || entry.submittedByEmail || "",
-        name: d.name || "",
-        gender: d.gender || "",
-        photo: d.photo || "",
-        cover: d.cover || "",
-        tracks: d.tracks || d.track || [],
-        skills: d.skills || [],
-        color: d.color || "",
-        university: d.university || "",
-        faculty: d.faculty || "",
-        department: d.department || "",
-        classYear: d.classYear || "",
-        social: {
-          linkedin: d.linkedin || "", github: d.github || "",
-          whatsapp: d.whatsapp || "", facebook: d.facebook || "",
-        },
-        status: "live",
-        createdAt: entry.createdAt || now,
-        updatedAt: now,
-      });
-    }
-    await remove(ref(db, `pending/${id}`));
+    const res = await fetch("/api/admin/approve", {
+      method: "POST",
+      headers: await apiAuthHeaders(),
+      body: JSON.stringify({ pendingId: id }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Approve failed (${res.status})`);
     delete pendingCache[id];
     renderPending();
     // Refresh the live site data so the new record shows immediately.
@@ -2669,10 +2689,18 @@ async function approve(id, btn) {
 }
 
 async function reject(id, btn) {
-  if (!confirm("Reject and permanently delete this submission?")) return;
+  // The new backend marks the pending doc rejected rather than deleting it
+  // (app/api/admin/reject/route.ts) — an audit trail of what was turned down.
+  if (!confirm("Reject this submission?")) return;
   btn.disabled = true;
   try {
-    await remove(ref(db, `pending/${id}`));
+    const res = await fetch("/api/admin/reject", {
+      method: "POST",
+      headers: await apiAuthHeaders(),
+      body: JSON.stringify({ pendingId: id }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Reject failed (${res.status})`);
     delete pendingCache[id];
     renderPending();
   } catch (err) {
@@ -2692,19 +2720,14 @@ async function adminDeleteStudent(student) {
   if (!confirm(`Permanently delete "${student.name}" from the yearbook?`)) return;
   try {
     const ops = [];
-    // The live /profiles record (if this person signed in) is keyed by ownerUid.
-    if (student.ownerUid) {
-      ops.push(remove(ref(db, `profiles/${student.ownerUid}`)));
-      // A pending submission, if any, is keyed profile_<uid> under /pending.
-      ops.push(remove(ref(db, `pending/profile_${student.ownerUid}`)));
-    }
-    // The /students record is keyed by its REAL Firebase key (e.g. 0001_Name),
-    // captured as `_key` during the merge — NOT the name or the uid. Using the
-    // real key is what actually removes the record (the old name/uid keys never
-    // matched, so deletes silently no-op'd and the student came back on refresh).
-    const realKey = student._key || sanitizeKey(student.name);
-    ops.push(remove(ref(db, `students/${realKey}`)));
+    // The live /profiles pointer (if this person signed in) is keyed by ownerUid.
+    if (student.ownerUid) ops.push(deleteDoc(doc(db, "profiles", student.ownerUid)).catch(() => {}));
+    // students/{id} is keyed by the real Firestore doc id, captured as `_key`
+    // by the shard/enrichment path — never the name or the uid.
+    const studentId = student._key;
+    ops.push(deleteDoc(doc(db, "students", studentId)));
     await Promise.all(ops);
+    await markDirtyScope({ gender: student.gender, classYear: student.classYear, department: student.department });
     if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
   } catch (err) {
     console.error("Delete failed:", err);
@@ -3252,7 +3275,7 @@ function openProjectEditor(project, opts = {}) {
   fillSelectWithOther("peCategorySel", catOptions, { selected: cleanText(project.category || "") });
   fillSelectWithOther("peUniversitySel", knownValues(UNIVERSITIES, "university"), { selected: cleanText(dUni) });
   fillSelectWithOther("peFacultySel", knownValues(FACULTIES, "faculty"), { selected: cleanText(dFac) });
-  fillSelectWithOther("peDepartmentSel", knownValues(DEPARTMENTS, "department"), { selected: cleanText(dDep) });
+  fillDepartmentSelect("peDepartmentSel", { selected: cleanText(dDep) });
   fillSelectWithOther("peClassYearSel", yearOptions, { selected: cleanText(dYear) });
 
   renderTeam();
@@ -3291,7 +3314,7 @@ function openProjectEditor(project, opts = {}) {
     const repo = val(".pe-repo");
     const university = canonValue(readSelectWithOther("peUniversitySel"), knownValues(UNIVERSITIES, "university"));
     const faculty = canonValue(readSelectWithOther("peFacultySel"), knownValues(FACULTIES, "faculty"));
-    const department = canonValue(readSelectWithOther("peDepartmentSel"), knownValues(DEPARTMENTS, "department"));
+    const department = readSelectWithOther("peDepartmentSel"); // fixed id, not free text
     const classYear = cleanText(readSelectWithOther("peClassYearSel"));
     const supervisor = val(".pe-supervisor");
     const fail = (msg) => { statusEl.style.display = ""; statusEl.textContent = msg; };
@@ -3317,41 +3340,44 @@ function openProjectEditor(project, opts = {}) {
       teamObj[`${prefix}_${sanitizeKey(m.name)}`] = entry;
     });
 
-    // Who may edit this project from now on. Rebuilt from the (possibly changed)
-    // team so removing a member also revokes their write access. The current
-    // non-admin editor is always kept — they're an authorised member by
-    // definition (the rules just let them through), and dropping them here would
-    // lock them out of their own project on the very next save.
-    const memberUids = buildMemberUids(sorted);
-    if (currentUser && !isAdmin) memberUids[currentUser.uid] = true;
+    // Who may edit this project from now on is now computed SERVER-SIDE from
+    // the team's current ownerUids (lib/projects/team-sync.server.ts,
+    // resolveMemberUids) whenever the save below lands — not built here.
+
+    // Firestore's ProjectTeamMember shape is a flat array, not the RTDB
+    // ordered-key object — and only a member linked to a real yearbook card
+    // (m.key = their students/{id}) can be a team entry at all.
+    const teamArr = sorted
+      .map((m) => ({ studentId: m.key || "", name: m.name, leader: !!m.leader, ...(m.uid ? { uid: m.uid } : {}) }))
+      .filter((m) => m.studentId);
+    if (!teamArr.length) return fail("Every team member must be linked to a yearbook card.");
+
+    // The old form never collected a project gender (Faculty-scope-spec's
+    // gender scoping predates it), but the new backend requires one to bucket
+    // the R2 shard. An edit keeps the project's current gender; a brand-new
+    // project infers it from its leader's (or first resolvable member's)
+    // student record.
+    let gender = project.gender;
+    if (!gender) {
+      const students = Array.isArray(window.STUDENTS) ? window.STUDENTS : [];
+      const leaderEntry = teamArr.find((m) => m.leader) || teamArr[0];
+      const match = students.find((s) => s._key === leaderEntry.studentId);
+      gender = (match && match.gender) || "male";
+    }
 
     const payload = {
-      ...project,
       name,
       category,
       tracks,
       description,
-      university,
-      faculty,
+      repo,
+      supervisor,
+      icon: project.icon || "",
+      gender,
       department,
       classYear,
-      supervisor,
-      repo,
-      icon: project.icon || "",
-      team: teamObj,
-      memberUids,
-      updatedAt: Date.now(),
+      team: teamArr,
     };
-    if (isNew) payload.createdAt = Date.now();
-    delete payload._key; // never store the helper key inside the record
-    // The book and the proposal belong to the server. They are written only by
-    // the thesis endpoints through the Admin SDK, and the rules refuse a
-    // client-authored copy — so never round-trip them through this form. The
-    // record here can be minutes stale: echoing it back would quietly revert a
-    // DOI an admin had just published. The save below is an update(), so
-    // leaving them out preserves them instead of deleting them.
-    delete payload.thesis;
-    delete payload.proposal;
 
     // ── Edit trail ──────────────────────────────────────────────────────────
     // Every save appends one entry to a SEPARATE, append-only node —
@@ -3380,8 +3406,8 @@ function openProjectEditor(project, opts = {}) {
       };
       [
         ["name", "Name"], ["category", "Category"], ["description", "Description"],
-        ["university", "University"], ["faculty", "Faculty"], ["department", "Department"],
-        ["classYear", "Class year"], ["supervisor", "Supervisor"], ["repo", "Repo"],
+        ["department", "Department"], ["classYear", "Class year"],
+        ["supervisor", "Supervisor"], ["repo", "Repo"],
       ].forEach(([field, label]) => diff(label, project[field], payload[field]));
 
       const oldTracks = (window.projectTracks ? window.projectTracks(project) : []);
@@ -3405,42 +3431,38 @@ function openProjectEditor(project, opts = {}) {
       return out;
     };
     const changes = changedFields();
-    // A save that changed nothing shouldn't pad the log with a no-op entry.
-    const auditEntry = (isNew || changes.length) ? {
-      at: Date.now(),
-      action: isNew ? "created" : "updated",
-      uid: currentUser ? currentUser.uid : "",
-      email: currentUser ? currentUser.email || "" : "",
-      name: currentUser ? currentUser.displayName || currentUser.email || "" : "",
-      role: isAdmin ? "admin" : "member",
-      ...(changes.length ? { changes } : {}),
-    } : null;
 
     statusEl.style.display = ""; statusEl.textContent = "Saving…";
     try {
-      let savedKey;
-      if (isNew) {
-        // A brand-new project is keyed by its own name (suffixed if that key is
-        // taken). Only a name we can't turn into a key at all — Arabic-only, say
-        // — falls back to a generated Firebase key.
-        const base = projectKeyFromName(name);
-        savedKey = base ? await uniqueProjectKey(base) : push(ref(db, "projects")).key;
-        await set(ref(db, `projects/${savedKey}`), payload);
-      } else {
-        savedKey = project._key;
-        // update(), not set(): every field the form owns is in the payload and
-        // gets replaced wholesale, but the subtrees it doesn't own — thesis,
-        // proposal — survive untouched. A set() here would delete them, since
-        // set replaces the entire node with exactly what it is given.
-        await update(ref(db, `projects/${project._key}`), payload);
+      // create/update already do everything the old direct RTDB write did by
+      // hand — team-sync denormalization, memberUids recompute, mark-dirty,
+      // and their own (team-composition-only) audit entry — see
+      // app/api/projects/create and app/api/projects/[id]/update.
+      const endpoint = isNew ? "/api/projects/create" : `/api/projects/${project._key}/update`;
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: await apiAuthHeaders(),
+        body: JSON.stringify(payload),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Save failed (${res.status})`);
+      const savedKey = json.projectId || project._key;
+
+      // Supplementary rich field-diff entry: the server's own "edit" audit
+      // entry only tracks team composition, not name/description/etc. — this
+      // keeps the detailed "who changed what" trail the old client-side
+      // audit gave. Best-effort: the save already succeeded either way.
+      if (!isNew && changes.length) {
+        try {
+          await addDoc(collection(db, "projectAudit", savedKey, "entries"), {
+            at: Date.now(),
+            uid: currentUser ? currentUser.uid : "",
+            action: "edit",
+            to: { changes },
+          });
+        } catch (auditErr) { console.warn("Detail audit log write failed:", auditErr.message); }
       }
-      // Append to the tamper-evident audit node. A failure here (e.g. rules not
-      // yet published) must not fail the save itself — the edit is already
-      // stored — so it only warns.
-      if (auditEntry && savedKey) {
-        try { await push(ref(db, `projectAudit/${savedKey}`), auditEntry); }
-        catch (auditErr) { console.warn("Audit log write failed:", auditErr.message); }
-      }
+
       statusEl.textContent = isNew ? "Created ✓" : "Saved ✓";
       if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
       setTimeout(close, 600);
@@ -3459,9 +3481,9 @@ window.apiAuthHeaders = apiAuthHeaders;
 async function fetchProjectAudit(pid) {
   if (!pid || !isAdmin) return [];
   try {
-    const snap = await get(ref(db, `projectAudit/${pid}`));
-    const val = snap.val() || {};
-    return Object.values(val)
+    const snap = await getDocs(collection(db, "projectAudit", pid, "entries"));
+    return snap.docs
+      .map((d) => d.data())
       .filter((e) => e && typeof e === "object")
       .sort((a, b) => (b.at || 0) - (a.at || 0));
   } catch (e) {

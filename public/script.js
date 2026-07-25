@@ -302,6 +302,10 @@ function applyDbPayload({ studentsData, projectsData, profilesData, departmentsD
   _dbVersion++;
 
   if (departmentsData) DEPARTMENTS_MAP = departmentsData;
+  // Exposed so portal.js's submission form can build a department picker
+  // from the real ids (manifest.departments) instead of a hardcoded list of
+  // generic display names that don't match what the backend buckets by.
+  window.DEPARTMENTS_MAP = DEPARTMENTS_MAP;
 
   STUDENTS = mergeStudentSources(studentsData, profilesData);
   // Expose for the profile portal module (ES modules can't see top-level lets).
@@ -1773,6 +1777,23 @@ function _renderProfileEditInline(student) {
   };
   const otherVis = (field, val) => (val && !_knownInst(field).some((o) => o.toLowerCase() === String(val).toLowerCase())) ? "" : "hidden";
 
+  // Department is a fixed backend id now (DEPARTMENTS_MAP, from
+  // manifest.departments), not free text — see fillDepartmentSelect in
+  // portal.js for why. No "Other…": departments are an admin-managed closed
+  // set. A legacy/unrecognized value (an old free-text department) is still
+  // offered as its own option so the field doesn't silently blank out.
+  const deptSelOpts = (val) => {
+    const depts = Object.values(DEPARTMENTS_MAP || {})
+      .filter((d) => d && d.active !== false)
+      .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const has = depts.some((d) => d.id === val);
+    return [
+      `<option value="" ${val ? "" : "selected"} disabled>Select…</option>`,
+      ...depts.map((d) => `<option value="${esc(d.id)}" ${d.id === val ? "selected" : ""}>${esc(d.nameEn)}</option>`),
+      ...(val && !has ? [`<option value="${esc(val)}" selected>${esc(val)}</option>`] : []),
+    ].join("");
+  };
+
   about.innerHTML = `
     <div class="fp-edit">
       <div class="fp-edit-field fp-edit-name">
@@ -1797,8 +1818,8 @@ function _renderProfileEditInline(student) {
         </div>
         <div class="fp-info-card">
           <span class="fp-info-label">Department</span>
-          <select class="field-input" id="fpeDepartment">${selOpts("department", st.department)}</select>
-          <input type="text" class="field-input ${otherVis("department", st.department)}" id="fpeDepartmentOther" placeholder="Type your department" value="${esc(otherVis("department", st.department) === "" ? st.department : "")}" />
+          <select class="field-input" id="fpeDepartment">${deptSelOpts(st.department)}</select>
+          <input type="text" class="field-input hidden" id="fpeDepartmentOther" placeholder="Type your department" value="" />
         </div>
         <div class="fp-info-card">
           <span class="fp-info-label">Class Year</span>

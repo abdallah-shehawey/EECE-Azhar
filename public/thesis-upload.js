@@ -158,7 +158,7 @@
       // Fire-and-forget: if the object was already created in R2, clean it up.
       // No await — the user has already moved on, and a failed cleanup is
       // caught by the bucket's 7-day lifecycle rule anyway.
-      if (r2Key) post("/api/thesis-abort", { projectKey, kind, r2Key }).catch(() => {});
+      if (r2Key) post("/api/thesis/abort", { projectId: projectKey, kind, r2Key }).catch(() => {});
     };
 
     // Client-side checks first. These duplicate the server's, on purpose: the
@@ -169,7 +169,7 @@
     if (file.size < MIN_BYTES) return Promise.reject(new Error("File too small — it looks empty or incomplete."));
 
     onStage("signing");
-    return post("/api/thesis-sign", { projectKey, kind, fileName: file.name, size: file.size })
+    return post("/api/thesis/sign", { projectId: projectKey, kind, fileName: file.name, size: file.size })
       .then((res) => {
         if (cancelled) throw Object.assign(new Error("cancelled"), { cancelled: true });
         r2Key = res.r2Key;
@@ -194,7 +194,7 @@
       .then(() => {
         if (cancelled) throw Object.assign(new Error("cancelled"), { cancelled: true });
         onStage("committing");
-        return post("/api/thesis-commit", { projectKey, kind, r2Key, fileName: file.name, license });
+        return post("/api/thesis/commit", { projectId: projectKey, kind, r2Key, fileName: file.name, license });
       })
       .then((res) => {
         committed = true;
@@ -211,7 +211,7 @@
         // destroy the only copy — /api/thesis-abort refuses that anyway, but the
         // request has no business being sent.
         if (r2Key && !committed && !err.cancelled) {
-          post("/api/thesis-abort", { projectKey, kind, r2Key }).catch(() => {});
+          post("/api/thesis/abort", { projectId: projectKey, kind, r2Key }).catch(() => {});
         }
         throw err;
       });
@@ -232,11 +232,11 @@
       const asDoc = (over) => ({ kind, doc: Object.assign({}, base, over) });
 
       onStage("publishing");
-      return post("/api/thesis-publish", { projectKey, kind, target: "zenodo" }).then(
+      return post("/api/thesis/publish", { projectId: projectKey, kind, target: "zenodo" }).then(
         (z) => {
           onStage("mirroring");
           const withDoi = (z && z.doc) || base;
-          return post("/api/thesis-publish", { projectKey, kind, target: "ia" }).then(
+          return post("/api/thesis/publish", { projectId: projectKey, kind, target: "ia" }).then(
             (m) => ({ kind, doc: (m && m.doc) || withDoi }),
             (err) => ({ kind, doc: Object.assign({}, withDoi, { status: "partial", error: err.message || "" }) })
           );
@@ -480,11 +480,11 @@
         btn.disabled = true;
         const original = btn.textContent;
         btn.textContent = "Publishing…";
-        post("/api/thesis-publish", { projectKey: ctx.projectKey, kind, target })
+        post("/api/thesis/publish", { projectId: ctx.projectKey, kind, target })
           .then((res) => {
             if (target !== "zenodo") return res;
             btn.textContent = "Mirroring…";
-            return post("/api/thesis-publish", { projectKey: ctx.projectKey, kind, target: "ia" })
+            return post("/api/thesis/publish", { projectId: ctx.projectKey, kind, target: "ia" })
               // The DOI is live either way; a failed mirror leaves "partial",
               // which renders its own retry button.
               .catch(() => res);
@@ -767,7 +767,7 @@
       if (previewBtn) previewBtn.addEventListener("click", () => {
         busy(true);
         say("Getting a preview link…");
-        post("/api/thesis-preview", { projectKey, kind })
+        post("/api/thesis/preview", { projectId: projectKey, kind })
           .then((res) => {
             busy(false);
             statusEl.hidden = true;
@@ -792,14 +792,14 @@
         // the mirror, the same as a fresh upload does — the split into two calls
         // is a 60-second function limit, not a decision anyone should be asked
         // to make twice.
-        post("/api/thesis-publish", { projectKey, kind, target })
+        post("/api/thesis/publish", { projectId: projectKey, kind, target })
           .then((res) => {
             if (target !== "zenodo") return res;
             say("Published ✓ — uploading the mirror…", "ok");
             // The DOI is already live; a failed mirror leaves "partial", which
             // keeps its own retry button. It must not turn a success into an
             // error message.
-            return post("/api/thesis-publish", { projectKey, kind, target: "ia" }).catch(() => res);
+            return post("/api/thesis/publish", { projectId: projectKey, kind, target: "ia" }).catch(() => res);
           })
           .then(() => {
             say("Done ✓", "ok");
@@ -817,7 +817,7 @@
         if (!reason.trim()) { say("A reason is required — the team only sees this.", "err"); return; }
         busy(true);
         say("Rejecting…");
-        post("/api/thesis-reject", { projectKey, kind, reason: reason.trim() })
+        post("/api/thesis/reject", { projectId: projectKey, kind, reason: reason.trim() })
           .then(() => {
             say("Rejected — the staged file was deleted.", "ok");
             if (onChanged) onChanged();
