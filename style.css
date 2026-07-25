@@ -6154,7 +6154,12 @@ button.fp-edit {
     opacity: 0.75;
 }
 .pd-doc-menu-list {
-    display: flex;
+    /* NO `display` here. The browser hides a closed popover with
+       `[popover]:not(:popover-open) { display: none }` from its own stylesheet,
+       and ANY author rule beats a UA rule regardless of specificity — setting
+       display on the element itself un-hides every closed menu on the card and
+       parks it in the corner of the screen. Display belongs to the open state
+       only. */
     flex-direction: column;
     gap: 0.15rem;
     padding: 0.3rem;
@@ -6181,6 +6186,7 @@ button.fp-edit {
                        normal shape for a two-item chooser and never lands
                        somewhere arbitrary. */
 .pd-doc-menu-list:popover-open {
+    display: flex;
     position: fixed;
     inset: auto;
     left: 50%;
