@@ -8,7 +8,7 @@
 // + lib/r2.server.ts, both server-only-guarded) and from standalone scripts
 // (scripts/lib/firebase-admin.ts + scripts/lib/r2.ts, which can't import
 // anything "server-only"-guarded — see scripts/lib/env.ts for why).
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldPath, type Firestore } from "firebase-admin/firestore";
 import type { S3Client } from "@aws-sdk/client-s3";
 import { R2_KEYS } from "../r2-keys";
 import { getJson, putJson } from "./r2-json";
@@ -48,7 +48,7 @@ function toStudentCard(id: string, s: Student): StudentCard {
   };
 }
 
-function toProjectCard(id: string, p: Project): ProjectCard {
+function toProjectCard(id: string, p: Project, photoByStudentId: Map<string, string | undefined>): ProjectCard {
   return {
     id,
     name: p.name,
@@ -58,8 +58,42 @@ function toProjectCard(id: string, p: Project): ProjectCard {
     department: p.department,
     tracks: p.tracks ?? [],
     memberCount: p.team?.length ?? 0,
+    team: (p.team ?? []).map((m) => ({
+      studentId: m.studentId,
+      name: m.name,
+      photo: photoByStudentId.get(m.studentId),
+      leader: m.leader,
+    })),
     hasThesis: p.thesis?.status === "published" || p.thesis?.status === "partial",
   };
+}
+
+// Firestore 'in' queries cap at 30 values — chunk accordingly.
+function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** Batch-resolve {studentId: photo} for every team member across a set of
+ * projects — cheap (a handful of `in` queries per publish run) versus one
+ * read per member, and keeps the grid's team-photo pills (script.js) working
+ * without the old frontend ever touching Firestore on the read path. */
+async function resolveTeamPhotos(
+  db: Firestore,
+  projects: Project[]
+): Promise<Map<string, string | undefined>> {
+  const ids = [...new Set(projects.flatMap((p) => (p.team ?? []).map((m) => m.studentId)))];
+  const out = new Map<string, string | undefined>();
+  for (const group of chunk(ids, 30)) {
+    if (!group.length) continue;
+    const snap = await db
+      .collection(COLLECTIONS.students)
+      .where(FieldPath.documentId(), "in", group)
+      .get();
+    for (const doc of snap.docs) out.set(doc.id, (doc.data() as Student).photo);
+  }
+  return out;
 }
 
 /** Discover every (gender, classYear, department) combo that currently has
@@ -136,7 +170,11 @@ export async function runPublish(
     ]);
 
     const studentCards = studentSnap.docs.map((d) => toStudentCard(d.id, d.data() as Student));
-    const projectCards = projectSnap.docs.map((d) => toProjectCard(d.id, d.data() as Project));
+    const projects = projectSnap.docs.map((d) => d.data() as Project);
+    const photoByStudentId = await resolveTeamPhotos(db, projects);
+    const projectCards = projectSnap.docs.map((d) =>
+      toProjectCard(d.id, d.data() as Project, photoByStudentId)
+    );
 
     await Promise.all([
       putJson(r2, bucket, R2_KEYS.index(scope.gender, scope.classYear, scope.department), studentCards, {

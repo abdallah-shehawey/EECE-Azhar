@@ -263,11 +263,6 @@ function renderMarkdown(raw) {
     : html;
 }
 
-// ===== Firebase Realtime Database Config =====
-
-// Replace this with your exact Firebase Realtime Database URL
-const FIREBASE_DB_URL = "https://eece-azhar-6f18d-default-rtdb.firebaseio.com/";
-
 // Offline cache — the service worker bypasses cross-origin (Firebase) requests,
 // so the live DB never lands in the HTTP cache. We persist the last successful
 // raw payload in localStorage and replay it when the network is unavailable, so
@@ -593,53 +588,76 @@ function mergeStudentSources(studentsData, profilesData) {
   return Array.from(byKey.values());
 }
 
+// Reads the manifest + every non-empty (gender/classYear/department) shard
+// from R2 (Rewrite-architecture-plan.md §5) instead of downloading the whole
+// /students and /projects RTDB nodes in one shot. These are static files on
+// R2 (free egress, not a Firestore read), so loading every shard up front —
+// same "everything's in memory, filter client-side" shape the rest of this
+// file already assumes — costs nothing per §1.2, unlike doing the equivalent
+// with a Firestore collection read. Card shapes are lean (see lib/manifest.ts);
+// the fields a specific profile/project view needs beyond that are topped up
+// on demand when opened (openFullProfile / openProjectDetailModal), which is
+// the only place this app ever reads Firestore directly.
 async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 2000 } = {}) {
-  if (!FIREBASE_DB_URL || FIREBASE_DB_URL.includes("your-project")) return;
-
-  const cleanUrl = FIREBASE_DB_URL.endsWith("/") ? FIREBASE_DB_URL : `${FIREBASE_DB_URL}/`;
-
   try {
-    // Set a timeout of 8 seconds for the fetch so it doesn't hang forever
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8000);
 
-    const [resStudents, resProjects, resProfiles, resDepartments] = await Promise.all([
-      fetch(`${cleanUrl}students.json`, { signal: controller.signal }),
-      fetch(`${cleanUrl}projects.json`, { signal: controller.signal }),
-      // Profiles are public-readable? No — guarded by rules. Anonymous read may
-      // 401; treat that as "no profiles" and fall back to legacy students only.
-      fetch(`${cleanUrl}profiles.json`, { signal: controller.signal }).catch(() => null),
-      // Public-readable (§3), but display-only — a fetch failure just means
-      // department ids render as-is instead of their full names.
-      fetch(`${cleanUrl}departments.json`, { signal: controller.signal }).catch(() => null),
-    ]);
+    const manifestRes = await fetch(`${CLOUDFLARE_BASE_URL}/manifest.json`, { signal: controller.signal });
+    if (!manifestRes.ok) throw new Error(`manifest HTTP error! status: ${manifestRes.status}`);
+    const manifest = await manifestRes.json();
+
+    const departmentsData = {};
+    (manifest.departments || []).forEach((d) => { departmentsData[d.id] = d; });
+
+    const shardScopes = [];
+    Object.keys(manifest.cohorts || {}).forEach((gender) => {
+      const years = manifest.cohorts[gender] || {};
+      Object.keys(years).forEach((classYear) => {
+        Object.keys(years[classYear] || {}).forEach((deptId) => {
+          shardScopes.push({ gender, classYear, deptId, rev: years[classYear][deptId].rev });
+        });
+      });
+    });
+
+    const shards = await Promise.all(
+      shardScopes.map(async ({ gender, classYear, deptId, rev }) => {
+        const fetchShard = (kind) =>
+          fetch(`${CLOUDFLARE_BASE_URL}/${kind}/${gender}/${classYear}/${deptId}.json?v=${rev}`, {
+            signal: controller.signal,
+          })
+            .then((r) => (r.ok ? r.json() : []))
+            .catch(() => []);
+        const [students, projects] = await Promise.all([fetchShard("index"), fetchShard("projects")]);
+        return { gender, classYear, students, projects };
+      })
+    );
 
     clearTimeout(timeoutId);
 
-    if (!resStudents.ok || !resProjects.ok) {
-      throw new Error(`HTTP error! status: ${resStudents.status} / ${resProjects.status}`);
-    }
+    const studentsData = {};
+    const projectsData = {};
+    shards.forEach(({ gender, classYear, students, projects }) => {
+      students.forEach((card) => {
+        studentsData[card.id] = { ...card, gender, classYear, _key: card.id };
+      });
+      projects.forEach((card) => {
+        projectsData[card.id] = { ...card, gender, classYear, _key: card.id };
+      });
+    });
 
-    const studentsData = await resStudents.json();
-    const projectsData = await resProjects.json();
-    let profilesData = null;
-    if (resProfiles && resProfiles.ok) {
-      try { profilesData = await resProfiles.json(); } catch { profilesData = null; }
-    }
-    let departmentsData = null;
-    if (resDepartments && resDepartments.ok) {
-      try { departmentsData = await resDepartments.json(); } catch { departmentsData = null; }
-    }
-
-    applyDbPayload({ studentsData, projectsData, profilesData, departmentsData });
+    // No more /profiles overlay: the new schema writes ownerUid/claimed
+    // straight onto the student doc, so a published student record is
+    // already the single source of truth (see lib/schema.ts's Student doc).
+    applyDbPayload({ studentsData, projectsData, profilesData: null, departmentsData });
 
     // Persist the raw payload so the site renders fully offline next time.
-    saveOfflineCache({ studentsData, projectsData, profilesData, departmentsData });
+    saveOfflineCache({ studentsData, projectsData, profilesData: null, departmentsData });
 
-    console.log(`Firebase data loaded successfully! (attempt ${attempt})`);
+    console.log(`Manifest + shards loaded successfully! (attempt ${attempt})`);
 
-    // Now that Firebase data + critical re-renders are done, start caching
-    // yearbook photos in the background. The prefetch function already uses
+    // Now that data + critical re-renders are done, start caching yearbook
+    // photos in the background. The prefetch function already uses
     // requestIdleCallback + batching so it won't block the main thread.
     prefetchStudentPhotos();
 
@@ -647,7 +665,7 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
     if (attempt < maxAttempts) {
       // Exponential backoff: 2s → 4s → 8s
       const delay = baseDelay * Math.pow(2, attempt - 1);
-      console.warn(`Firebase fetch failed (attempt ${attempt}/${maxAttempts}), retrying in ${delay / 1000}s…`, error.message);
+      console.warn(`R2 fetch failed (attempt ${attempt}/${maxAttempts}), retrying in ${delay / 1000}s…`, error.message);
       setTimeout(() => fetchFirebaseData({ attempt: attempt + 1, maxAttempts, baseDelay }), delay);
     } else {
       // All network attempts failed (likely offline). Replay the last good
@@ -657,7 +675,7 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
         console.info("Offline — rendered yearbook/projects from the local cache.");
         prefetchStudentPhotos();
       } else {
-        console.warn(`Firebase fetch failed after ${maxAttempts} attempts and no offline cache was available:`, error.message);
+        console.warn(`R2 fetch failed after ${maxAttempts} attempts and no offline cache was available:`, error.message);
       }
     }
   }
@@ -1207,7 +1225,27 @@ window.refreshOpenProfileAuth = function () {
 // would stay destroyed and setEl() would silently no-op.
 let _fpAboutTemplate = null;
 
+// The public grid/search shards from R2 only carry {id,name,slug,photo,
+// department,tracks,color} — lean on purpose (see Rewrite-architecture-plan.md
+// §5.1). Opening a specific profile is the one place allowed to spend a
+// Firestore read (firestore.rules allow public read on `students`), so this
+// wrapper renders instantly from whatever's already in memory, then tops the
+// record up with the full document (email/skills/social/cover/ownerUid/
+// claimed) exactly once and re-renders in place.
 function openFullProfile(student, opts = {}) {
+  _renderFullProfileSync(student, opts);
+  if (!student._enriched && typeof window.fetchStudentDoc === "function" && student._key) {
+    window.fetchStudentDoc(student._key).then((full) => {
+      if (!full) return;
+      Object.assign(student, full, { _key: student._key, _enriched: true });
+      if (_openProfileStudent === student) {
+        _renderFullProfileSync(student, { ...opts, fromHistory: true });
+      }
+    }).catch(() => {});
+  }
+}
+
+function _renderFullProfileSync(student, opts = {}) {
   const page = document.getElementById("fullProfile");
   if (!page || !student) return;
   // Re-rendering the profile that's ALREADY on screen (auth resolved, fresh
@@ -3222,7 +3260,25 @@ function projectHistoryHtml(log) {
 // Opened when a user clicks a project card in the GP grid. Shows all project
 // info in a scrollable overlay: name, category, tracks, full description,
 // supervisor, GitHub repo, and clickable team members.
+//
+// The grid's ProjectCard shard (script.js:fetchFirebaseData) already carries
+// team/tracks/category, but not description/supervisor/repo/thesis/proposal —
+// those are only worth a Firestore read when someone actually opens a
+// project, same reasoning as openFullProfile's enrichment wrapper.
 function openProjectDetailModal(project, sortedTeam, opts = {}) {
+  _renderProjectDetailSync(project, sortedTeam, opts);
+  if (!project._enriched && typeof window.fetchProjectDoc === "function" && project._key) {
+    window.fetchProjectDoc(project._key).then((full) => {
+      if (!full) return;
+      Object.assign(project, full, { _key: project._key, _enriched: true });
+      if (_openProjectDetail === project) {
+        _renderProjectDetailSync(project, sortedTeam, { ...opts, fromHistory: true });
+      }
+    }).catch(() => {});
+  }
+}
+
+function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );

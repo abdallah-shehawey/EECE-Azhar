@@ -22,17 +22,30 @@ import {
   browserLocalPersistence,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getDatabase,
-  ref,
-  push,
-  set,
-  update,
-  remove,
-  get,
-} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+  getFirestore,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  collection,
+  query,
+  where,
+} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 /* ════════════════════════════════════════════
    § 0 — CONFIG
+
+   Backend note: this used to talk to Firebase Realtime Database directly
+   (ref/get/set/update/remove/push). The site now runs on the Firestore + R2
+   backend from Rewrite-architecture-plan.md (same Firebase project — RTDB
+   just isn't used anymore). Public collection reads (students/projects/
+   departments/profiles) go straight through the Firestore client SDK, since
+   firestore.rules already allow `read: if true` on them. Everything else
+   (admin actions, project create/update, uploads, thesis) goes through the
+   already-built app/api/** routes with a Bearer ID token, same as the new
+   Next.js frontend does.
 ════════════════════════════════════════════ */
 // Only this account can approve submissions.
 const ADMIN_EMAIL = "shehawey9@gmail.com";
@@ -44,7 +57,6 @@ const R2_BASE = "https://pub-ce440e8089f54fd1b94098e019b0b3dd.r2.dev";
 const firebaseConfig = {
   apiKey: "AIzaSyCvR7PmDavZsOgEdDcBQRcmIBvb1tgVP88",
   authDomain: "eece-azhar-6f18d.firebaseapp.com",
-  databaseURL: "https://eece-azhar-6f18d-default-rtdb.firebaseio.com",
   projectId: "eece-azhar-6f18d",
   storageBucket: "eece-azhar-6f18d.firebasestorage.app",
   messagingSenderId: "372393686015",
@@ -53,7 +65,7 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
-const db = getDatabase(app);
+const db = getFirestore(app);
 const provider = new GoogleAuthProvider();
 
 // Keep the user signed in across refreshes/tabs (Facebook-style persistent
@@ -207,6 +219,35 @@ const SKILL_CATEGORIES = {
    § 1 — SMALL HELPERS
 ════════════════════════════════════════════ */
 const $ = (id) => document.getElementById(id);
+
+/**
+ * On-demand full-record fetches for the yearbook/project-grid enrichment
+ * wrappers in script.js (openFullProfile / openProjectDetailModal). The grid
+ * itself only ever sees the lean R2 shard cards — this is the one Firestore
+ * read a specific profile or project view is allowed to spend (public read,
+ * per firestore.rules), and only when that exact record is opened.
+ */
+async function fetchStudentDoc(id) {
+  try {
+    const snap = await getDoc(doc(db, "students", id));
+    return snap.exists() ? { ...snap.data(), _key: id } : null;
+  } catch (e) {
+    console.warn("fetchStudentDoc failed:", e.message);
+    return null;
+  }
+}
+window.fetchStudentDoc = fetchStudentDoc;
+
+async function fetchProjectDoc(id) {
+  try {
+    const snap = await getDoc(doc(db, "projects", id));
+    return snap.exists() ? { ...snap.data(), _key: id } : null;
+  } catch (e) {
+    console.warn("fetchProjectDoc failed:", e.message);
+    return null;
+  }
+}
+window.fetchProjectDoc = fetchProjectDoc;
 
 // Resolve a department id ("ece") to its display name via script.js's
 // DEPARTMENTS_MAP (exposed as window.deptDisplayName — an ES module can't see
@@ -560,63 +601,84 @@ onAuthStateChanged(auth, async (user) => {
     window.applyFilters(false);
   }
   if (user) {
-    // Load this account's profile so the form acts as create vs edit.
+    // Load this account's profile pointer. The new schema's profiles/{uid}
+    // is just {uid, studentId, isAdmin?} — the rich record lives on
+    // students/{studentId} (see lib/schema.ts's Student doc comment: the old
+    // /students + /profiles merge now happens once, at migration time).
     try {
-      const snap = await get(ref(db, `profiles/${user.uid}`));
-      myProfile = snap.exists() ? snap.val() : null;
+      const psnap = await getDoc(doc(db, "profiles", user.uid));
+      if (psnap.exists()) {
+        const pointer = psnap.data();
+        if (pointer.isAdmin) { isAdmin = true; window.__isAdmin = true; }
+        if (pointer.studentId) {
+          const ssnap = await getDoc(doc(db, "students", pointer.studentId));
+          if (ssnap.exists()) {
+            myProfile = { ...ssnap.data(), status: "live", email: user.email, uid: user.uid, claimKey: pointer.studentId };
+          }
+        }
+      }
     } catch (e) {
       console.warn("Could not load profile:", e.message);
     }
-    // No live profile? Maybe they have a PENDING submission (stored only under
-    // /pending for privacy). Load it so the owner still sees their own pending
-    // data (form prefilled, "pending" badge) instead of a blank create form.
+    // No live profile? Maybe they have a PENDING submission. Load it so the
+    // owner still sees their own pending data (form prefilled, "pending"
+    // badge) instead of a blank create form.
     if (!myProfile) {
       try {
-        const psnap = await get(ref(db, `pending/profile_${user.uid}`));
-        if (psnap.exists()) {
-          const p = psnap.val();
-          if (p && p.payload) myProfile = { ...p.payload, status: "pending", uid: user.uid, createdAt: p.createdAt };
+        const pendingSnap = await getDocs(query(
+          collection(db, "pending"),
+          where("submittedByUid", "==", user.uid),
+          where("type", "==", "student"),
+          where("status", "==", "pending")
+        ));
+        const pendingDoc = pendingSnap.docs[0];
+        if (pendingDoc) {
+          const p = pendingDoc.data();
+          if (p && p.payload) {
+            myProfile = { ...p.payload, status: "pending", uid: user.uid, _pendingId: pendingDoc.id, createdAt: p.createdAt };
+          }
         }
       } catch (_) { /* pending read is owner/admin only; ignore otherwise */ }
     }
     // No /profiles entry yet? If an existing yearbook card carries this user's
-    // Gmail (assigned by the admin in Firebase), adopt it SILENTLY as their
-    // live profile — as if they'd registered it themselves — and persist the
-    // link (ownerUid) so it sticks. Brand-new users just create a profile.
+    // Gmail (assigned by the admin), adopt it SILENTLY as their live profile —
+    // as if they'd registered it themselves — and persist the link so it
+    // sticks. Brand-new users just create a profile.
     if (!myProfile) {
-      const card = findClaimableCard(user.email, await studentsForClaim());
-      if (card) {
-        const realKey = card._key || sanitizeKey(card.name);
-        // Stamp the card's ownerUid FIRST (by its REAL Firebase key — set by
-        // mergeStudentSources) so it isn't matched again. Best-effort on its
-        // own: the rules validate this write against the card's assigned email.
-        try {
-          if (card.ownerUid !== user.uid) {
-            await set(ref(db, `students/${realKey}/ownerUid`), user.uid);
+      try {
+        const cardSnap = await getDocs(query(collection(db, "students"), where("email", "==", user.email)));
+        const cardDoc = cardSnap.docs.find((d) => !d.data().claimed);
+        if (cardDoc) {
+          const card = cardDoc.data();
+          const now = Date.now();
+          // onlyChanges(['ownerUid','claimed','updatedAt']) per firestore.rules —
+          // this is the one-time self-claim write the rules allow directly.
+          try {
+            await updateDoc(doc(db, "students", cardDoc.id), { ownerUid: user.uid, claimed: true, updatedAt: now });
+          } catch (e) {
+            console.warn("ownerUid stamp failed (are the latest rules published?):", e.message);
           }
-        } catch (e) {
-          console.warn("ownerUid stamp failed (are the latest rules published?):", e.message);
+          myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid, claimKey: cardDoc.id };
+          try {
+            await setDoc(doc(db, "profiles", user.uid), {
+              uid: user.uid,
+              studentId: cardDoc.id,
+              createdAt: now,
+              updatedAt: now,
+            });
+            if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
+          } catch (e) {
+            console.warn("Auto-link card failed:", e.message);
+            myProfile = null; // nothing persisted — don't pretend they're linked
+          }
         }
-        // claimKey is what authorises this live write in the rules: a profile
-        // may only go straight to "live" when students/<claimKey>/ownerUid is
-        // the caller — i.e. the admin pre-assigned them this card by email.
-        myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid, claimKey: realKey };
-        try {
-          await set(ref(db, `profiles/${user.uid}`), {
-            ...myProfile,
-            createdAt: Date.now(),
-            updatedAt: Date.now(),
-          });
-          if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
-        } catch (e) {
-          console.warn("Auto-link card failed:", e.message);
-          myProfile = null; // nothing persisted — don't pretend they're linked
-        }
+      } catch (e) {
+        console.warn("Self-claim lookup failed:", e.message);
       }
     }
     // Fire-and-forget: make sure this account's uid is stamped into its
     // project (team entry + memberUids). Runs AFTER the claim above so a
-    // freshly stamped ownerUid is already in /students for the rules to check.
+    // freshly stamped ownerUid is already in /students for the server to see.
     ensureProjectMembership(user);
   }
   updateAuthUI();
@@ -658,98 +720,25 @@ onAuthStateChanged(auth, async (user) => {
 });
 
 /**
- * Find an existing, unclaimed (no ownerUid) yearbook card that belongs to this
- * account. The admin assigns each current student their fixed Gmail in the
- * Firebase /students/{key}/email field (see scripts/set-student-emails.mjs);
- * when they sign in with that Gmail we match it here so their profile links to
- * their existing card automatically.
- *
- * EMAIL ONLY — deliberately. A display-name fallback used to live here, but a
- * Google display name is self-chosen: anyone could rename themselves to a
- * classmate and silently adopt that classmate's card, photo and all. An email
- * is verified by Google and assigned by the admin, so it's the only safe key.
- * Someone with no matching card simply creates their own profile instead.
- */
-function findClaimableCard(email, students) {
-  if (!Array.isArray(students)) return null;
-  const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-  const e = norm(email);
-  if (!e) return null;
-  return students.find((s) => !s.ownerUid && norm(s.email) === e) || null;
-}
-
-/**
- * The yearbook data used for claiming. window.STUDENTS is filled by script.js's
- * own (async, retrying) fetch — auth usually resolves FIRST, and the old code
- * silently found no card and dropped the user on a blank create form. Fetch
- * /students directly instead when the merged list isn't ready yet; /students is
- * public-read and this needs only email/ownerUid/name/_key.
- */
-async function studentsForClaim() {
-  if (Array.isArray(window.STUDENTS) && window.STUDENTS.length) return window.STUDENTS;
-  try {
-    const res = await fetch(`${firebaseConfig.databaseURL}/students.json`);
-    const data = await res.json();
-    if (!data) return [];
-    return Array.isArray(data)
-      ? data.map((s, i) => (s ? { ...s, _key: String(i) } : null)).filter(Boolean)
-      : Object.entries(data).map(([k, s]) => ({ ...s, _key: k }));
-  } catch (_) {
-    return [];
-  }
-}
-
-/**
  * Link a signed-in account into its graduation project: stamp the uid on the
- * team entry that carries this user's card key, and add the uid to memberUids.
- * The admin's project editor already stamps members who claimed BEFORE the
- * project was saved; this covers the opposite order — a card claimed AFTER the
- * project existed used to stay a "half member" (project visible on the profile,
- * Edit locked) until the admin re-saved the team. Runs on every sign-in and
- * self-heals quietly. The rules only allow the initial memberUids write when
- * the named team entry's card key points at a students record this uid owns,
- * so nobody can stamp themselves into someone else's project.
+ * team entry that carries this student's id, and add the uid to memberUids.
+ * The project create/update routes already stamp members who claimed BEFORE
+ * the save; this covers the opposite order — a card claimed AFTER the project
+ * existed used to stay a "half member" (project visible on the profile, Edit
+ * locked) until the project was next saved. Runs on every sign-in and
+ * self-heals quietly via /api/projects/sync-membership, which only touches
+ * the one project this account's OWN claimed student record belongs to.
  */
 async function ensureProjectMembership(user) {
   if (!user) return;
   try {
-    // Raw /students and /projects (both public-read), NOT the merged in-memory
-    // copies: we need the legacy card key and the keyed team objects, and the
-    // merged views rename/flatten both.
-    const [sRes, pRes] = await Promise.all([
-      fetch(`${firebaseConfig.databaseURL}/students.json`),
-      fetch(`${firebaseConfig.databaseURL}/projects.json`),
-    ]);
-    const studentsData = (await sRes.json()) || {};
-    const projectsData = (await pRes.json()) || {};
-    const cardKey = Object.keys(studentsData).find(
-      (k) => studentsData[k] && studentsData[k].ownerUid === user.uid
-    );
-    if (!cardKey) return; // no claimed card → nothing to link
-    for (const [pid, p] of Object.entries(projectsData)) {
-      const team = (p && p.team && !Array.isArray(p.team)) ? p.team : {};
-      const entryKey = Object.keys(team).find((k) => team[k] && team[k].key === cardKey);
-      if (!entryKey) continue;
-      let wrote = false;
-      // Order matters. The self-stamp rule validates the memberUids VALUE as
-      // the team-entry key (entry.key → students/<key>.ownerUid must be this
-      // uid); once that write lands the account is a member, so the follow-up
-      // writes pass the ordinary member rule, and the value is normalised to
-      // the boolean the admin editor writes.
-      if (!(p.memberUids && p.memberUids[user.uid])) {
-        await set(ref(db, `projects/${pid}/memberUids/${user.uid}`), entryKey);
-        wrote = true;
-      }
-      if (team[entryKey].uid !== user.uid) {
-        await set(ref(db, `projects/${pid}/team/${entryKey}/uid`), user.uid);
-        wrote = true;
-      }
-      if (!(p.memberUids && p.memberUids[user.uid] === true)) {
-        await set(ref(db, `projects/${pid}/memberUids/${user.uid}`), true);
-        wrote = true;
-      }
-      if (wrote && typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
-      return; // a student belongs to one GP project
+    const res = await fetch("/api/projects/sync-membership", {
+      method: "POST",
+      headers: await apiAuthHeaders(),
+    });
+    const data = await res.json().catch(() => null);
+    if (data && data.updated && typeof window.fetchFirebaseData === "function") {
+      window.fetchFirebaseData();
     }
   } catch (e) {
     console.warn("Project membership self-stamp failed:", e.message);

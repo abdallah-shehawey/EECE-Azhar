@@ -34,6 +34,16 @@ export interface StudentCard {
   color?: string;
 }
 
+// Lightweight team entry for the project GRID's member-photo pills — not the
+// full ProjectTeamMember (no uid/edit-permission data belongs in a public,
+// unauthenticated shard).
+export interface ProjectCardMember {
+  studentId: string;
+  name: string;
+  photo?: string;
+  leader: boolean;
+}
+
 // projects/{gender}/{classYear}/{deptId}.json
 export interface ProjectCard {
   id: string;
@@ -44,6 +54,7 @@ export interface ProjectCard {
   department: string;
   tracks: string[];
   memberCount: number;
+  team: ProjectCardMember[];
   // content-plan.md §4.6 — render the 📄 badge only when a book is actually
   // live (published or partial — Zenodo's DOI already resolves either way).
   // Never render a "no thesis" placeholder: no badge, no gap, no shaming.
