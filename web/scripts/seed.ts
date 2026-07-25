@@ -1,8 +1,8 @@
 /**
  * Loads fixture data into the FIRESTORE EMULATOR — never production, by
- * construction: the emulator env vars are forced on below, before
- * firebase-admin is ever imported, regardless of what .env.local's
- * USE_FIREBASE_EMULATOR says for the app itself.
+ * construction: ./lib/force-emulator-env is imported first, forcing the
+ * emulator env vars on before firebase-admin is ever imported, regardless
+ * of what .env.local's USE_FIREBASE_EMULATOR says for the app itself.
  *
  *   npm run emu                 # in one terminal
  *   npm run seed                # small fixture: both genders, 3+ depts, 2+ years
@@ -12,11 +12,17 @@
  * bug through, so the default fixture deliberately spans more than one of
  * everything (§7.4).
  */
-process.env.USE_FIREBASE_EMULATOR = "1";
-process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:8080";
-
+import "./lib/force-emulator-env";
 import { adminDb } from "./lib/firebase-admin";
+import { scriptEnv } from "./lib/env";
 import type { Department, Project, Student } from "../lib/schema";
+
+if (!scriptEnv.useFirebaseEmulator || !scriptEnv.firestoreEmulatorHost) {
+  throw new Error(
+    "Refusing to seed: not connected to the Firestore emulator. " +
+      "This script must never write to production — see ./lib/force-emulator-env.",
+  );
+}
 
 const SCALE = (() => {
   const arg = process.argv.find((a) => a.startsWith("--scale="));
