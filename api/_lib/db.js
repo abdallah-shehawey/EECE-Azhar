@@ -41,27 +41,41 @@ function getApp() {
 
 const rtdb = () => getApp().database();
 
+// The two document kinds a project can carry. Both run through exactly the same
+// pipeline — sign, commit, approve, publish — and differ only in which child of
+// the project they live under and how they're described to the archives. The
+// proposal is optional; the book is the one the nudge asks for.
+const KINDS = ['thesis', 'proposal'];
+// What to call each one in a message a student reads. "thesis" is the field
+// name, not a word anyone here uses out loud.
+const KIND_LABEL = { thesis: 'book', proposal: 'proposal' };
+const isKind = (k) => KINDS.includes(k);
+// Normalise once, at the edge. Every endpoint funnels the client's `kind`
+// through this, so an absent value keeps the pre-proposal behaviour and a
+// bogus one can never be turned into a database path.
+const asKind = (k) => (isKind(k) ? k : 'thesis');
+
 // Read a project record. Returns null if it doesn't exist, so callers can 404
-// instead of writing a thesis onto a key that was never a project.
+// instead of writing a document onto a key that was never a project.
 async function getProject(key) {
   const snap = await rtdb().ref(`projects/${key}`).once('value');
   return snap.exists() ? { ...snap.val(), _key: key } : null;
 }
 
-// Merge into projects/{key}/thesis. Always an update, never a set — a set would
+// Merge into projects/{key}/{kind}. Always an update, never a set — a set would
 // silently wipe fields a concurrent step just wrote (e.g. the IA mirror landing
 // while Zenodo's DOI is still being saved).
-async function patchThesis(key, patch) {
-  await rtdb().ref(`projects/${key}/thesis`).update(patch);
+async function patchDoc(key, kind, patch) {
+  await rtdb().ref(`projects/${key}/${asKind(kind)}`).update(patch);
 }
 
-async function getThesis(key) {
-  const snap = await rtdb().ref(`projects/${key}/thesis`).once('value');
+async function getDoc(key, kind) {
+  const snap = await rtdb().ref(`projects/${key}/${asKind(kind)}`).once('value');
   return snap.val() || null;
 }
 
-async function clearThesis(key) {
-  await rtdb().ref(`projects/${key}/thesis`).remove();
+async function clearDoc(key, kind) {
+  await rtdb().ref(`projects/${key}/${asKind(kind)}`).remove();
 }
 
 // Append to the existing tamper-evident audit trail portal.js already reads.
@@ -92,5 +106,6 @@ async function rateLimit(bucketKey, max, windowMs) {
 }
 
 module.exports = {
-  rtdb, getProject, patchThesis, getThesis, clearThesis, appendAudit, rateLimit,
+  rtdb, KINDS, KIND_LABEL, isKind, asKind,
+  getProject, patchDoc, getDoc, clearDoc, appendAudit, rateLimit,
 };

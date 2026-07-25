@@ -16,9 +16,11 @@
  * Bump CACHE_VERSION on any deploy you want to wipe the offline cache entirely.
  * ========================================================================== */
 
-// v5: DOMPurify vendored into the shell + portal.js precached; drop caches
-// that predate the sanitiser so every offline load has it too.
-const CACHE_VERSION = "eece-v5";
+// v6: thesis-upload.js joins the shell. index.html loads it unconditionally, so
+// leaving it out meant an offline visitor got a page whose script 404s — the
+// callers degrade quietly (no book rows at all), which is the worst kind of
+// missing: it looks like the feature was never there.
+const CACHE_VERSION = "eece-v6";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -29,6 +31,7 @@ const PRECACHE_URLS = [
   "./mobile_perf.css",
   "./script.js",
   "./portal.js",
+  "./thesis-upload.js",
   "./vendor/purify.min.js",
   "./manifest.webmanifest",
   "./font/PoetsenOne-Regular.woff2",

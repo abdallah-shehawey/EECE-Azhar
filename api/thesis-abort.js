@@ -7,10 +7,10 @@
 // currently referenced by the project record. Deleting a referenced key would
 // destroy a book the database still advertises.
 //
-// Request: { projectKey, r2Key }
+// Request: { projectKey, kind, r2Key }
 
 const { verifyUser, canEditProject, preflight } = require('./_lib/auth');
-const { getThesis } = require('./_lib/db');
+const { getDoc, asKind } = require('./_lib/db');
 const { del, isStagingKey } = require('./_lib/r2');
 
 async function handler(req, res) {
@@ -20,6 +20,7 @@ async function handler(req, res) {
   if (!user) return res.status(401).json({ error: 'Sign in required' });
 
   const { projectKey, r2Key } = req.body || {};
+  const kind = asKind(req.body && req.body.kind);
   if (!projectKey || !isStagingKey(r2Key)) {
     return res.status(400).json({ error: 'Invalid request' });
   }
@@ -28,10 +29,10 @@ async function handler(req, res) {
   }
 
   // Refuse to delete the object the record currently points at. A cancel should
-  // never be able to destroy the previously committed book — if the user wants
+  // never be able to destroy the previously committed file — if the user wants
   // to replace it, that goes through sign → commit, which swaps them safely.
-  const thesis = await getThesis(projectKey);
-  if (thesis && thesis.r2Key === r2Key) {
+  const doc = await getDoc(projectKey, kind);
+  if (doc && doc.r2Key === r2Key) {
     return res.status(409).json({ error: 'That upload is already committed — use Replace instead.' });
   }
 

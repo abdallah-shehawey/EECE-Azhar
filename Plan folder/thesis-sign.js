@@ -5,12 +5,12 @@
 // PDF — that is the entire point, and it is what keeps a 60 MB book from
 // hitting Vercel's 4.5 MB request-body ceiling.
 //
-// Request:  { projectKey, fileName, size }
+// Request:  { projectKey, kind, fileName, size }   kind: "thesis" | "proposal"
 // Response: { uploadUrl, r2Key, expiresIn }
 
 const crypto = require('crypto');
 const { verifyUser, canEditProject, preflight } = require('./_lib/auth');
-const { getProject, rateLimit } = require('./_lib/db');
+const { getProject, rateLimit, asKind, KIND_LABEL } = require('./_lib/db');
 const { presignPut, STAGING_PREFIX } = require('./_lib/r2');
 
 const MAX_BYTES = 100 * 1024 * 1024; // 100 MB — see spec §3
@@ -24,6 +24,8 @@ async function handler(req, res) {
   if (!user) return res.status(401).json({ error: 'Sign in required' });
 
   const { projectKey, fileName, size } = req.body || {};
+  const kind = asKind(req.body && req.body.kind);
+  const label = KIND_LABEL[kind];
   if (!projectKey || !fileName || typeof size !== 'number') {
     return res.status(400).json({ error: 'Missing projectKey, fileName or size' });
   }
@@ -37,7 +39,7 @@ async function handler(req, res) {
     return res.status(429).json({ error: 'Too many upload attempts. Try again in a few minutes.' });
   }
 
-  if (!(await canEditProject(user.uid, projectKey))) {
+  if (!(await canEditProject(user.uid, projectKey, user.email))) {
     // Same message whether the project is missing or simply isn't theirs —
     // don't let a stranger enumerate which project keys exist.
     return res.status(403).json({ error: 'You are not on this project' });
@@ -46,16 +48,16 @@ async function handler(req, res) {
   const project = await getProject(projectKey);
   if (!project) return res.status(403).json({ error: 'You are not on this project' });
 
-  // Refuse to start a second upload over a book that is mid-publish. Replacing
-  // a "pending" one is fine (the student spotted a mistake); replacing one that
-  // is currently being pushed to Zenodo would orphan the in-flight transfer.
-  const st = project.thesis && project.thesis.status;
+  // Refuse to start a second upload over a document that is mid-publish.
+  // Replacing a "pending" one is fine (the student spotted a mistake); replacing
+  // one currently being pushed to Zenodo would orphan the in-flight transfer.
+  const st = project[kind] && project[kind].status;
   if (st === 'publishing') {
-    return res.status(409).json({ error: 'This book is being published right now. Wait for it to finish.' });
+    return res.status(409).json({ error: `This ${label} is being published right now. Wait for it to finish.` });
   }
 
   if (!/\.pdf$/i.test(fileName)) {
-    return res.status(400).json({ error: 'The book must be a PDF file.' });
+    return res.status(400).json({ error: `The ${label} must be a PDF file.` });
   }
   if (size > MAX_BYTES) {
     return res.status(400).json({ error: 'File too large. Maximum is 100 MB.' });
@@ -67,6 +69,11 @@ async function handler(req, res) {
   // The user's filename NEVER becomes the object key. It is attacker-controlled
   // text; a UUID is not. The original name is kept only as display metadata,
   // written in /commit and escaped wherever it's rendered.
+  //
+  // Both kinds share the staging/thesis/ prefix deliberately: it is a buffer,
+  // not storage, and the bucket's 7-day lifecycle rule is already scoped to that
+  // one prefix. A second prefix would need a second lifecycle rule that someone
+  // would eventually forget to add, and abandoned proposals would pile up.
   const r2Key = `${STAGING_PREFIX}${crypto.randomUUID()}.pdf`;
 
   try {

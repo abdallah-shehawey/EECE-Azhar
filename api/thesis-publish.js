@@ -11,11 +11,11 @@
 //   2. Each destination gets its own retry. When IA fails and Zenodo didn't,
 //      re-running only the IA half is a click, not a re-upload.
 //
-// Request:  { projectKey, target: "zenodo" | "ia" }
-// Response: { success, thesis }
+// Request:  { projectKey, kind, target: "zenodo" | "ia" }
+// Response: { success, kind, doc }
 
 const { verifyUser, isAdminByUidOrEmail, preflight } = require('./_lib/auth');
-const { getProject, patchThesis, appendAudit } = require('./_lib/db');
+const { getProject, patchDoc, appendAudit, asKind, KIND_LABEL } = require('./_lib/db');
 const { getStream, del, isStagingKey } = require('./_lib/r2');
 const zenodo = require('./_lib/zenodo');
 const archive = require('./_lib/archive');
@@ -30,6 +30,8 @@ async function handler(req, res) {
   }
 
   const { projectKey, target } = req.body || {};
+  const kind = asKind(req.body && req.body.kind);
+  const label = KIND_LABEL[kind];
   if (!projectKey || !['zenodo', 'ia'].includes(target)) {
     return res.status(400).json({ error: 'Missing projectKey or target' });
   }
@@ -37,53 +39,53 @@ async function handler(req, res) {
   const project = await getProject(projectKey);
   if (!project) return res.status(404).json({ error: 'Project not found' });
 
-  const thesis = project.thesis;
-  if (!thesis || !thesis.r2Key || !isStagingKey(thesis.r2Key)) {
-    return res.status(400).json({ error: 'No staged book for this project' });
+  const doc = project[kind];
+  if (!doc || !doc.r2Key || !isStagingKey(doc.r2Key)) {
+    return res.status(400).json({ error: `No staged ${label} for this project` });
   }
-  if (thesis.status === 'publishing') {
+  if (doc.status === 'publishing') {
     return res.status(409).json({ error: 'Already publishing — wait for it to finish or fail.' });
   }
-  if (target === 'zenodo' && thesis.doi) {
+  if (target === 'zenodo' && doc.doi) {
     return res.status(409).json({ error: 'Already on Zenodo. Use Replace to publish a new version.' });
   }
-  if (target === 'ia' && thesis.archiveUrl) {
+  if (target === 'ia' && doc.archiveUrl) {
     return res.status(409).json({ error: 'Already mirrored on archive.org.' });
   }
   // Zenodo first, always. The IA item embeds the DOI as a cross-reference, so
   // mirroring before the DOI exists produces a record that points nowhere.
-  if (target === 'ia' && !thesis.doi) {
+  if (target === 'ia' && !doc.doi) {
     return res.status(409).json({ error: 'Publish to Zenodo first — the mirror links back to the DOI.' });
   }
 
   // Claim the job. Any second click now gets the 409 above instead of starting
   // a duplicate upload to a public archive.
-  await patchThesis(projectKey, {
+  await patchDoc(projectKey, kind, {
     status: 'publishing',
     error: '',
-    approvedByUid: thesis.approvedByUid || user.uid,
-    approvedAt: thesis.approvedAt || Date.now(),
+    approvedByUid: doc.approvedByUid || user.uid,
+    approvedAt: doc.approvedAt || Date.now(),
   });
 
   try {
-    const { body, size } = await getStream(thesis.r2Key);
+    const { body, size } = await getStream(doc.r2Key);
 
     let result;
     if (target === 'zenodo') {
-      result = await zenodo.publish({ project, thesis, stream: body, size });
-      await patchThesis(projectKey, {
+      result = await zenodo.publish({ project, doc, kind, stream: body, size });
+      await patchDoc(projectKey, kind, {
         doi: result.doi,
         zenodoUrl: result.zenodoUrl,
         zenodoRecordId: result.zenodoRecordId,
         downloadUrl: result.downloadUrl,
-        // Zenodo alone is "partial": the book is live and citable, but the
+        // Zenodo alone is "partial": the document is live and citable, but the
         // mirror is still outstanding.
         status: 'partial',
         error: '',
       });
     } else {
-      result = await archive.publish({ project, thesis, stream: body, size });
-      await patchThesis(projectKey, {
+      result = await archive.publish({ project, doc, kind, stream: body, size });
+      await patchDoc(projectKey, kind, {
         archiveIdentifier: result.archiveIdentifier,
         archiveUrl: result.archiveUrl,
         status: 'published',
@@ -92,30 +94,30 @@ async function handler(req, res) {
 
       // Both destinations hold a copy now, so the buffer has done its job.
       // This is the ONLY place a staged file is deleted on success.
-      try { await del(thesis.r2Key); } catch (e) { console.warn('staging cleanup failed:', e.message); }
-      await patchThesis(projectKey, { r2Key: '' });
+      try { await del(doc.r2Key); } catch (e) { console.warn('staging cleanup failed:', e.message); }
+      await patchDoc(projectKey, kind, { r2Key: '' });
     }
 
     await appendAudit(projectKey, {
       at: Date.now(),
-      action: 'thesis_published',
+      action: `${kind}_published`,
       uid: user.uid,
       email: user.email || '',
       name: user.email || '',
       role: 'admin',
-      changes: [{ field: 'thesis', note: `published to ${target === 'zenodo' ? 'Zenodo' : 'archive.org'}` }],
+      changes: [{ field: kind, note: `published to ${target === 'zenodo' ? 'Zenodo' : 'archive.org'}` }],
     });
 
     const fresh = await getProject(projectKey);
-    return res.status(200).json({ success: true, thesis: fresh.thesis });
+    return res.status(200).json({ success: true, kind, doc: fresh[kind] });
   } catch (e) {
     console.error(`thesis-publish (${target}) error:`, e.message);
 
     // Roll the status back to something the admin can act on, and KEEP the
     // staged file. Deleting it here would destroy the only copy and force the
     // student to upload again — the single worst outcome this feature has.
-    await patchThesis(projectKey, {
-      status: thesis.doi ? 'partial' : 'failed',
+    await patchDoc(projectKey, kind, {
+      status: doc.doi ? 'partial' : 'failed',
       error: String(e.message || 'Publish failed').slice(0, 300),
     });
 

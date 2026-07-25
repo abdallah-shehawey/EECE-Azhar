@@ -43,12 +43,16 @@ async function identifierExists(id) {
   }
 }
 
-async function buildIdentifier(project) {
+async function buildIdentifier(project, kind) {
+  // The proposal gets its own identifier suffix. IA identifiers are permanent
+  // and unique, so without it the proposal would collide with the book's item
+  // and land as a second file inside it.
+  const suffix = kind === 'proposal' ? '-proposal' : '';
   const base = `azhar-eece-${slugify(project.classYear || '2026')}-${slugify(project.name || project._key)}`
-    .slice(0, 80).replace(/-+$/g, '');
+    .slice(0, 80 - suffix.length).replace(/-+$/g, '') + suffix;
   // An Arabic-only project name slugifies to nothing; fall back to the key so
   // we never produce a bare "azhar-eece-2026-".
-  const safeBase = /[a-z0-9]$/.test(base) ? base : `azhar-eece-${slugify(project._key) || Date.now()}`;
+  const safeBase = /[a-z0-9]$/.test(base) ? base : `azhar-eece-${slugify(project._key) || Date.now()}${suffix}`;
 
   if (!(await identifierExists(safeBase))) return safeBase;
   for (let i = 2; i <= 20; i++) {
@@ -72,9 +76,9 @@ const LICENSE_URL = {
   'CC BY-SA 4.0': 'https://creativecommons.org/licenses/by-sa/4.0/',
 };
 
-async function publish({ project, thesis, stream, size }) {
-  const identifier = await buildIdentifier(project);
-  const fileName = thesis.fileName.replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, '_');
+async function publish({ project, doc, kind, stream, size }) {
+  const identifier = await buildIdentifier(project, kind);
+  const fileName = doc.fileName.replace(/[^\w.\- ]+/g, '_').replace(/\s+/g, '_');
 
   const team = Array.isArray(project.team) ? project.team : Object.values(project.team || {});
   const creators = team.map((m) => String(m.name || '').trim()).filter(Boolean);
@@ -92,16 +96,18 @@ async function publish({ project, thesis, stream, size }) {
   };
 
   const put = (name, value) => { const v = metaHeader(value); if (v) headers[name] = v; };
-  put('x-archive-meta-title', project.name || project._key);
+  put('x-archive-meta-title', kind === 'proposal'
+    ? `${project.name || project._key} - Project proposal`
+    : (project.name || project._key));
   put('x-archive-meta-description', String(project.description || '').slice(0, 900));
-  put('x-archive-meta-subject', ['graduation project', project.department, ...[].concat(project.track || project.tracks || [])].filter(Boolean).join(';'));
+  put('x-archive-meta-subject', ['graduation project', kind === 'proposal' ? 'proposal' : 'thesis', project.department, ...[].concat(project.track || project.tracks || [])].filter(Boolean).join(';'));
   put('x-archive-meta-language', 'eng');
   put('x-archive-meta-date', String(project.classYear || new Date().getFullYear()));
-  put('x-archive-meta-licenseurl', LICENSE_URL[thesis.license] || '');
+  put('x-archive-meta-licenseurl', LICENSE_URL[doc.license] || '');
   put('x-archive-meta-contributor', project.university || 'Al-Azhar University');
   // Cross-link the mirror back to the DOI, so anyone landing here first finds
   // the citable record.
-  put('x-archive-meta-external-identifier', thesis.doi ? `urn:doi:${thesis.doi}` : '');
+  put('x-archive-meta-external-identifier', doc.doi ? `urn:doi:${doc.doi}` : '');
   // IA takes multiple creators as numbered headers.
   creators.slice(0, 10).forEach((name, i) => {
     put(`x-archive-meta${i === 0 ? '' : String(i + 1).padStart(2, '0')}-creator`, name);

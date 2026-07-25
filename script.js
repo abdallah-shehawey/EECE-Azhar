@@ -1380,9 +1380,9 @@ function openFullProfile(student, opts = {}) {
       const metaHtml = `<p class="fp-proj-meta">${esc(metaBits.join(" · "))}</p>`;
       // Project name (if set)
       const nameHtml = p.name ? `<h3 class="fp-proj-name">${esc(p.name)}</h3>` : "";
-      // Supervisor + repo — same block the project detail modal uses.
-      const detailsHtml = projectDetailsHtml(p);
-      return `<div class="fp-proj-card">
+      // Supervisor + repo + documents — same block the project detail modal uses.
+      const detailsHtml = projectDetailsHtml(p, { canEdit });
+      return `<div class="fp-proj-card" data-proj-key="${esc(p._key || "")}">
         <div class="fp-proj-head">${icon} <strong>${esc(catLabel)}</strong> <span class="fp-proj-year">${esc(p.classYear || "")}</span>${editBtn}</div>
         ${tracksHtml}${metaHtml}
         ${nameHtml}
@@ -1397,6 +1397,19 @@ function openFullProfile(student, opts = {}) {
       btn.addEventListener("click", () => {
         const proj = projects.find((p) => (p._key || "") === btn.dataset.projKey) || projects[0];
         if (typeof window.openProjectEditor === "function") window.openProjectEditor(proj);
+      });
+    });
+    // Same shortcut as the detail card: the empty Book / Proposal row opens the
+    // editor on that document. The key rides on the card because the button
+    // itself only knows which document it is, not which project.
+    projPanel.querySelectorAll("[data-add-doc]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const card = btn.closest(".fp-proj-card");
+        const key = card ? card.dataset.projKey : "";
+        const proj = projects.find((p) => (p._key || "") === key);
+        if (proj && typeof window.openProjectEditor === "function") {
+          window.openProjectEditor(proj, { focusDoc: btn.dataset.addDoc });
+        }
       });
     });
     // Clicking a registered member opens THEIR quick card (the photo modal) on
@@ -3054,11 +3067,22 @@ function repoLabel(repo) {
     .replace(/\/+$/, "");
 }
 
-// Supervisor + repository rows. Shared by the project detail modal and the
-// Graduation Project tab on a profile, so a project reads the same wherever it
-// is shown. Both rows always render: a missing value is a muted placeholder, not
-// a hole in the layout.
-function projectDetailsHtml(project) {
+// Supervisor, repository, and the project's documents — one rectangle, one
+// list. Shared by the project detail modal and the Graduation Project tab on a
+// profile, so a project reads the same wherever it is shown. Supervisor and
+// repo always render: a missing value is a muted placeholder, not a hole in the
+// layout.
+//
+// The book and the proposal are rows here rather than a section of their own
+// because they're the same kind of fact about the project as who supervised it
+// and where the code lives — and a row that matches its neighbours gets read,
+// while a panel bolted on underneath gets skipped.
+//
+// `viewer.canEdit` decides whether the empty document rows show at all. A
+// stranger sees a Book row only once there is a book to open: an "Add the
+// project book" prompt they can't act on — or worse, a "no book" marker — turns
+// the grid into a list of who hasn't finished.
+function projectDetailsHtml(project, viewer) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
@@ -3082,7 +3106,11 @@ function projectDetailsHtml(project) {
         : `<span class="pd-detail-val pd-detail-none">Not linked yet</span>`}
     </div>`;
 
-  return `<div class="pd-details">${supervisor}${repo}</div>`;
+  const docs = window.Thesis
+    ? window.Thesis.detailRows(project, { canEdit: !!(viewer && viewer.canEdit) })
+    : "";
+
+  return `<div class="pd-details">${supervisor}${repo}${docs}</div>`;
 }
 
 // ===== Project edit history (admin-only) =====
@@ -3201,8 +3229,8 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
     ? `<div class="pd-desc md-rendered">${renderMarkdown(project.description)}</div>`
     : `<p class="pd-desc pd-muted">No description yet.</p>`;
 
-  // Supervisor + repo, always shown, so the footer keeps the same shape across cards.
-  const detailsHtml = projectDetailsHtml(project);
+  // The Supervisor / repo / documents rectangle is built further down: it needs
+  // canEditProject, which isn't known yet at this point.
 
   // Meta line
   const metaBits = [
@@ -3246,6 +3274,9 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
   const editBtnHtml = canEditProject
     ? `<button type="button" class="pd-hist-btn pd-edit-btn">✎ Edit project</button>`
     : "";
+  // Needs canEditProject: the team sees the empty Book / Proposal rows as an
+  // invitation to upload, a visitor sees only what is actually published.
+  const detailsHtml = projectDetailsHtml(project, { canEdit: canEditProject });
   const historyPaneHtml = showHistory
     ? `<div class="pd-hist-pane" hidden>
          <div class="pd-hist-head">
@@ -3285,7 +3316,6 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
 
       <div class="pd-foot">
         ${detailsHtml}
-        ${window.Thesis ? window.Thesis.detailRow(project, { canEdit: canEditProject }) : ""}
         <div class="pd-team-section">
           <div class="pd-team-head">
             <h4 class="pd-team-title">Team</h4>
@@ -3386,6 +3416,17 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
   const pdEditBtn = overlay.querySelector(".pd-edit-btn");
   if (pdEditBtn) pdEditBtn.addEventListener("click", () => {
     if (typeof window.openProjectEditor === "function") window.openProjectEditor(project);
+  });
+
+  // "Add the project book" / "Add the proposal" — the same editor, opened with
+  // that document's section scrolled into view. The upload lives in one place;
+  // this row is a shortcut to it, not a second way of doing it.
+  overlay.querySelectorAll("[data-add-doc]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (typeof window.openProjectEditor === "function") {
+        window.openProjectEditor(project, { focusDoc: btn.dataset.addDoc });
+      }
+    });
   });
 
   // Admin-only edit history: slides over the card, closed by its ×, Escape, or

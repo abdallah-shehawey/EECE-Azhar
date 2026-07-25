@@ -5783,252 +5783,405 @@ button.fp-edit {
 .fp-proj-edit:hover { background: rgba(34, 211, 238, 0.22); transform: translateY(-1px); }
 /* When the edit button is present, the year shouldn't also push to the far right. */
 .fp-proj-head .fp-proj-edit + * { margin-left: 0; }
-
 /* ════════════════════════════════════════════
-   Thesis Upload UI Components
+   Project documents — book & proposal
+   (editor sections, detail rows, card chips,
+    admin approval queue)
 ════════════════════════════════════════════ */
 
-/* Drop zone */
+/* ── Editor: one block per document ─────────────────────────────────── */
+.th-sections {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    margin-bottom: 0.3rem;
+}
+.th-sec {
+    border: 1px solid rgba(255, 255, 255, 0.07);
+    border-radius: var(--radius-md, 14px);
+    background: rgba(255, 255, 255, 0.02);
+    padding: 0.7rem 0.8rem 0.8rem;
+    transition: border-color 0.3s ease, box-shadow 0.3s ease;
+}
+/* Opened from "Add the project book" — a short pulse so the eye lands on the
+   right block instead of scanning the whole editor for what just moved. */
+.th-sec.is-flash {
+    border-color: rgba(34, 211, 238, 0.55);
+    box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.12);
+}
+.th-sec-head {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.55rem;
+}
+.th-sec-title {
+    font-size: 0.82rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text-primary);
+}
+.th-sec-opt {
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    font-weight: 600;
+    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.05);
+    border-radius: 999px;
+    padding: 0.12rem 0.45rem;
+}
+
+/* ── Drop zone ──────────────────────────────────────────────────────── */
 .th-drop {
-    border: 2px dashed rgba(34, 211, 238, 0.35);
-    border-radius: var(--radius-lg, 18px);
-    padding: 2rem 1.5rem;
+    border: 1.5px dashed rgba(34, 211, 238, 0.3);
+    border-radius: var(--radius-md, 14px);
+    padding: 1.3rem 1rem;
     text-align: center;
     cursor: pointer;
-    transition: border-color 0.25s ease, background 0.25s ease, transform 0.15s ease;
-    background: rgba(34, 211, 238, 0.04);
+    background: rgba(34, 211, 238, 0.03);
+    transition: border-color 0.25s ease, background 0.25s ease;
 }
 .th-drop:hover, .th-drop:focus-visible {
-    border-color: rgba(34, 211, 238, 0.65);
-    background: rgba(34, 211, 238, 0.08);
-    transform: translateY(-1px);
+    border-color: rgba(34, 211, 238, 0.6);
+    background: rgba(34, 211, 238, 0.07);
+    outline: none;
 }
 .th-drop.is-over {
     border-color: var(--accent, #22d3ee);
-    background: rgba(34, 211, 238, 0.14);
-    box-shadow: inset 0 0 20px rgba(34, 211, 238, 0.12);
+    border-style: solid;
+    background: rgba(34, 211, 238, 0.12);
 }
-.th-drop.is-busy {
-    pointer-events: none;
-    opacity: 0.6;
+.th-drop.is-busy { pointer-events: none; opacity: 0.55; }
+.th-drop-icon {
+    display: inline-flex;
+    color: var(--accent, #22d3ee);
+    margin-bottom: 0.4rem;
 }
-.th-drop-icon { font-size: 2rem; margin-bottom: 0.5rem; }
+.th-drop-icon svg { width: 24px; height: 24px; display: block; }
 .th-drop-title {
-    margin: 0 0 0.3rem;
-    font-size: 1rem;
+    margin: 0 0 0.15rem;
+    font-size: 0.92rem;
     font-weight: 600;
     color: var(--text-primary);
 }
 .th-drop-hint {
-    margin: 0;
-    font-size: 0.78rem;
+    margin: 0 0 0.7rem;
+    font-size: 0.74rem;
     color: var(--text-muted);
-    line-height: 1.5;
+    letter-spacing: 0.02em;
 }
+/* The picker is a span, not a button: it sits inside a clickable, focusable
+   drop zone, and a nested button there is a second tab stop that does exactly
+   what its parent does. */
 .th-browse {
-    margin-top: 0.9rem;
-    width: auto;
-    padding: 0.55rem 1.3rem;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.42rem 0.95rem;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: #04222a;
+    background: linear-gradient(135deg, #22d3ee, #3b82f6);
+    box-shadow: 0 4px 14px rgba(34, 211, 238, 0.22);
+    transition: transform 0.15s ease, box-shadow 0.25s ease;
 }
+.th-drop:hover .th-browse {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(34, 211, 238, 0.3);
+}
+.th-browse svg { width: 15px; height: 15px; }
 
-/* Box (pending / published / failed states) */
+/* ── Filled states ──────────────────────────────────────────────────── */
 .th-box {
-    border: 1px solid var(--card-border, rgba(255, 255, 255, 0.08));
+    border: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: var(--radius-md, 14px);
-    padding: 0.9rem 1.1rem;
-    background: var(--card-bg, rgba(255, 255, 255, 0.03));
+    background: rgba(255, 255, 255, 0.03);
+    padding: 0.7rem 0.8rem;
 }
-.th-box.th-done { border-color: rgba(16, 185, 129, 0.3); }
-.th-box.th-wait { border-color: rgba(245, 158, 11, 0.3); }
+.th-box.th-done { border-color: rgba(16, 185, 129, 0.28); }
+.th-box.th-wait { border-color: rgba(245, 158, 11, 0.28); }
 .th-box.th-fail { border-color: rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.04); }
-
 .th-row {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     flex-wrap: wrap;
 }
-.th-icon { font-size: 1.2rem; }
+.th-icon { display: inline-flex; color: var(--accent-light, #a5f3fc); }
+.th-icon svg { width: 18px; height: 18px; display: block; }
 .th-name {
     font-weight: 600;
+    font-size: 0.85rem;
     color: var(--text-primary);
-    word-break: break-word;
+    overflow-wrap: anywhere;
+    flex: 1 1 8rem;
+    min-width: 0;
 }
-.th-size {
-    font-size: 0.78rem;
-    color: var(--text-muted);
+.th-size { font-size: 0.74rem; color: var(--text-muted); white-space: nowrap; }
+.th-chip {
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 0.16rem 0.55rem;
+    border-radius: 999px;
+    white-space: nowrap;
 }
+.th-ok   { color: #6ee7b7; background: rgba(16, 185, 129, 0.14); }
+.th-warn { color: #fbbf24; background: rgba(245, 158, 11, 0.14); }
+.th-err  { color: #fca5a5; background: rgba(239, 68, 68, 0.16); }
+
 .th-links {
-    margin-top: 0.5rem;
-    font-size: 0.82rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.55rem;
 }
 .th-links a {
-    color: var(--accent-light, #a5f3fc);
-    text-decoration: none;
-    border-bottom: 1px solid rgba(34, 211, 238, 0.25);
-    transition: border-color 0.2s;
-}
-.th-links a:hover { border-bottom-color: var(--accent-light); }
-
-/* Status chips */
-.th-chip {
-    display: inline-flex;
-    align-items: center;
-    padding: 0.2rem 0.6rem;
-    border-radius: 99px;
     font-size: 0.72rem;
     font-weight: 600;
-    letter-spacing: 0.02em;
+    color: var(--accent-light, #a5f3fc);
+    text-decoration: none;
+    padding: 0.2rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(34, 211, 238, 0.1);
+    border: 1px solid rgba(34, 211, 238, 0.2);
+    transition: background 0.2s ease, border-color 0.2s ease;
+    overflow-wrap: anywhere;
 }
-.th-ok { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3); }
-.th-warn { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.3); }
-.th-err { background: rgba(239, 68, 68, 0.14); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.35); }
+.th-links a:hover { background: rgba(34, 211, 238, 0.2); border-color: rgba(34, 211, 238, 0.45); }
 
-/* Progress bar */
-.th-progress { margin-top: 0.8rem; }
+.th-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin-top: 0.6rem;
+}
+.th-btn {
+    font: inherit;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0.34rem 0.8rem;
+    border-radius: 999px;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.12s ease;
+}
+.th-btn:hover:not(:disabled) {
+    background: rgba(255, 255, 255, 0.1);
+    color: var(--text-primary);
+    transform: translateY(-1px);
+}
+.th-btn:active:not(:disabled) { transform: translateY(0); }
+.th-btn:disabled { opacity: 0.5; cursor: default; }
+.th-q-primary {
+    color: #04222a;
+    background: linear-gradient(135deg, #22d3ee, #3b82f6);
+    border-color: transparent;
+}
+.th-q-primary:hover:not(:disabled) {
+    color: #04222a;
+    background: linear-gradient(135deg, #38dcf3, #4f92f8);
+}
+.th-q-danger { color: #fca5a5; border-color: rgba(239, 68, 68, 0.3); background: rgba(239, 68, 68, 0.08); }
+.th-q-danger:hover:not(:disabled) { color: #fecaca; background: rgba(239, 68, 68, 0.16); }
+
+/* ── Progress ───────────────────────────────────────────────────────── */
+.th-progress { margin-top: 0.7rem; }
 .th-bar {
     height: 6px;
+    border-radius: 999px;
     background: rgba(255, 255, 255, 0.08);
-    border-radius: 99px;
     overflow: hidden;
 }
 .th-bar-fill {
     height: 100%;
-    width: 0%;
-    background: linear-gradient(90deg, var(--accent, #22d3ee), #818cf8);
-    border-radius: 99px;
-    transition: width 0.15s ease;
+    width: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #22d3ee, #3b82f6);
+    transition: width 0.2s ease;
 }
 .th-progress-row {
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    margin-top: 0.4rem;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-top: 0.45rem;
 }
-.th-pct { font-size: 0.82rem; font-weight: 600; color: var(--text-secondary); }
-.th-cancel {
-    width: auto;
-    padding: 0.3rem 0.8rem;
-    font-size: 0.78rem;
-}
+.th-pct { font-size: 0.78rem; font-weight: 700; color: var(--accent-light, #a5f3fc); }
 
-/* Status message */
 .th-status {
-    margin-top: 0.5rem;
-    font-size: 0.82rem;
+    margin: 0.5rem 0 0;
+    font-size: 0.76rem;
     color: var(--text-secondary);
 }
 .th-status-ok { color: #6ee7b7; }
 .th-status-err { color: #fca5a5; }
 .th-status-warn { color: #fbbf24; }
-
-/* Error text */
 .th-error {
-    margin: 0.5rem 0 0;
-    font-size: 0.8rem;
+    margin: 0.45rem 0 0;
+    font-size: 0.76rem;
     color: #fca5a5;
-    line-height: 1.4;
+    overflow-wrap: anywhere;
 }
 
-/* Replace / Retry buttons */
-.th-replace, .th-retry, .th-retry-ia {
-    margin-top: 0.6rem;
-    width: auto;
-    padding: 0.4rem 0.9rem;
-    font-size: 0.78rem;
-}
-
-/* Nudge banner */
+/* ── Nudge ──────────────────────────────────────────────────────────── */
 .th-nudge {
     display: flex;
-    align-items: flex-start;
-    gap: 0.7rem;
-    padding: 0.8rem 1rem;
-    margin-bottom: 0.6rem;
+    align-items: center;
+    gap: 0.6rem;
+    margin: 0.7rem 0 0.2rem;
+    padding: 0.6rem 0.75rem;
     border-radius: var(--radius-md, 14px);
-    border: 1px solid rgba(245, 158, 11, 0.3);
-    background: rgba(245, 158, 11, 0.08);
-    font-size: 0.82rem;
+    border: 1px solid rgba(245, 158, 11, 0.25);
+    background: rgba(245, 158, 11, 0.07);
+    font-size: 0.8rem;
     color: var(--text-secondary);
-    line-height: 1.5;
 }
-.th-nudge strong { color: var(--text-primary); }
-.th-nudge-icon { font-size: 1.3rem; flex-shrink: 0; margin-top: 0.1rem; }
+.th-nudge-icon { display: inline-flex; color: #fbbf24; flex-shrink: 0; }
+.th-nudge-icon svg { width: 18px; height: 18px; display: block; }
 .th-nudge-x {
     margin-left: auto;
-    flex-shrink: 0;
     background: none;
     border: none;
     color: var(--text-muted);
     font-size: 1.2rem;
+    line-height: 1;
     cursor: pointer;
     padding: 0 0.2rem;
-    line-height: 1;
+    transition: color 0.2s ease;
 }
 .th-nudge-x:hover { color: var(--text-primary); }
 
-/* ── GP card book badge ── */
+/* ── Grid-card chips ────────────────────────────────────────────────── */
 .project-book-row {
-    margin-top: 0.5rem;
-    padding-top: 0.5rem;
-    border-top: 1px solid rgba(255, 255, 255, 0.06);
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.6rem;
 }
 .project-book-chip {
     display: inline-flex;
     align-items: center;
     gap: 0.3rem;
-    padding: 0.25rem 0.7rem;
-    border-radius: 99px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    color: #a5f3fc;
-    background: rgba(34, 211, 238, 0.14);
-    border: 1px solid rgba(34, 211, 238, 0.35);
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
     text-decoration: none;
-    cursor: pointer;
-    transition: background 0.2s ease, transform 0.15s ease, box-shadow 0.2s ease;
+    color: var(--accent-light, #a5f3fc);
+    background: rgba(34, 211, 238, 0.1);
+    border: 1px solid rgba(34, 211, 238, 0.28);
+    transition: background 0.2s ease, border-color 0.2s ease, transform 0.12s ease;
 }
 .project-book-chip:hover {
-    background: rgba(34, 211, 238, 0.26);
+    background: rgba(34, 211, 238, 0.2);
+    border-color: rgba(34, 211, 238, 0.55);
     transform: translateY(-1px);
-    box-shadow: 0 0 12px rgba(34, 211, 238, 0.2);
 }
+/* The proposal is the quieter of the two — it should never out-shout the book. */
+.project-book-chip.is-proposal {
+    color: #cbd5f5;
+    background: rgba(148, 163, 184, 0.12);
+    border-color: rgba(148, 163, 184, 0.3);
+}
+.project-book-chip.is-proposal:hover {
+    background: rgba(148, 163, 184, 0.22);
+    border-color: rgba(148, 163, 184, 0.5);
+}
+.project-book-chip svg { width: 13px; height: 13px; }
 
-/* ── Project detail modal book row ── */
-.pd-book {
-    flex-direction: column;
-    align-items: flex-start !important;
+/* ── Rows inside the Supervisor / GitHub rectangle ──────────────────── */
+.pd-detail-doc { flex-wrap: wrap; }
+.pd-doc-links {
+    display: flex;
+    flex-wrap: wrap;
     gap: 0.3rem;
+    min-width: 0;
 }
-.pd-book-empty {
-    flex-direction: row;
-    align-items: center;
-    gap: 0.6rem;
-}
-.pd-book-links {
-    font-size: 0.82rem;
-    margin-top: 0.2rem;
-}
-.pd-book-links a {
-    color: var(--accent-light, #a5f3fc);
+.pd-doc-link {
+    font-size: 0.74rem;
+    font-weight: 600;
     text-decoration: none;
-    border-bottom: 1px solid rgba(34, 211, 238, 0.25);
-    transition: border-color 0.2s;
+    color: var(--accent-light, #a5f3fc);
+    padding: 0.18rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(34, 211, 238, 0.09);
+    border: 1px solid rgba(34, 211, 238, 0.18);
+    transition: background 0.2s ease, border-color 0.2s ease;
+    overflow-wrap: anywhere;
 }
-.pd-book-links a:hover { border-bottom-color: var(--accent-light); }
-.pd-add-book {
-    width: auto;
-    padding: 0.35rem 0.9rem;
-    font-size: 0.78rem;
-}
+.pd-doc-link:hover { background: rgba(34, 211, 238, 0.18); border-color: rgba(34, 211, 238, 0.45); }
+.pd-doc-link.is-doi { font-weight: 700; }
+.pd-doc-waiting { color: var(--text-muted); font-weight: 500; font-style: italic; }
 
-/* License selector in thesis section */
-.th-license {
-    margin-top: 0.3rem;
-    max-width: 260px;
+/* The add button. Sized to the row it lives in — it is one line of a details
+   list, not a call-to-action panel, so it stays chip-height and only lifts on
+   hover. */
+.pd-doc-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 0.28rem 0.7rem 0.28rem 0.5rem;
+    border-radius: 999px;
+    cursor: pointer;
+    color: var(--accent-light, #a5f3fc);
+    background: linear-gradient(135deg, rgba(34, 211, 238, 0.14), rgba(59, 130, 246, 0.14));
+    border: 1px dashed rgba(34, 211, 238, 0.4);
+    transition: border-color 0.2s ease, background 0.2s ease, transform 0.12s ease, box-shadow 0.25s ease;
 }
+.pd-doc-btn svg { width: 14px; height: 14px; }
+.pd-doc-btn:hover {
+    border-style: solid;
+    border-color: rgba(34, 211, 238, 0.7);
+    background: linear-gradient(135deg, rgba(34, 211, 238, 0.24), rgba(59, 130, 246, 0.24));
+    color: #e0fbff;
+    transform: translateY(-1px);
+    box-shadow: 0 5px 16px rgba(34, 211, 238, 0.18);
+}
+.pd-doc-btn:active { transform: translateY(0); box-shadow: none; }
+
+/* ── Admin approval queue ───────────────────────────────────────────── */
+.th-queue { margin-bottom: 1.2rem; }
+.th-q-head-row { margin-bottom: 0.7rem; }
+.th-q-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin: 0 0 0.2rem;
+    font-size: 1.05rem;
+    color: var(--text-primary);
+}
+.th-q-note { margin: 0; font-size: 0.78rem; color: var(--text-muted); }
+.th-q-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.th-q-card {
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: var(--radius-md, 14px);
+    background: rgba(255, 255, 255, 0.03);
+    padding: 0.8rem 0.9rem;
+}
+.th-q-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+.th-q-icon { display: inline-flex; color: var(--accent-light, #a5f3fc); margin-top: 0.15rem; }
+.th-q-icon svg { width: 20px; height: 20px; display: block; }
+.th-q-titles { display: flex; flex-direction: column; gap: 0.15rem; flex: 1 1 12rem; min-width: 0; }
+.th-q-proj { font-size: 0.92rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.th-q-sub { font-size: 0.74rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.th-q-meta { margin-top: 0.45rem; font-size: 0.73rem; color: var(--text-muted); }
 
 @media (max-width: 600px) {
-    .th-drop { padding: 1.4rem 1rem; }
-    .th-nudge { flex-direction: column; gap: 0.3rem; }
+    .th-drop { padding: 1.1rem 0.8rem; }
+    .th-nudge { align-items: flex-start; }
+    .th-actions .th-btn { flex: 1 1 auto; text-align: center; }
 }

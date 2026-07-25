@@ -14,7 +14,7 @@
       ".read": true,
       "$pid": {
         ".write": "auth != null && (auth.token.email === 'shehawey9@gmail.com' || (data.exists() && newData.exists() && data.child('memberUids').child(auth.uid).exists()))",
-        ".validate": "newData.hasChildren(['category', 'team'])",
+        ".validate": "newData.hasChildren(['category', 'team']) && (auth.token.email === 'shehawey9@gmail.com' || !data.child('thesis').exists() || newData.child('thesis').exists()) && (auth.token.email === 'shehawey9@gmail.com' || !data.child('proposal').exists() || newData.child('proposal').exists())",
         "memberUids": {
           "$uid": {
             ".write": "auth != null && $uid === auth.uid && newData.isString() && root.child('students').child(root.child('projects').child($pid).child('team').child(newData.val()).child('key').val()).child('ownerUid').val() === auth.uid",
@@ -23,7 +23,11 @@
         },
         "thesis": {
           ".read": true,
-          ".write": false
+          ".validate": "auth.token.email === 'shehawey9@gmail.com' || (newData.child('status').val() === data.child('status').val() && newData.child('doi').val() === data.child('doi').val() && newData.child('zenodoUrl').val() === data.child('zenodoUrl').val() && newData.child('archiveUrl').val() === data.child('archiveUrl').val() && newData.child('downloadUrl').val() === data.child('downloadUrl').val() && newData.child('r2Key').val() === data.child('r2Key').val() && newData.child('approvedByUid').val() === data.child('approvedByUid').val())"
+        },
+        "proposal": {
+          ".read": true,
+          ".validate": "auth.token.email === 'shehawey9@gmail.com' || (newData.child('status').val() === data.child('status').val() && newData.child('doi').val() === data.child('doi').val() && newData.child('zenodoUrl').val() === data.child('zenodoUrl').val() && newData.child('archiveUrl').val() === data.child('archiveUrl').val() && newData.child('downloadUrl').val() === data.child('downloadUrl').val() && newData.child('r2Key').val() === data.child('r2Key').val() && newData.child('approvedByUid').val() === data.child('approvedByUid').val())"
         }
       }
     },
@@ -49,7 +53,9 @@
         "$entryId": {
           ".write": "auth != null && !data.exists() && newData.exists() && (auth.token.email === 'shehawey9@gmail.com' || root.child('projects').child($pid).child('memberUids').child(auth.uid).exists())",
           ".validate": "newData.hasChildren(['at','uid','action'])",
-          "uid": { ".validate": "newData.val() === auth.uid || auth.token.email === 'shehawey9@gmail.com'" },
+          "uid": {
+            ".validate": "newData.val() === auth.uid || auth.token.email === 'shehawey9@gmail.com'"
+          },
           "at": { ".validate": "newData.isNumber()" }
         }
       }

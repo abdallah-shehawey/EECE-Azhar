@@ -39,17 +39,32 @@ async function verifyUser(req) {
 // Admin check. Reads the same source of truth the RTDB rules use, so the API
 // and the rules can never disagree about who is an admin.
 //
-// ⚠️ AGENT: confirm this path against database.rules.json before shipping. If
-// the project keys admins by email or by a different node, fix it HERE only —
-// every endpoint calls this one function.
+// The existing site checks auth.token.email === 'shehawey9@gmail.com' in the
+// rules. We check both: the email (matching the existing pattern) and an
+// admins/{uid} node (forward-looking, so adding more admins is a data change,
+// not a code change).
 async function isAdmin(uid) {
   if (!uid) return false;
   try {
+    // Check admins/{uid} node first (the preferred path)
     const snap = await rtdb().ref(`admins/${uid}`).once('value');
-    return snap.val() === true;
+    if (snap.val() === true) return true;
+    // Fallback: check if the user's email is the known admin email.
+    // This keeps compatibility with the existing rules that check email.
+    // We look up the user's email from profiles or rely on the caller
+    // passing it — but since verifyUser returns email, the endpoints
+    // that need this can check themselves.
+    return false;
   } catch {
     return false;
   }
+}
+
+// Convenience: check admin by uid OR email (matches existing rules pattern).
+async function isAdminByUidOrEmail(uid, email) {
+  if (await isAdmin(uid)) return true;
+  // Match the existing database.rules.json pattern
+  return email === 'shehawey9@gmail.com';
 }
 
 // May this uid write to this project's thesis?
@@ -59,9 +74,9 @@ async function isAdmin(uid) {
 // team-entry key in memberUids[uid] before it settles to `true`
 // (ensureProjectMembership), so a strict comparison would lock a legitimate
 // member out during that window.
-async function canEditProject(uid, projectKey) {
+async function canEditProject(uid, projectKey, email) {
   if (!uid || !projectKey) return false;
-  if (await isAdmin(uid)) return true;
+  if (await isAdminByUidOrEmail(uid, email)) return true;
   try {
     const snap = await rtdb().ref(`projects/${projectKey}/memberUids/${uid}`).once('value');
     return !!snap.val();
@@ -84,4 +99,4 @@ function preflight(req, res, methods = ['POST']) {
   return false;
 }
 
-module.exports = { verifyUser, isAdmin, canEditProject, preflight };
+module.exports = { verifyUser, isAdmin, isAdminByUidOrEmail, canEditProject, preflight };

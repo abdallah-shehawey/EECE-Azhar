@@ -7,11 +7,11 @@
 // /sign and now the client controlled the bytes. The claimed size in /sign was
 // a hint; the object's real size is the truth.
 //
-// Request:  { projectKey, r2Key, fileName, license }
-// Response: { success, thesis }
+// Request:  { projectKey, kind, r2Key, fileName, license }
+// Response: { success, kind, doc }
 
-const { verifyUser, canEditProject, isAdmin, preflight } = require('./_lib/auth');
-const { getProject, patchThesis, appendAudit } = require('./_lib/db');
+const { verifyUser, canEditProject, isAdminByUidOrEmail, preflight } = require('./_lib/auth');
+const { getProject, patchDoc, appendAudit, asKind, KIND_LABEL } = require('./_lib/db');
 const { head, readHeadBytes, del, looksLikePdf, isStagingKey } = require('./_lib/r2');
 
 const MAX_BYTES = 100 * 1024 * 1024;
@@ -39,6 +39,8 @@ async function handler(req, res) {
   if (!user) return res.status(401).json({ error: 'Sign in required' });
 
   const { projectKey, r2Key, fileName, license } = req.body || {};
+  const kind = asKind(req.body && req.body.kind);
+  const label = KIND_LABEL[kind];
   if (!projectKey || !r2Key) {
     return res.status(400).json({ error: 'Missing projectKey or r2Key' });
   }
@@ -50,17 +52,18 @@ async function handler(req, res) {
     return res.status(400).json({ error: 'Invalid upload reference' });
   }
 
-  if (!(await canEditProject(user.uid, projectKey))) {
+  if (!(await canEditProject(user.uid, projectKey, user.email))) {
     return res.status(403).json({ error: 'You are not on this project' });
   }
 
   const project = await getProject(projectKey);
   if (!project) return res.status(403).json({ error: 'You are not on this project' });
 
-  // If a previous book is already staged, remember its key so we can clean it
-  // up after this one is accepted. Otherwise a student who re-uploads twice
-  // leaves orphans behind that only the lifecycle rule will eventually catch.
-  const prevKey = project.thesis && project.thesis.r2Key;
+  // If a previous file is already staged for this kind, remember its key so we
+  // can clean it up after this one is accepted. Otherwise a student who
+  // re-uploads twice leaves orphans behind that only the lifecycle rule will
+  // eventually catch.
+  const prevKey = project[kind] && project[kind].r2Key;
 
   let meta;
   try {
@@ -93,7 +96,7 @@ async function handler(req, res) {
     return reject('That file is not a real PDF.');
   }
 
-  const thesis = {
+  const doc = {
     status: 'pending',
     fileName: safeDisplayName(fileName),
     sizeBytes: meta.size,
@@ -114,10 +117,11 @@ async function handler(req, res) {
   };
 
   try {
-    // set-shaped update: this replaces the whole thesis object, which is right
-    // for a fresh upload — stale DOIs or errors from a previous attempt must
-    // not survive into the new one.
-    await patchThesis(projectKey, thesis);
+    // Every field of the model is present here, so this update is set-shaped:
+    // it replaces the object rather than merging into it. That's what a fresh
+    // upload needs — a stale DOI or error from a previous attempt must not
+    // survive into the new one.
+    await patchDoc(projectKey, kind, doc);
 
     // Drop the superseded staging object only AFTER the new record is safely
     // written. If this order were reversed and the write failed, we'd have
@@ -128,12 +132,12 @@ async function handler(req, res) {
 
     await appendAudit(projectKey, {
       at: Date.now(),
-      action: 'thesis_uploaded',
+      action: `${kind}_uploaded`,
       uid: user.uid,
       email: user.email || '',
       name: user.email || '',
-      role: (await isAdmin(user.uid)) ? 'admin' : 'member',
-      changes: [{ field: 'thesis', note: `uploaded ${thesis.fileName} (${Math.round(meta.size / 1024 / 1024)} MB)` }],
+      role: (await isAdminByUidOrEmail(user.uid, user.email)) ? 'admin' : 'member',
+      changes: [{ field: kind, note: `uploaded ${doc.fileName} (${Math.round(meta.size / 1024 / 1024)} MB)` }],
     });
 
     // Tell the admin there's something to approve. A failure here must not fail
@@ -146,9 +150,12 @@ async function handler(req, res) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            type: 'thesis',
+            // "submission" is the only approval-shaped type api/notify.js
+            // knows. Anything else is answered with 400 "Unknown notification
+            // type" and the admin silently never hears about the upload.
+            type: 'submission',
             name: user.email || '',
-            kind: `Book uploaded for "${project.name || projectKey}" — awaiting approval`,
+            kind: `${label === 'book' ? 'project book' : 'proposal'} for "${project.name || projectKey}"`,
           }),
         });
       }
@@ -156,7 +163,7 @@ async function handler(req, res) {
       console.warn('notify failed:', e.message);
     }
 
-    return res.status(200).json({ success: true, thesis });
+    return res.status(200).json({ success: true, kind, doc });
   } catch (e) {
     console.error('thesis-commit error:', e.message);
     return res.status(500).json({ error: 'Could not save the upload. Try again.' });

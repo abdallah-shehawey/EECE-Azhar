@@ -26,6 +26,7 @@ import {
   ref,
   push,
   set,
+  update,
   remove,
   get,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
@@ -2344,8 +2345,34 @@ function buildLiveRecord(data, submittedByUid) {
   };
 }
 
+// Books and proposals waiting on the admin. Read straight from /projects rather
+// than from window.GRADUATION_PROJECTS: that cache is hydrated for the public
+// grid and can be minutes old, and this is the one screen where acting on a
+// stale status means publishing something twice or approving a rejected file.
+async function loadDocQueue() {
+  if (!isAdmin || !window.Thesis) return;
+  const host = $("thesisQueue");
+  if (!host) return;
+  try {
+    const snap = await get(ref(db, "projects"));
+    const raw = snap.val() || {};
+    const projects = Object.keys(raw)
+      .map((k) => (raw[k] ? { ...raw[k], _key: k } : null))
+      .filter(Boolean);
+    window.Thesis.renderAdminQueue(host, projects, () => {
+      // Publishing moves the record on; re-read so the card reflects the new
+      // state, and refresh the public data so the grid picks the DOI up too.
+      loadDocQueue();
+      window.fetchFirebaseData?.();
+    });
+  } catch (err) {
+    console.error("Load document queue failed:", err);
+  }
+}
+
 async function loadPending() {
   if (!isAdmin) return;
+  loadDocQueue();
   const list = $("pendingList");
   const empty = $("pendingEmpty");
   if (!list) return;
@@ -2998,8 +3025,17 @@ function openProjectEditor(project, opts = {}) {
     </div>`;
   document.body.appendChild(overlay);
 
-  // ── Thesis upload section ─────────────────────────────────────────────
-  const thCtx = { projectKey: project._key, onSaved: () => window.fetchFirebaseData?.() };
+  // ── Book / proposal upload sections ───────────────────────────────────
+  // `project` is the snapshot the editor opened with, which is what the
+  // sections render from; after that they keep their own state, because a
+  // refetch mid-edit would rebuild the form under whatever is half-typed in it.
+  const thCtx = {
+    projectKey: project._key,
+    project,
+    isAdmin,
+    focus: opts.focusDoc || "",
+    onSaved: () => window.fetchFirebaseData?.(),
+  };
   window.Thesis?.bindSection(overlay, thCtx);
   window.Thesis?.bindNudge(overlay, project._key || "");
 
@@ -3310,6 +3346,14 @@ function openProjectEditor(project, opts = {}) {
     };
     if (isNew) payload.createdAt = Date.now();
     delete payload._key; // never store the helper key inside the record
+    // The book and the proposal belong to the server. They are written only by
+    // the thesis endpoints through the Admin SDK, and the rules refuse a
+    // client-authored copy — so never round-trip them through this form. The
+    // record here can be minutes stale: echoing it back would quietly revert a
+    // DOI an admin had just published. The save below is an update(), so
+    // leaving them out preserves them instead of deleting them.
+    delete payload.thesis;
+    delete payload.proposal;
 
     // ── Edit trail ──────────────────────────────────────────────────────────
     // Every save appends one entry to a SEPARATE, append-only node —
@@ -3343,7 +3387,7 @@ function openProjectEditor(project, opts = {}) {
       ].forEach(([field, label]) => diff(label, project[field], payload[field]));
 
       const oldTracks = (window.projectTracks ? window.projectTracks(project) : []);
-      diff("Tracks", oldTracks.join(", "), track.join(", "));
+      diff("Tracks", oldTracks.join(", "), tracks.join(", "));
 
       // Team is compared as a set of "Name (leader)" labels, so both a roster
       // change and a leader hand-over show up.
@@ -3386,7 +3430,11 @@ function openProjectEditor(project, opts = {}) {
         await set(ref(db, `projects/${savedKey}`), payload);
       } else {
         savedKey = project._key;
-        await set(ref(db, `projects/${project._key}`), payload);
+        // update(), not set(): every field the form owns is in the payload and
+        // gets replaced wholesale, but the subtrees it doesn't own — thesis,
+        // proposal — survive untouched. A set() here would delete them, since
+        // set replaces the entire node with exactly what it is given.
+        await update(ref(db, `projects/${project._key}`), payload);
       }
       // Append to the tamper-evident audit node. A failure here (e.g. rules not
       // yet published) must not fail the save itself — the edit is already

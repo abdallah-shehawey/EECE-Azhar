@@ -2,6 +2,19 @@
 
 Everything the code above needs that lives *outside* these files.
 
+> **The live code is `api/` and `/thesis-upload.js` at the repo root.** The `.js`
+> files in this folder are copies kept in sync for reading alongside the spec —
+> nothing imports them, and Vercel never sees them. Edit the real ones.
+>
+> **What shipped differs from the spec below in three places, on purpose:**
+>
+> - Two document kinds, not one. Every endpoint takes `kind: "thesis" |
+>   "proposal"` and writes `projects/$pid/{kind}`; the proposal is optional and
+>   so, in the end, is the book — nothing blocks a project save on either.
+> - No licence picker. Everything is CC BY 4.0; the field was one more decision
+>   to make in a form nobody wanted to be in.
+> - The rules protect the subtree with `.validate`, not `.write: false`. See §5.
+
 ---
 
 ## 1. Dependencies
@@ -113,18 +126,35 @@ network fault, which is a miserable thing to debug.
 
 ## 5. `database.rules.json`
 
+**`.write: false` on the child does nothing here — that was a bug, and it is
+worth understanding rather than copying.** RTDB write rules *cascade*: `$pid`
+already grants `.write` to the admin and to any team member, and no deeper rule
+can revoke a grant made above it. A student could have written
+`projects/x/thesis/status = "published"` with an invented DOI and walked straight
+past the approval gate.
+
+`.validate` is the rule type that does **not** cascade — every validate rule in
+the written tree has to pass — so that is what guards the subtree. The Admin SDK
+bypasses rules entirely, so a condition no client can satisfy costs the server
+nothing:
+
 ```jsonc
 "projects": {
   "$pid": {
     // ... existing rules ...
 
-    // World-readable (the site is public), never client-writable.
-    // Only the serverless functions touch this, via the Admin SDK — which
-    // bypasses rules entirely, so ".write": false does not block them.
-    "thesis": {
-      ".read": true,
-      ".write": false
-    }
+    // Blocks the DELETE case: a member may rewrite their project, but not drop
+    // the documents on the way past. (portal.js also saves with update(), not
+    // set(), and omits both subtrees entirely.)
+    ".validate": "newData.hasChildren(['category','team']) && (auth.token.email === ADMIN || !data.child('thesis').exists() || newData.child('thesis').exists()) && ...",
+
+    // Blocks the FORGE case. World-readable, written only by the endpoints.
+    // Phrased as "admin, OR every field that matters is unchanged" rather than
+    // a flat "admin only": if Firebase ever evaluates this node on a patch that
+    // merely carries the subtree through untouched, a flat rule would block
+    // members from saving their project at all.
+    "thesis":   { ".read": true, ".validate": "auth.token.email === ADMIN || (status, doi, zenodoUrl, archiveUrl, downloadUrl, r2Key, approvedByUid all === their current values)" },
+    "proposal": { ".read": true, ".validate": "…same…" }
   }
 },
 

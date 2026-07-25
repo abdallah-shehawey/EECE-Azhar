@@ -12,10 +12,12 @@
 // only new versions can be added. Publishing a test record to production is
 // permanent and will sit in the department's list forever.
 
-const API = () =>
-  process.env.ZENODO_SANDBOX === '1'
-    ? 'https://sandbox.zenodo.org/api'
-    : 'https://zenodo.org/api';
+const SANDBOX = () => process.env.ZENODO_SANDBOX === '1';
+// The public site host, NOT the API host. Record and download links are built
+// from this: hardcoding zenodo.org would hand out dead links for every sandbox
+// test, which is exactly when someone is checking whether the links work.
+const SITE = () => (SANDBOX() ? 'https://sandbox.zenodo.org' : 'https://zenodo.org');
+const API = () => `${SITE()}/api`;
 
 const TOKEN = () => {
   const t = process.env.ZENODO_TOKEN;
@@ -53,7 +55,11 @@ const LICENSE_ID = {
   'All rights reserved': 'other-closed',
 };
 
-function buildMetadata(project, thesis) {
+// Zenodo has a publication_type for each of these, so a proposal is filed as a
+// proposal rather than mislabelled as a thesis.
+const PUBLICATION_TYPE = { thesis: 'thesis', proposal: 'proposal' };
+
+function buildMetadata(project, doc, kind) {
   const team = Array.isArray(project.team) ? project.team : Object.values(project.team || {});
   const creators = team
     .map((m) => String(m.name || '').trim())
@@ -72,19 +78,27 @@ function buildMetadata(project, thesis) {
     .map((t) => String(t || '').trim())
     .filter(Boolean);
 
-  const license = LICENSE_ID[thesis.license] || 'cc-by-4.0';
+  const license = LICENSE_ID[doc.license] || 'cc-by-4.0';
   const closed = license === 'other-closed';
 
   return {
     metadata: {
       upload_type: 'publication',
-      publication_type: 'thesis',
-      title: project.name || project._key,
+      publication_type: PUBLICATION_TYPE[kind] || 'thesis',
+      // The title has to say which document this is, or a project with both ends
+      // up as two Zenodo records with identical titles and no way to tell them
+      // apart in a search result.
+      title: kind === 'proposal'
+        ? `${project.name || project._key} — Project proposal`
+        : (project.name || project._key),
       // Zenodo renders a subset of HTML here; plain text is safest since the
       // project description is student-authored Markdown.
-      description: String(project.description || 'Final year project, Faculty of Engineering, Al-Azhar University.').slice(0, 4000),
+      description: String(
+        (kind === 'proposal' ? 'Project proposal. ' : '') +
+        (project.description || 'Final year project, Faculty of Engineering, Al-Azhar University.')
+      ).slice(0, 4000),
       creators,
-      keywords: ['final year project', 'graduation project', project.department, ...tracks].filter(Boolean),
+      keywords: ['final year project', 'graduation project', kind === 'proposal' ? 'proposal' : 'thesis', project.department, ...tracks].filter(Boolean),
       // "closed" would make the file unreadable, which defeats the point of
       // archiving. All-rights-reserved still gets an open-access file — the
       // licence governs reuse, not visibility.
@@ -102,7 +116,7 @@ function buildMetadata(project, thesis) {
 
 // Full flow: create → upload file → set metadata → publish.
 // `stream` is a Node readable piped straight from R2; nothing is buffered.
-async function publish({ project, thesis, stream, size }) {
+async function publish({ project, doc, kind, stream, size }) {
   // 1. Empty deposition — gives us the bucket URL to PUT the file into.
   const dep = await zfetch('/deposit/depositions', {
     method: 'POST',
@@ -115,7 +129,7 @@ async function publish({ project, thesis, stream, size }) {
 
   // 2. File. The bucket API takes a raw PUT with no multipart wrapper, which is
   // why we can stream: duplex:'half' is required by Node for a stream body.
-  const fileName = thesis.fileName.replace(/[^\w.\- ]+/g, '_');
+  const fileName = doc.fileName.replace(/[^\w.\- ]+/g, '_');
   const put = await fetch(`${bucket}/${encodeURIComponent(fileName)}`, {
     method: 'PUT',
     headers: {
@@ -135,7 +149,7 @@ async function publish({ project, thesis, stream, size }) {
   await zfetch(`/deposit/depositions/${dep.id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(buildMetadata(project, thesis)),
+    body: JSON.stringify(buildMetadata(project, doc, kind)),
   });
 
   // 4. Publish — irreversible. Everything above is a draft until this line.
@@ -147,8 +161,8 @@ async function publish({ project, thesis, stream, size }) {
     doi: published.doi || (published.metadata && published.metadata.doi) || '',
     zenodoRecordId: String(published.id || dep.id),
     zenodoUrl: (published.links && (published.links.record_html || published.links.html)) ||
-      `https://zenodo.org/records/${published.id || dep.id}`,
-    downloadUrl: `https://zenodo.org/records/${published.id || dep.id}/files/${encodeURIComponent(fileName)}?download=1`,
+      `${SITE()}/records/${published.id || dep.id}`,
+    downloadUrl: `${SITE()}/records/${published.id || dep.id}/files/${encodeURIComponent(fileName)}?download=1`,
   };
 }
 
