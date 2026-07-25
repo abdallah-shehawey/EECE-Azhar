@@ -1,9 +1,17 @@
-// POST /api/thesis-publish   — ADMIN ONLY
+// POST /api/thesis-publish   — the team that owns the project, or the admin
 //
-// The approval gate. Nothing reaches a public archive without a human in the
-// department pressing a button, because publication is effectively permanent:
-// a Zenodo record cannot be deleted, and removing an IA item is a support
-// request, not an API call.
+// There is no approval gate. A team publishes its own book and proposal, and the
+// browser calls this itself the moment an upload is committed; the admin queue
+// is now where documents that STOPPED on the way out get retried, not where they
+// wait for permission. Owner's decision — the students own their work.
+//
+// What that costs, so nobody rediscovers it the hard way: publication is
+// effectively permanent. A Zenodo record cannot be deleted (only superseded by a
+// new version) and removing an archive.org item is a support request, not an API
+// call. Whatever a team uploads is what the department publishes under its name.
+// The defences that remain are the ones in /commit — real PDF, size bounds, and
+// only members of that project — plus Reject, which is now a cleanup tool rather
+// than a gate.
 //
 // Deliberately ONE DESTINATION PER INVOCATION. Two reasons:
 //   1. vercel.json caps functions at 60s. Streaming a 100 MB file to Zenodo and
@@ -14,7 +22,7 @@
 // Request:  { projectKey, kind, target: "zenodo" | "ia" }
 // Response: { success, kind, doc }
 
-const { verifyUser, isAdminByUidOrEmail, preflight } = require('./_lib/auth');
+const { verifyUser, isAdminByUidOrEmail, canEditProject, preflight } = require('./_lib/auth');
 const { getProject, patchDoc, appendAudit, asKind, KIND_LABEL } = require('./_lib/db');
 const { getStream, del, isStagingKey } = require('./_lib/r2');
 const zenodo = require('./_lib/zenodo');
@@ -25,15 +33,19 @@ async function handler(req, res) {
 
   const user = await verifyUser(req);
   if (!user) return res.status(401).json({ error: 'Sign in required' });
-  if (!(await isAdminByUidOrEmail(user.uid, user.email))) {
-    return res.status(403).json({ error: 'Admins only' });
-  }
 
   const { projectKey, target } = req.body || {};
   const kind = asKind(req.body && req.body.kind);
   const label = KIND_LABEL[kind];
   if (!projectKey || !['zenodo', 'ia'].includes(target)) {
     return res.status(400).json({ error: 'Missing projectKey or target' });
+  }
+
+  // Same authorization as uploading: this is the second half of one action.
+  // Anyone who could put the file there can finish sending it out.
+  const admin = await isAdminByUidOrEmail(user.uid, user.email);
+  if (!admin && !(await canEditProject(user.uid, projectKey, user.email))) {
+    return res.status(403).json({ error: 'You are not on this project' });
   }
 
   const project = await getProject(projectKey);
@@ -104,7 +116,7 @@ async function handler(req, res) {
       uid: user.uid,
       email: user.email || '',
       name: user.email || '',
-      role: 'admin',
+      role: admin ? 'admin' : 'member',
       changes: [{ field: kind, note: `published to ${target === 'zenodo' ? 'Zenodo' : 'archive.org'}` }],
     });
 

@@ -140,9 +140,9 @@ async function handler(req, res) {
       changes: [{ field: kind, note: `uploaded ${doc.fileName} (${Math.round(meta.size / 1024 / 1024)} MB)` }],
     });
 
-    // Tell the admin there's something to approve. A failure here must not fail
-    // the upload — the book is safely staged either way, it just means the
-    // admin finds it in the approvals list instead of their inbox.
+    // Tell the admin a document went out. Not a request for approval — the
+    // browser starts publishing the moment this response lands — just a record
+    // that it happened. A failure here must never fail the upload.
     try {
       const base = process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : '';
       if (base) {
@@ -150,10 +150,10 @@ async function handler(req, res) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            // "submission" is the only approval-shaped type api/notify.js
-            // knows. Anything else is answered with 400 "Unknown notification
-            // type" and the admin silently never hears about the upload.
-            type: 'submission',
+            // Must be a type api/notify.js actually knows — anything else is
+            // answered with 400 "Unknown notification type" and the admin
+            // silently never hears about the upload.
+            type: 'document',
             name: user.email || '',
             kind: `${label === 'book' ? 'project book' : 'proposal'} for "${project.name || projectKey}"`,
           }),

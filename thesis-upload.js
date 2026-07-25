@@ -5,7 +5,8 @@
  * the whole feature exists for) and the PROPOSAL (optional, uploaded whenever
  * the team feels like it, or never). They differ only in which child of the
  * project record they live under and how the archives label them; sign →
- * upload → commit → admin approval → Zenodo → archive.org is identical.
+ * upload → commit → Zenodo → archive.org is identical, and runs end to end
+ * without anyone approving anything.
  *
  * Loaded as a plain script alongside portal.js, matching the rest of the site.
  * Everything hangs off window.Thesis so portal.js and script.js can both reach
@@ -121,6 +122,7 @@
     let r2Key = null;
     let xhr = null;
     let cancelled = false;
+    let committed = false;
 
     handle.abort = function () {
       cancelled = true;
@@ -167,17 +169,53 @@
         return post("/api/thesis-commit", { projectKey, kind, r2Key, fileName: file.name, license });
       })
       .then((res) => {
+        committed = true;
+        return publishBoth(res && res.doc);
+      })
+      .then((res) => {
         onStage("done");
         return res;
       })
       .catch((err) => {
-        // A failure after the object exists leaves a staged file nothing points
-        // at. Clean it up rather than waiting a week for the lifecycle rule.
-        if (r2Key && !err.cancelled) {
+        // A failure BEFORE the commit leaves a staged file nothing points at.
+        // Clean it up rather than waiting a week for the lifecycle rule. After
+        // the commit the record points at that file, and deleting it would
+        // destroy the only copy — /api/thesis-abort refuses that anyway, but the
+        // request has no business being sent.
+        if (r2Key && !committed && !err.cancelled) {
           post("/api/thesis-abort", { projectKey, kind, r2Key }).catch(() => {});
         }
         throw err;
       });
+
+    /* Publishing runs itself here, instead of waiting for an admin to approve.
+     * Sequential, one destination per call: each leg streams the whole file
+     * through a 60-second function, and Zenodo has to go first because the
+     * archive.org item embeds the DOI it mints.
+     *
+     * A failure here is NOT an upload failure, and must never be reported as
+     * one — the file is committed and safe in staging. What comes back is the
+     * document in the state the server actually left it in ("partial" once the
+     * DOI exists, "failed" before that), which is exactly the state that draws
+     * the matching retry button.
+     */
+    function publishBoth(doc) {
+      const base = doc || {};
+      const asDoc = (over) => ({ kind, doc: Object.assign({}, base, over) });
+
+      onStage("publishing");
+      return post("/api/thesis-publish", { projectKey, kind, target: "zenodo" }).then(
+        (z) => {
+          onStage("mirroring");
+          const withDoi = (z && z.doc) || base;
+          return post("/api/thesis-publish", { projectKey, kind, target: "ia" }).then(
+            (m) => ({ kind, doc: (m && m.doc) || withDoi }),
+            (err) => ({ kind, doc: Object.assign({}, withDoi, { status: "partial", error: err.message || "" }) })
+          );
+        },
+        (err) => asDoc({ status: "failed", error: err.message || "" })
+      );
+    }
   }
 
   /* ── Editor section ───────────────────────────────────────────────────
@@ -211,26 +249,36 @@
           ${fileLine(chip)}
           ${links.length ? `<div class="th-links">${links.join("")}</div>` : ""}
           <div class="th-actions">
-            ${status === "partial" && isAdmin ? '<button type="button" class="th-btn th-retry-ia">↻ Retry the archive.org mirror</button>' : ""}
+            ${status === "partial" ? '<button type="button" class="th-btn th-retry-ia">↻ Retry the archive.org mirror</button>' : ""}
             ${isAdmin ? '<button type="button" class="th-btn th-replace">Replace</button>' : ""}
           </div>
         </div>`;
     }
 
+    // "pending" is no longer a queue to sit in — publishing starts by itself the
+    // moment an upload commits. Reaching this state and staying there means the
+    // publish never ran (the tab was closed mid-way, most likely), so it offers
+    // the button that finishes the job rather than a note about waiting.
     if (status === "pending" || status === "publishing") {
-      const chip = `<span class="th-chip th-warn">${status === "publishing" ? "Publishing…" : "Waiting for admin approval"}</span>`;
+      const chip = `<span class="th-chip th-warn">${status === "publishing" ? "Publishing…" : "Uploaded — not published yet"}</span>`;
       return `<div class="th-box th-wait">
           ${fileLine(chip)}
-          ${status === "pending" ? '<div class="th-actions"><button type="button" class="th-btn th-replace">Replace</button></div>' : ""}
+          ${status === "pending" ? `<div class="th-actions">
+            <button type="button" class="th-btn th-retry">Publish now</button>
+            <button type="button" class="th-btn th-replace">Replace</button>
+          </div>` : ""}
         </div>`;
     }
 
+    // The retries below are open to anyone who can open this editor — i.e. the
+    // team. Publishing is theirs to finish now, so gating the recovery from a
+    // failed publish behind the admin would strand them.
     if (status === "failed") {
       return `<div class="th-box th-fail">
           ${fileLine('<span class="th-chip th-err">Failed</span>')}
           ${doc.error ? `<p class="th-error">${esc(doc.error)}</p>` : ""}
           <div class="th-actions">
-            ${isAdmin ? '<button type="button" class="th-btn th-retry">↻ Retry publishing</button>' : ""}
+            <button type="button" class="th-btn th-retry">↻ Retry publishing</button>
             <button type="button" class="th-btn th-replace">Upload a different file</button>
           </div>
         </div>`;
@@ -334,6 +382,14 @@
           onStage: (stage) => {
             if (stage === "signing") say("Preparing…");
             if (stage === "committing") say("Checking the file…");
+            // The two publishing legs are slow (the whole file is streamed out
+            // again, twice) and they happen after the progress bar has already
+            // reached 100%. Without a word here it looks frozen at the finish.
+            // Neutral wording on purpose: the student's job is to pick a PDF,
+            // not to learn where it ends up. The archives are named only in the
+            // links that appear once it is actually published.
+            if (stage === "publishing") say("Publishing… this can take a minute.");
+            if (stage === "mirroring") say("Almost done — saving a backup copy…");
           },
           onProgress: (ratio) => {
             const p = Math.round(ratio * 100);
@@ -385,14 +441,26 @@
         rerender();
       });
 
-      // Admin retries. `failed` retries Zenodo (nothing published yet);
+      // Retries. `failed`/`pending` restart at Zenodo (nothing published yet);
       // `partial` retries only the archive.org half, which is why the two are
       // separate buttons rather than one that guesses.
+      //
+      // Restarting at Zenodo carries on into the mirror by itself, the same way
+      // a fresh upload does — stopping at "partial" would ask the user to press
+      // a second button for a step they never asked to split.
       const retry = (target, btn) => {
         btn.disabled = true;
         const original = btn.textContent;
         btn.textContent = "Publishing…";
         post("/api/thesis-publish", { projectKey: ctx.projectKey, kind, target })
+          .then((res) => {
+            if (target !== "zenodo") return res;
+            btn.textContent = "Mirroring…";
+            return post("/api/thesis-publish", { projectKey: ctx.projectKey, kind, target: "ia" })
+              // The DOI is live either way; a failed mirror leaves "partial",
+              // which renders its own retry button.
+              .catch(() => res);
+          })
           .then((res) => {
             docs[kind] = res.doc || docs[kind];
             rerender();
@@ -485,7 +553,7 @@
       if (status === "pending" || status === "publishing") {
         return `<div class="pd-detail pd-detail-doc">
             ${label}
-            <span class="pd-detail-val pd-doc-waiting">${status === "publishing" ? "Publishing…" : "Waiting for admin approval"}</span>
+            <span class="pd-detail-val pd-doc-waiting">${status === "publishing" ? "Publishing…" : "Uploaded — open the editor to publish it"}</span>
           </div>`;
       }
 
@@ -522,14 +590,14 @@
     });
   }
 
-  /* ── Admin approvals queue ────────────────────────────────────────────
-   * The gate the whole design turns on. Without this list nothing a student
-   * uploads can ever be published, because publish/preview/reject are admin
-   * endpoints with no other caller.
+  /* ── Admin queue ──────────────────────────────────────────────────────
+   * No longer a gate: teams publish their own documents the moment they upload
+   * them. What lands here is what did not make it out — a publish that failed,
+   * a mirror still missing, an upload whose tab was closed before publishing
+   * started — plus Reject, which is now a cleanup tool rather than a veto.
    */
 
-  // Every project carrying a document that needs an admin: awaiting approval,
-  // half-published, or failed on the way out.
+  // Every project carrying a document that stopped somewhere on the way out.
   function pendingList(projects) {
     const out = [];
     (projects || []).forEach((p) => {
@@ -550,7 +618,7 @@
     const meta = KINDS[kind];
     const status = doc.status;
     const chip = {
-      pending: '<span class="th-chip th-warn">Awaiting approval</span>',
+      pending: '<span class="th-chip th-warn">Not published yet</span>',
       publishing: '<span class="th-chip th-warn">Publishing…</span>',
       partial: '<span class="th-chip th-warn">Mirror pending</span>',
       failed: '<span class="th-chip th-err">Failed</span>',
@@ -561,7 +629,7 @@
     const actions = [];
     if (status === "pending") {
       actions.push('<button type="button" class="th-btn th-q-preview">Preview PDF</button>');
-      actions.push('<button type="button" class="th-btn th-q-primary th-q-publish" data-target="zenodo">Approve &amp; publish</button>');
+      actions.push('<button type="button" class="th-btn th-q-primary th-q-publish" data-target="zenodo">Publish now</button>');
       actions.push('<button type="button" class="th-btn th-q-danger th-q-reject">Reject</button>');
     } else if (status === "partial") {
       actions.push('<button type="button" class="th-btn th-q-preview">Preview PDF</button>');
@@ -601,8 +669,8 @@
     }
     host.hidden = false;
     host.innerHTML = `<div class="th-q-head-row">
-        <h3 class="th-q-title">Books &amp; proposals awaiting approval <span class="pending-badge">${items.length}</span></h3>
-        <p class="th-q-note">Nothing reaches Zenodo or archive.org until you approve it — and publishing cannot be undone.</p>
+        <h3 class="th-q-title">Books &amp; proposals that need attention <span class="pending-badge">${items.length}</span></h3>
+        <p class="th-q-note">Teams publish their own documents now. These are the ones that stopped on the way out — publishing is permanent once it goes through.</p>
       </div>
       <div class="th-q-list">${items.map(queueCardHtml).join("")}</div>`;
 

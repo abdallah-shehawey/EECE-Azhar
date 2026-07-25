@@ -3,6 +3,11 @@
  * Two kinds of messages:
  *   { type: "contact",    name, email, message }      → a visitor complaint/message
  *   { type: "submission", name, kind }                → someone submitted/needs approval
+ *   { type: "document",   name, kind }                → a book/proposal was uploaded
+ *
+ * "document" is separate from "submission" precisely because it is NOT a request
+ * for approval — project documents publish themselves. Folding it into
+ * "submission" would send the admin to an approvals screen with nothing to do.
  *
  * Requires env var RESEND_API_KEY (Vercel → Settings → Environment Variables).
  * Free Resend tier sends from onboarding@resend.dev to the account owner's email,
@@ -36,6 +41,13 @@ export default async function handler(req, res) {
         <p><strong>Email:</strong> ${esc(email) || "—"}</p>
         <p><strong>Message:</strong></p>
         <p style="white-space:pre-wrap">${esc(message)}</p>`;
+    } else if (type === "document") {
+      subject = `📕 ${kind || "A document"} uploaded — EECE 2026`;
+      html = `
+        <h2>A project document was uploaded</h2>
+        <p><strong>${esc(name) || "Someone"}</strong> uploaded the ${esc(kind) || "document"}.</p>
+        <p>It publishes itself — nothing to approve. Check
+        <em>Books &amp; proposals that need attention</em> only if it reports a failure.</p>`;
     } else if (type === "submission") {
       subject = `🆕 New ${kind || "submission"} awaiting approval — EECE 2026`;
       html = `

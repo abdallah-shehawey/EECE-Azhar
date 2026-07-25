@@ -129,12 +129,18 @@ async function publish({ project, doc, kind, stream, size }) {
 
   // 2. File. The bucket API takes a raw PUT with no multipart wrapper, which is
   // why we can stream: duplex:'half' is required by Node for a stream body.
+  //
+  // The content type MUST be application/octet-stream. Zenodo's bucket endpoint
+  // accepts nothing else and answers 415 "Invalid 'Content-Type' header" — being
+  // honest and sending application/pdf is exactly what breaks it. The file is
+  // still stored and served as a PDF; this header describes the transfer, not
+  // the document.
   const fileName = doc.fileName.replace(/[^\w.\- ]+/g, '_');
   const put = await fetch(`${bucket}/${encodeURIComponent(fileName)}`, {
     method: 'PUT',
     headers: {
       Authorization: `Bearer ${TOKEN()}`,
-      'Content-Type': 'application/pdf',
+      'Content-Type': 'application/octet-stream',
       ...(size ? { 'Content-Length': String(size) } : {}),
     },
     body: stream,
