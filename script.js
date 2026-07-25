@@ -3395,6 +3395,10 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
     // …and so does the history pane, if it's covering the card.
     const pane = overlay.querySelector(".pd-hist-pane");
     if (pane && !pane.hidden) return closeHistory();
+    // An open popover — the document download picker — is closed by the browser
+    // on this same Escape. Without this the card goes with it, and one keypress
+    // undoes two things the reader only asked to undo one of.
+    if (overlay.querySelector("[popover]:popover-open")) return;
     close();
   };
   window.addEventListener("popstate", onPop);
