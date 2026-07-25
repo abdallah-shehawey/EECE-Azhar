@@ -46,13 +46,17 @@ const POLICY = [
     MaxAgeSeconds: 3600,
   },
   {
-    // The NEW (web/, Next.js) rewrite: EVERY visitor's browser reads
-    // manifest.json + shards straight from R2 — this is the primary public
-    // read path there, not an upload edge case (Rewrite-architecture-plan.md
-    // §5.1). GET-only for now; the image-upload pipeline (phase 5 there)
-    // will need its own PUT origins added here once it lands.
+    // The consolidated site (repo root, since the old vanilla frontend and
+    // the Next.js/Firestore/R2 backend merged into one app): EVERY visitor's
+    // browser reads manifest.json + shards straight from R2 — this is the
+    // primary public read path (Rewrite-architecture-plan.md §5.1), from
+    // script.js now too, not just the old Next.js pages. GET-only.
+    // Rule 1 above already covers eece-azhar/eece57-azhar/azhar-engineers
+    // for GET (it allows PUT+GET), so this rule only needs to add the
+    // origins Rule 1 doesn't have.
     AllowedOrigins: [
       'https://azhar-engineers.vercel.app',
+      'https://azhar-engineers-lake.vercel.app',
       'http://localhost:3000',
     ],
     AllowedMethods: ['GET'],
