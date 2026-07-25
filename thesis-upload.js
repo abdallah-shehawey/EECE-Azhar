@@ -62,6 +62,8 @@
     proposal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13h6M9 17h4"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><path d="M12 3v13"/></svg>',
+    open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
+    download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><path d="M12 15V3"/></svg>',
   };
 
   // Documents whose archive.org mirror has already been retried automatically in
@@ -85,10 +87,30 @@
   const statusOf = (project, kind) => docOf(project, kind).status || "none";
   const isLive = (d) => !!d && (d.status === "published" || d.status === "partial");
 
-  // Best public link for a document: the DOI if it has one, otherwise whichever
-  // archive answered.
-  const publicHref = (d) =>
-    (d && d.doi ? "https://doi.org/" + d.doi : (d && (d.zenodoUrl || d.archiveUrl))) || "";
+  // Where "Open" goes: archive.org first, because its details page reads the PDF
+  // in the browser — one click and the book is on screen. A DOI or a Zenodo
+  // record is a landing page you still have to click through, so they are the
+  // fallbacks, in that order, for a document whose mirror hasn't landed yet.
+  const openHref = (d) =>
+    (d && (d.archiveUrl || d.zenodoUrl || (d.doi ? "https://doi.org/" + d.doi : ""))) || "";
+
+  // Both download sources, in preference order, skipping whichever is missing.
+  // Two copies exist precisely so that one of them being down is survivable —
+  // hiding the second one behind "whichever we like best" throws that away, and
+  // the day Zenodo is slow is exactly the day someone needs the mirror.
+  const downloadSources = (d) => {
+    if (!d) return [];
+    return [
+      { label: "From Zenodo", href: d.downloadUrl || "" },
+      // Older records were published before archiveDownloadUrl was stored; the
+      // details page still gets them to the file in one more click.
+      { label: "From archive.org", href: d.archiveDownloadUrl || d.archiveUrl || "" },
+    ].filter((s) => s.href);
+  };
+
+  // Best single public link for a document — the grid chip, where there is room
+  // for exactly one. Same preference as Open.
+  const publicHref = openHref;
 
   // portal.js already builds the Bearer header for /api/upload; reuse it rather
   // than growing a second way to authenticate.
@@ -556,12 +578,35 @@
       const label = `<span class="pd-detail-icon">${ICON[kind]}</span>
         <span class="pd-detail-label">${esc(meta.short)}</span>`;
 
+      // Two actions, not four links. Whoever opens this card wants to read the
+      // book or keep a copy of it; DOI, Zenodo and archive.org are answers to a
+      // question they never asked, and four chips on one row read as a form.
+      //
+      // The DOI still travels with the row — as the link's title, where a
+      // citation can be copied from without spending a chip on it.
       if (isLive(d)) {
         const links = [];
-        if (d.doi) links.push(`<a href="https://doi.org/${esc(d.doi)}" target="_blank" rel="noopener noreferrer" class="pd-doc-link is-doi">DOI ${esc(d.doi)}</a>`);
-        if (d.downloadUrl) links.push(`<a href="${esc(d.downloadUrl)}" target="_blank" rel="noopener noreferrer" class="pd-doc-link">Download PDF</a>`);
-        if (d.zenodoUrl) links.push(`<a href="${esc(d.zenodoUrl)}" target="_blank" rel="noopener noreferrer" class="pd-doc-link">Zenodo</a>`);
-        if (d.archiveUrl) links.push(`<a href="${esc(d.archiveUrl)}" target="_blank" rel="noopener noreferrer" class="pd-doc-link">archive.org</a>`);
+        const cite = d.doi ? ` title="DOI ${esc(d.doi)}"` : "";
+        if (openHref(d)) {
+          links.push(`<a href="${esc(openHref(d))}" target="_blank" rel="noopener noreferrer" class="pd-doc-link is-open"${cite}>${ICON.open}<span>Open</span></a>`);
+        }
+
+        // One source: a plain chip, because a menu with a single item is a menu
+        // that wastes a click. Two: a <details> — no JavaScript to bind, which
+        // matters because this HTML is injected into a card that script.js
+        // rebuilds whenever the project data changes.
+        const sources = downloadSources(d);
+        if (sources.length === 1) {
+          links.push(`<a href="${esc(sources[0].href)}" target="_blank" rel="noopener noreferrer" class="pd-doc-link"${cite}>${ICON.download}<span>Download</span></a>`);
+        } else if (sources.length > 1) {
+          links.push(`<details class="pd-doc-menu">
+              <summary class="pd-doc-link"${cite}>${ICON.download}<span>Download</span></summary>
+              <div class="pd-doc-menu-list">
+                ${sources.map((s) => `<a href="${esc(s.href)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join("")}
+              </div>
+            </details>`);
+        }
+
         return `<div class="pd-detail pd-detail-doc">
             ${label}
             <span class="pd-doc-links">${links.join("")}</span>

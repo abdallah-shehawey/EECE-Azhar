@@ -6117,6 +6117,69 @@ button.fp-edit {
 }
 .pd-doc-link:hover { background: rgba(34, 211, 238, 0.18); border-color: rgba(34, 211, 238, 0.45); }
 .pd-doc-link.is-doi { font-weight: 700; }
+
+/* Open / Download chips: icon + word on one baseline. */
+.pd-doc-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.32rem;
+    white-space: nowrap;
+}
+.pd-doc-link svg { width: 13px; height: 13px; flex: 0 0 auto; }
+.pd-doc-link.is-open {
+    color: #0b1220;
+    background: var(--accent, #22d3ee);
+    border-color: transparent;
+    font-weight: 700;
+}
+.pd-doc-link.is-open:hover { background: #67e8f9; border-color: transparent; }
+
+/* Download source picker. <details> so it needs no JS: the card this lives in is
+   re-rendered from a string whenever project data changes, and any listener
+   bound to the old node would be thrown away with it. */
+.pd-doc-menu { position: relative; display: inline-block; }
+.pd-doc-menu > summary { cursor: pointer; list-style: none; }
+.pd-doc-menu > summary::-webkit-details-marker { display: none; }
+.pd-doc-menu > summary::after {
+    content: "";
+    width: 0; height: 0;
+    margin-left: 0.1rem;
+    border-left: 3.5px solid transparent;
+    border-right: 3.5px solid transparent;
+    border-top: 4px solid currentColor;
+    opacity: 0.8;
+}
+.pd-doc-menu[open] > summary::after { transform: rotate(180deg); }
+.pd-doc-menu-list {
+    position: absolute;
+    z-index: 40;
+    top: calc(100% + 0.3rem);
+    left: 0;
+    min-width: max(100%, 9.5rem);
+    display: flex;
+    flex-direction: column;
+    padding: 0.25rem;
+    gap: 0.1rem;
+    border-radius: 0.6rem;
+    background: rgba(9, 16, 28, 0.97);
+    border: 1px solid rgba(34, 211, 238, 0.28);
+    box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5);
+}
+.pd-doc-menu-list a {
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-decoration: none;
+    color: var(--accent-light, #a5f3fc);
+    padding: 0.32rem 0.5rem;
+    border-radius: 0.4rem;
+    white-space: nowrap;
+}
+.pd-doc-menu-list a:hover { background: rgba(34, 211, 238, 0.16); }
+/* The menu opens over the row below it; on a narrow screen there may be nothing
+   to the right, so pin it to the right edge instead of overflowing the card. */
+@media (max-width: 480px) {
+    .pd-doc-menu-list { left: auto; right: 0; }
+}
 .pd-doc-waiting { color: var(--text-muted); font-weight: 500; font-style: italic; }
 
 /* The add button. Sized to the row it lives in — it is one line of a details

@@ -100,6 +100,9 @@ async function handler(req, res) {
       await patchDoc(projectKey, kind, {
         archiveIdentifier: result.archiveIdentifier,
         archiveUrl: result.archiveUrl,
+        // Kept, not recomputed later: the stored file name is sanitised at
+        // upload time and the client has no way to reproduce that rule.
+        archiveDownloadUrl: result.archiveDownloadUrl || '',
         status: 'published',
         error: '',
       });
