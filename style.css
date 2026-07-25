@@ -6134,54 +6134,91 @@ button.fp-edit {
 }
 .pd-doc-link.is-open:hover { background: #67e8f9; border-color: transparent; }
 
-/* Download source picker. <details> so it needs no JS: the card this lives in is
-   re-rendered from a string whenever project data changes, and any listener
-   bound to the old node would be thrown away with it.
+/* ── The "Download from…" picker ─────────────────────────────────────────
+   Two copies of every document exist so that one of them being down is
+   survivable, so the reader gets to choose which mirror to pull from.
 
-   It expands IN FLOW rather than floating over the row. The whole thing sits
-   inside .pd-body, which is overflow-y:auto — and an overflow that is not
-   `visible` on one axis computes to `auto` on the other, so an absolutely
-   positioned panel would be clipped by the scroll box the moment the row sat
-   near its bottom edge. Pushing the row taller can never be clipped. */
-.pd-doc-menu {
-    display: inline-flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.3rem;
-}
-.pd-doc-menu > summary { cursor: pointer; list-style: none; }
-.pd-doc-menu > summary::-webkit-details-marker { display: none; }
-.pd-doc-menu > summary::after {
+   It is a POPOVER, not an absolutely positioned panel. This row sits inside
+   .pd-body, which is overflow-y:auto — and an overflow that is not `visible` on
+   one axis computes to `auto` on the other, so a normal-flow panel is clipped by
+   that scroll box the moment its row is near the bottom edge. The top layer is
+   above every ancestor's overflow, and it is what makes the floating look safe
+   here. */
+.pd-doc-dl { cursor: pointer; font-family: inherit; }
+.pd-doc-dl::after {
     content: "";
     width: 0; height: 0;
-    margin-left: 0.1rem;
     border-left: 3.5px solid transparent;
     border-right: 3.5px solid transparent;
     border-top: 4px solid currentColor;
-    opacity: 0.8;
+    opacity: 0.75;
 }
-.pd-doc-menu[open] > summary::after { transform: rotate(180deg); }
 .pd-doc-menu-list {
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 0.3rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.3rem;
+    border-radius: 0.65rem;
+    background: rgba(9, 16, 28, 0.98);
+    border: 1px solid rgba(34, 211, 238, 0.3);
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
 }
 .pd-doc-menu-list a {
-    font-size: 0.72rem;
+    font-size: 0.75rem;
     font-weight: 600;
     text-decoration: none;
     color: var(--accent-light, #a5f3fc);
-    padding: 0.18rem 0.55rem;
-    border-radius: 999px;
+    padding: 0.36rem 0.6rem;
+    border-radius: 0.45rem;
     white-space: nowrap;
-    background: rgba(34, 211, 238, 0.09);
-    border: 1px dashed rgba(34, 211, 238, 0.3);
-    transition: background 0.2s ease, border-color 0.2s ease;
 }
-.pd-doc-menu-list a:hover { background: rgba(34, 211, 238, 0.2); border-color: rgba(34, 211, 238, 0.55); }
-/* Dashed borders, so the two sources read as choices belonging to the solid
-   Download chip beside them rather than as two more actions in the row. */
-.pd-doc-menu[open] > summary { background: rgba(34, 211, 238, 0.2); border-color: rgba(34, 211, 238, 0.45); }
+.pd-doc-menu-list a:hover { background: rgba(34, 211, 238, 0.16); }
+
+/* Where the panel goes. Two tiers, because anchor positioning has shipped in
+   fewer browsers than popover itself:
+     · with anchors  → pinned under the button it belongs to;
+     · without       → a small sheet at the bottom of the viewport, which is a
+                       normal shape for a two-item chooser and never lands
+                       somewhere arbitrary. */
+.pd-doc-menu-list:popover-open {
+    position: fixed;
+    inset: auto;
+    left: 50%;
+    bottom: 1.5rem;
+    transform: translateX(-50%);
+    margin: 0;
+}
+@supports (anchor-name: --a) {
+    .pd-doc-menu-list:popover-open {
+        position-area: bottom span-right;
+        left: auto;
+        bottom: auto;
+        transform: none;
+        margin-top: 0.3rem;
+    }
+}
+/* A browser too old for popover renders the panel inline and permanently open,
+   and its button does nothing. Hide the button and let the two sources sit in
+   the row as plain chips: the download must stay reachable, and an always-open
+   panel is only ugly, while a dead button is broken. */
+@supports not selector(:popover-open) {
+    .pd-doc-dl { display: none; }
+    .pd-doc-menu-list {
+        display: inline-flex;
+        flex-direction: row;
+        gap: 0.3rem;
+        padding: 0;
+        background: none;
+        border: 0;
+        box-shadow: none;
+    }
+    .pd-doc-menu-list a {
+        padding: 0.18rem 0.55rem;
+        border-radius: 999px;
+        background: rgba(34, 211, 238, 0.09);
+        border: 1px solid rgba(34, 211, 238, 0.18);
+    }
+}
 .pd-doc-waiting { color: var(--text-muted); font-weight: 500; font-style: italic; }
 
 /* The add button. Sized to the row it lives in — it is one line of a details

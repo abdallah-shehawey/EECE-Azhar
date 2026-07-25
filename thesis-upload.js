@@ -592,19 +592,27 @@
         }
 
         // One source: a plain chip, because a menu with a single item is a menu
-        // that wastes a click. Two: a <details> — no JavaScript to bind, which
-        // matters because this HTML is injected into a card that script.js
-        // rebuilds whenever the project data changes.
+        // that wastes a click.
+        //
+        // Two: a popover. Not a <details>, and not an absolutely positioned
+        // panel — this row lives inside .pd-body, which is overflow-y:auto, so
+        // anything positioned in normal flow is clipped by that scroll box the
+        // moment the row sits near its bottom edge. A popover renders in the top
+        // layer, above every ancestor's overflow, and brings light-dismiss and
+        // Escape with it. popovertarget means there is still no listener to
+        // bind, which matters: script.js rebuilds this card from a string
+        // whenever the project data changes.
         const sources = downloadSources(d);
         if (sources.length === 1) {
           links.push(`<a href="${esc(sources[0].href)}" target="_blank" rel="noopener noreferrer" class="pd-doc-link"${cite}>${ICON.download}<span>Download</span></a>`);
         } else if (sources.length > 1) {
-          links.push(`<details class="pd-doc-menu">
-              <summary class="pd-doc-link"${cite}>${ICON.download}<span>Download</span></summary>
-              <div class="pd-doc-menu-list">
-                ${sources.map((s) => `<a href="${esc(s.href)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join("")}
-              </div>
-            </details>`);
+          // Stable per document, and unique on a page that can only ever show
+          // one project's card at a time.
+          const menuId = `dl-${String(project && project._key || "p").replace(/[^\w-]/g, "")}-${kind}`;
+          links.push(`<button type="button" class="pd-doc-link pd-doc-dl" popovertarget="${menuId}" style="anchor-name:--${menuId}"${cite}>${ICON.download}<span>Download</span></button>
+            <div id="${menuId}" popover class="pd-doc-menu-list" style="position-anchor:--${menuId}">
+              ${sources.map((s) => `<a href="${esc(s.href)}" target="_blank" rel="noopener noreferrer">${esc(s.label)}</a>`).join("")}
+            </div>`);
         }
 
         return `<div class="pd-detail pd-detail-doc">
