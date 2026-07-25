@@ -1,0 +1,136 @@
+rules_version = '2';
+
+// Rewrite-architecture-plan.md §6. Deployed from the repo, never edited in
+// the console. Every rule here has a matching test in tests/rules.test.ts —
+// a rules change with no accompanying test is not done (§6, last line).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---- helpers ------------------------------------------------------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    // Mirrors the old RTDB rule set (database.rules.json): a hardcoded owner
+    // email, OR — the forward-looking path — profiles/{uid}.isAdmin. Both
+    // must agree, exactly like api/_lib/auth.js::isAdminByUidOrEmail did.
+    function isAdmin() {
+      return signedIn() && (
+        request.auth.token.email == 'shehawey9@gmail.com' ||
+        (exists(/databases/$(database)/documents/profiles/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/profiles/$(request.auth.uid)).data.isAdmin == true)
+      );
+    }
+
+    function affectedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    function onlyChanges(allowed) {
+      return affectedKeys().hasOnly(allowed);
+    }
+
+    // ---- departments — Faculty-scope-spec.md §3.4 ----------------------
+
+    match /departments/{deptId} {
+      allow read: if true;
+      allow create: if isAdmin() && request.resource.data.id == deptId;
+      // id is immutable; there is no delete rule at all (archive via active:false).
+      allow update: if isAdmin() && request.resource.data.id == resource.data.id;
+      allow delete: if false;
+    }
+
+    // ---- students --------------------------------------------------------
+
+    match /students/{studentId} {
+      allow read: if true;
+      allow create: if isAdmin();
+      allow delete: if isAdmin();
+
+      // Two ways to write an existing student doc:
+      //  1. Admin — unrestricted.
+      //  2. The record's own claimed owner — but only self-service fields.
+      //     Structural fields (gender/department/classYear/sortOrder/slug/
+      //     email/ownerUid/claimed/createdAt) move a record between shards
+      //     or its identity, and stay admin-only — same boundary the
+      //     publish pipeline assumes when it shards by (gender, year, dept).
+      allow update: if isAdmin() || (
+        signedIn() &&
+        resource.data.ownerUid == request.auth.uid &&
+        onlyChanges(['name', 'photo', 'cover', 'color', 'skills', 'social', 'tracks', 'updatedAt'])
+      );
+
+      // Self-claim: a signed-in user may set ownerUid on an UNCLAIMED record
+      // that lists their own auth email, exactly once. Mirrors the old
+      // students/$sid/ownerUid RTDB rule.
+      allow update: if signedIn() &&
+        resource.data.claimed != true &&
+        resource.data.email == request.auth.token.email &&
+        onlyChanges(['ownerUid', 'claimed', 'updatedAt']) &&
+        request.resource.data.ownerUid == request.auth.uid &&
+        request.resource.data.claimed == true;
+    }
+
+    // ---- projects ----------------------------------------------------
+
+    match /projects/{projectId} {
+      allow read: if true;
+      allow create: if isAdmin();
+      allow delete: if isAdmin();
+
+      allow update: if isAdmin() || (
+        signedIn() &&
+        request.auth.uid in resource.data.memberUids &&
+        // thesis/proposal are world-readable but written exclusively by the
+        // server (Admin SDK) — a team member's update must leave them alone.
+        request.resource.data.get('thesis', null) == resource.data.get('thesis', null) &&
+        request.resource.data.get('proposal', null) == resource.data.get('proposal', null) &&
+        // Structural fields stay admin-only, same reasoning as students.
+        onlyChanges([
+          'name', 'category', 'icon', 'description', 'repo', 'supervisor',
+          'tracks', 'team', 'memberUids', 'memberStudentIds', 'updatedAt'
+        ])
+      );
+    }
+
+    // ---- profiles — account -> student claim pointer -------------------
+
+    match /profiles/{uid} {
+      allow read: if true;
+      allow create: if signedIn() && uid == request.auth.uid &&
+        request.resource.data.uid == request.auth.uid &&
+        request.resource.data.get('isAdmin', false) == false;
+      allow update: if isAdmin() || (
+        signedIn() && uid == request.auth.uid &&
+        onlyChanges(['studentId', 'updatedAt'])
+      );
+      allow delete: if isAdmin();
+    }
+
+    // ---- pending — submissions awaiting admin approval ------------------
+
+    match /pending/{pendingId} {
+      allow read: if isAdmin() ||
+        (signedIn() && resource.data.submittedByUid == request.auth.uid);
+      allow create: if signedIn() &&
+        request.resource.data.submittedByUid == request.auth.uid &&
+        request.resource.data.status == 'pending';
+      // Only the admin resolves (approve/reject) a submission.
+      allow update: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // ---- projectAudit — append-only, tamper-evident ---------------------
+
+    match /projectAudit/{projectId}/entries/{entryId} {
+      allow read: if isAdmin();
+      allow create: if signedIn() &&
+        request.resource.data.uid == request.auth.uid &&
+        (isAdmin() ||
+          request.auth.uid in
+            get(/databases/$(database)/documents/projects/$(projectId)).data.memberUids);
+      allow update, delete: if false;
+    }
+  }
+}

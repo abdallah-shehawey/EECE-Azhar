@@ -1,0 +1,69 @@
+// The R2 read-path shapes — Rewrite-architecture-plan.md §5.1/§5.2. These are
+// NOT the Firestore schema (lib/schema.ts): they're the derived, static
+// projection the public site actually reads. Nothing on the read path may
+// import lib/schema.ts or touch Firestore.
+import type { Department, Gender } from "./schema";
+
+export interface ManifestCohortEntry {
+  n: number; // live count, recomputed every publish run — self-healing
+  rev: number; // monotonic per-shard cache-buster, incremented only when that shard is rewritten
+}
+
+export interface Manifest {
+  generatedAt: number;
+  departments: Department[]; // active AND inactive — old records still need a display name
+  // Every classYear this faculty has ever seen. Grows by ~1/year; bounds the
+  // (gender x classYear x department) universe the publisher recomputes
+  // counts over, so that stays cheap instead of a full collection scan.
+  classYears: string[];
+  cohorts: Record<Gender, Record<string, Record<string, ManifestCohortEntry>>>;
+}
+
+export function emptyManifest(): Manifest {
+  return { generatedAt: 0, departments: [], classYears: [], cohorts: { male: {}, female: {} } };
+}
+
+// index/{gender}/{classYear}/{deptId}.json — card-level only.
+export interface StudentCard {
+  id: string;
+  name: string;
+  slug: string;
+  photo?: string;
+  department: string;
+  tracks: string[];
+  color?: string;
+}
+
+// projects/{gender}/{classYear}/{deptId}.json
+export interface ProjectCard {
+  id: string;
+  name: string;
+  slug: string;
+  category: string;
+  icon?: string;
+  department: string;
+  tracks: string[];
+  memberCount: number;
+  // content-plan.md §4.6 — render the 📄 badge only when a book is actually
+  // live (published or partial — Zenodo's DOI already resolves either way).
+  // Never render a "no thesis" placeholder: no badge, no gap, no shaming.
+  hasThesis: boolean;
+}
+
+// search/{gender}.json — lazy-loaded on first search keystroke, never on page load.
+export interface SearchEntry {
+  id: string;
+  name: string;
+  dept: string;
+  year: string;
+}
+
+export interface CohortScope {
+  gender: Gender;
+  classYear: string;
+  department: string;
+}
+
+export function scopeKey(s: CohortScope): string {
+  return `${s.gender}_${s.classYear}_${s.department}`;
+}

@@ -1,0 +1,307 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, type Firestore } from "firebase/firestore";
+
+let testEnv: RulesTestEnvironment;
+
+beforeAll(async () => {
+  testEnv = await initializeTestEnvironment({
+    projectId: "eece-azhar-rules-test",
+    firestore: {
+      rules: readFileSync(path.join(__dirname, "..", "firestore.rules"), "utf8"),
+    },
+  });
+});
+
+afterAll(async () => {
+  await testEnv.cleanup();
+});
+
+beforeEach(async () => {
+  await testEnv.clearFirestore();
+});
+
+async function seed(fn: (db: Firestore) => Promise<void>) {
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    await fn(ctx.firestore() as unknown as Firestore);
+  });
+}
+
+const ADMIN_EMAIL = "shehawey9@gmail.com";
+
+describe("departments", () => {
+  it("public read works unauthenticated", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "departments/ece"), { id: "ece", active: true });
+    });
+    const anon = testEnv.unauthenticatedContext();
+    await assertSucceeds(getDoc(doc(anon.firestore(), "departments/ece")));
+  });
+
+  it("a non-admin cannot create a department", async () => {
+    const alice = testEnv.authenticatedContext("alice");
+    await assertFails(
+      setDoc(doc(alice.firestore(), "departments/cse"), { id: "cse", active: true })
+    );
+  });
+
+  it("id is immutable on update, even for the admin", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "departments/ece"), { id: "ece", active: true, order: 1 });
+    });
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertFails(
+      updateDoc(doc(admin.firestore(), "departments/ece"), { id: "ece-renamed" })
+    );
+    await assertSucceeds(
+      updateDoc(doc(admin.firestore(), "departments/ece"), { order: 2 })
+    );
+  });
+
+  it("has no delete rule at all — not even for the admin", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "departments/ece"), { id: "ece", active: true });
+    });
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertFails(deleteDoc(doc(admin.firestore(), "departments/ece")));
+  });
+});
+
+describe("projects", () => {
+  const projectFixture = {
+    name: "V2X",
+    gender: "male",
+    department: "ece",
+    classYear: "2026",
+    memberUids: { "member-uid": true },
+    thesis: { status: "published", doi: "10.5281/zenodo.1" },
+  };
+
+  it("a non-member cannot write to a project they are not on", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), projectFixture);
+    });
+    const outsider = testEnv.authenticatedContext("outsider-uid");
+    await assertFails(
+      updateDoc(doc(outsider.firestore(), "projects/v2x"), { description: "hijacked" })
+    );
+  });
+
+  it("a team member can edit allowed fields", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), projectFixture);
+    });
+    const member = testEnv.authenticatedContext("member-uid");
+    await assertSucceeds(
+      updateDoc(doc(member.firestore(), "projects/v2x"), { description: "updated by a member" })
+    );
+  });
+
+  it("projects/{id}/thesis rejects a client write, even from a team member", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), projectFixture);
+    });
+    const member = testEnv.authenticatedContext("member-uid");
+    await assertFails(
+      updateDoc(doc(member.firestore(), "projects/v2x"), {
+        thesis: { status: "published", doi: "10.5281/zenodo.HIJACKED" },
+      })
+    );
+  });
+
+  it("the admin may write thesis", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), projectFixture);
+    });
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertSucceeds(
+      updateDoc(doc(admin.firestore(), "projects/v2x"), {
+        thesis: { status: "published", doi: "10.5281/zenodo.2" },
+      })
+    );
+  });
+});
+
+describe("students — self-claim", () => {
+  const unclaimed = {
+    name: "Tasneem Muhammad",
+    email: "tasneem@example.com",
+    claimed: false,
+    gender: "female",
+    department: "ece",
+    classYear: "2026",
+  };
+
+  it("a signed-in user whose email matches may claim an unclaimed record once", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/s1"), unclaimed);
+    });
+    const tasneem = testEnv.authenticatedContext("tasneem-uid", { email: "tasneem@example.com" });
+    await assertSucceeds(
+      updateDoc(doc(tasneem.firestore(), "students/s1"), {
+        ownerUid: "tasneem-uid",
+        claimed: true,
+      })
+    );
+  });
+
+  it("a second claim attempt on an already-claimed record fails", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/s1"), {
+        ...unclaimed,
+        claimed: true,
+        ownerUid: "tasneem-uid",
+      });
+    });
+    const impostor = testEnv.authenticatedContext("impostor-uid", { email: "tasneem@example.com" });
+    await assertFails(
+      updateDoc(doc(impostor.firestore(), "students/s1"), {
+        ownerUid: "impostor-uid",
+        claimed: true,
+      })
+    );
+  });
+
+  it("a mismatched email cannot claim the record", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/s1"), unclaimed);
+    });
+    const stranger = testEnv.authenticatedContext("stranger-uid", { email: "someone-else@example.com" });
+    await assertFails(
+      updateDoc(doc(stranger.firestore(), "students/s1"), {
+        ownerUid: "stranger-uid",
+        claimed: true,
+      })
+    );
+  });
+
+  it("the claimed owner may edit self-service fields but not gender/department", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/s1"), {
+        ...unclaimed,
+        claimed: true,
+        ownerUid: "tasneem-uid",
+      });
+    });
+    const tasneem = testEnv.authenticatedContext("tasneem-uid");
+    await assertSucceeds(
+      updateDoc(doc(tasneem.firestore(), "students/s1"), { skills: ["Python"] })
+    );
+    await assertFails(
+      updateDoc(doc(tasneem.firestore(), "students/s1"), { department: "cse" })
+    );
+  });
+});
+
+describe("pending", () => {
+  it("a signed-in user may create their own submission", async () => {
+    const alice = testEnv.authenticatedContext("alice-uid");
+    await assertSucceeds(
+      setDoc(doc(alice.firestore(), "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        payload: {},
+      })
+    );
+  });
+
+  it("a user cannot create a submission claiming to be someone else", async () => {
+    const alice = testEnv.authenticatedContext("alice-uid");
+    await assertFails(
+      setDoc(doc(alice.firestore(), "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "someone-else-uid",
+        payload: {},
+      })
+    );
+  });
+
+  it("a user cannot read someone else's pending submission", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        payload: {},
+      });
+    });
+    const bob = testEnv.authenticatedContext("bob-uid");
+    await assertFails(getDoc(doc(bob.firestore(), "pending/p1")));
+  });
+
+  it("the admin can read and resolve any submission", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        payload: {},
+      });
+    });
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertSucceeds(getDoc(doc(admin.firestore(), "pending/p1")));
+    await assertSucceeds(
+      updateDoc(doc(admin.firestore(), "pending/p1"), { status: "approved" })
+    );
+  });
+});
+
+describe("projectAudit — append-only", () => {
+  it("a project member may append an entry with their own uid", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), { memberUids: { "member-uid": true } });
+    });
+    const member = testEnv.authenticatedContext("member-uid");
+    await assertSucceeds(
+      setDoc(doc(member.firestore(), "projectAudit/v2x/entries/e1"), {
+        at: Date.now(),
+        uid: "member-uid",
+        action: "edit",
+      })
+    );
+  });
+
+  it("a non-member cannot append an entry", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), { memberUids: { "member-uid": true } });
+    });
+    const outsider = testEnv.authenticatedContext("outsider-uid");
+    await assertFails(
+      setDoc(doc(outsider.firestore(), "projectAudit/v2x/entries/e1"), {
+        at: Date.now(),
+        uid: "outsider-uid",
+        action: "edit",
+      })
+    );
+  });
+
+  it("nobody may edit or delete an existing entry", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), { memberUids: { "member-uid": true } });
+      await setDoc(doc(db, "projectAudit/v2x/entries/e1"), {
+        at: Date.now(),
+        uid: "member-uid",
+        action: "edit",
+      });
+    });
+    const member = testEnv.authenticatedContext("member-uid");
+    await assertFails(
+      updateDoc(doc(member.firestore(), "projectAudit/v2x/entries/e1"), { action: "approve" })
+    );
+    await assertFails(deleteDoc(doc(member.firestore(), "projectAudit/v2x/entries/e1")));
+
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertFails(
+      updateDoc(doc(admin.firestore(), "projectAudit/v2x/entries/e1"), { action: "approve" })
+    );
+  });
+});

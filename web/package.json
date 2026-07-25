@@ -1,0 +1,45 @@
+{
+  "name": "web",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "eslint",
+    "emu": "firebase emulators:start --import=./seed --export-on-exit",
+    "seed": "tsx scripts/seed.ts",
+    "seed:scale": "tsx scripts/seed.ts --scale=5000",
+    "rules:test": "firebase emulators:exec --only firestore \"vitest run rules\"",
+    "migrate:rtdb-to-firestore": "tsx scripts/migrate-rtdb-to-firestore.ts",
+    "deploy:indexes": "tsx scripts/deploy-indexes.ts",
+    "publish:all": "tsx scripts/publish.ts --scope=all",
+    "budget": "tsx scripts/budget-check.ts",
+    "e2e": "tsx scripts/run-e2e.ts"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1095.0",
+    "@aws-sdk/s3-request-presigner": "^3.1095.0",
+    "firebase": "^12.16.0",
+    "firebase-admin": "^14.2.0",
+    "next": "16.2.11",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.1",
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^20",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "16.2.11",
+    "firebase-tools": "^15.24.0",
+    "playwright": "^1.62.0",
+    "tailwindcss": "^4",
+    "tsx": "^4.23.1",
+    "typescript": "^5",
+    "vitest": "^4.1.10"
+  }
+}

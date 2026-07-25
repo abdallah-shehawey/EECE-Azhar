@@ -1,0 +1,184 @@
+// Firestore data model — Rewrite-architecture-plan.md §4.
+//
+// All document ids are opaque auto-ids (§4.1) except `departments`, whose id
+// IS its slug (§4.1, Faculty-scope-spec.md §3.4). Nothing about a record's
+// identity may be derivable from its id — that is the specific mistake the
+// old RTDB key scheme made (`0007_AhmedAbdulhameed`) and the reason this
+// rewrite exists.
+//
+// `students` is the merged, canonical profile: the old site kept a thin
+// RTDB `students/{sid}` card and overlaid a richer `profiles/{uid}` record
+// at READ time when a profile was "live" (mergeStudentSources() in
+// script.js). That merge happens once, at MIGRATION time, into a single
+// `students` doc here — the read path must never reconcile two sources.
+// `profiles/{uid}` in the new schema is only the claim pointer.
+
+export type Gender = "male" | "female";
+
+export interface SocialLinks {
+  github?: string;
+  linkedin?: string;
+  whatsapp?: string;
+  facebook?: string;
+  instagram?: string;
+}
+
+export interface Department {
+  id: string; // immutable, == doc id, == slug
+  nameEn: string;
+  nameAr: string;
+  short: string;
+  group?: string; // display-only grouping header, e.g. "electrical"
+  genders: Gender[];
+  tracks: string[];
+  active: boolean;
+  order: number;
+}
+
+export interface Student {
+  name: string;
+  gender: Gender;
+  classYear: string; // "2026"
+  department: string; // Department.id, FK
+  tracks: string[];
+  sortOrder: number;
+  slug: string; // decorative URL segment, ignored on read — §4.2
+  photo?: string; // R2 key (bucket-relative) or a bare filename at bucket root
+  cover?: string;
+  color?: string; // CSS gradient, avatar-placeholder fallback
+  email?: string;
+  skills?: string[];
+  social?: SocialLinks;
+  ownerUid?: string; // set once an account claims this record
+  claimed: boolean;
+  // Denormalized card-level view of the ONE project this student is on —
+  // kept in sync by the team-membership API route (server-side, Admin SDK)
+  // whenever a project's team or name/category/icon changes. This is what
+  // lets a profile page render its "Graduation project" tab off the SAME
+  // Firestore read that fetched the student doc, rather than a second query
+  // — the acceptance checklist (Rewrite-architecture-plan.md §10) requires
+  // opening a profile cost exactly one read.
+  graduationProject?: {
+    id: string;
+    name: string;
+    category: string;
+    icon?: string;
+  };
+  createdAt: number; // epoch ms
+  updatedAt: number;
+}
+
+export interface ProjectTeamMember {
+  studentId: string; // Student doc id (opaque)
+  name: string;
+  leader: boolean;
+  uid?: string; // set once that member's account is linked
+}
+
+// Mirrors the shipped RTDB-era thesis pipeline (api/_lib/zenodo.js,
+// api/_lib/archive.js) exactly: "partial" = Zenodo published (DOI live,
+// citable) but the Internet Archive mirror hasn't landed yet — never a
+// mid-upload state the public site needs to render around.
+export type ThesisStatus = "" | "uploading" | "pending" | "publishing" | "published" | "partial" | "failed";
+
+export interface ProjectDocument {
+  status: ThesisStatus;
+  doi?: string;
+  zenodoRecordId?: string;
+  zenodoUrl?: string;
+  archiveIdentifier?: string;
+  archiveUrl?: string;
+  archiveDownloadUrl?: string;
+  downloadUrl?: string;
+  r2Key?: string;
+  fileName?: string;
+  sizeBytes?: number;
+  license?: string;
+  error?: string;
+  uploadedAt?: number;
+  uploadedByUid?: string;
+  uploadedByName?: string;
+  approvedAt?: number;
+  approvedByUid?: string;
+}
+
+export interface Project {
+  name: string;
+  slug: string;
+  category: string;
+  icon?: string;
+  gender: Gender;
+  classYear: string;
+  department: string; // Department.id, FK
+  tracks: string[];
+  sortOrder: number;
+  description: string; // markdown
+  repo?: string;
+  supervisor?: string;
+  team: ProjectTeamMember[];
+  memberUids: Record<string, true>;
+  // Denormalized from team[].studentId, kept in sync on every team edit —
+  // Firestore's array-contains needs a scalar to match against, and `team`
+  // holds full objects. This is what a profile page queries to find "the
+  // graduation project this student is on" (no uid required yet, unlike
+  // memberUids, so it works even for an unclaimed student record).
+  memberStudentIds: string[];
+  thesis?: ProjectDocument;
+  proposal?: ProjectDocument;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Profile {
+  uid: string; // == doc id
+  studentId: string; // Student doc id this account has claimed
+  isAdmin?: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type PendingType = "student" | "project-edit" | "member-request";
+export type PendingStatus = "pending" | "approved" | "rejected";
+
+export interface Pending {
+  type: PendingType;
+  status: PendingStatus;
+  submittedByUid: string;
+  submittedByEmail?: string;
+  submittedByName?: string;
+  payload: Record<string, unknown>;
+  needsReview?: boolean; // set by the migration when a legacy payload couldn't be fully normalized
+  reviewNote?: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export type ProjectAuditAction =
+  | "create"
+  | "edit"
+  | "approve"
+  | "member-add"
+  | "member-remove"
+  | "thesis-upload"
+  | "thesis-publish"
+  | "thesis-reject"
+  | "proposal-upload"
+  | "proposal-publish"
+  | "proposal-reject";
+
+export interface ProjectAuditEntry {
+  at: number;
+  uid: string;
+  action: ProjectAuditAction;
+  from?: Record<string, unknown>;
+  to?: Record<string, unknown>;
+}
+
+export const COLLECTIONS = {
+  students: "students",
+  departments: "departments",
+  projects: "projects",
+  profiles: "profiles",
+  pending: "pending",
+  projectAudit: "projectAudit",
+} as const;

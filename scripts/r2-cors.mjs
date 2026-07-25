@@ -23,21 +23,43 @@ import {
   S3Client, GetBucketCorsCommand, PutBucketCorsCommand,
 } from '@aws-sdk/client-s3';
 
-const POLICY = [{
-  AllowedOrigins: [
-    'https://eece-azhar.vercel.app',
-    'https://eece57-azhar.vercel.app',
-    'https://eece57-azhar-graduation-website.vercel.app',
-    // Branch previews. One '*' per origin is all S3-style CORS allows.
-    'https://eece57-azhar-*.vercel.app',
-    // The local dev server, so an upload can be tried without deploying.
-    'http://localhost:8080',
-  ],
-  AllowedMethods: ['PUT', 'GET'],
-  AllowedHeaders: ['content-type'],
-  ExposeHeaders: ['etag'],
-  MaxAgeSeconds: 3600,
-}];
+const POLICY = [
+  {
+    // The OLD (current, vanilla-JS) site: thesis/proposal book upload is the
+    // only thing that talks to R2 from the browser there.
+    AllowedOrigins: [
+      'https://eece-azhar.vercel.app',
+      'https://eece57-azhar.vercel.app',
+      // The new (Next.js) site's official production domain — added here
+      // by the owner directly in the R2 dashboard on 2026-07-25; mirrored
+      // back into this file so it stays the source of truth.
+      'https://azhar-engineers.vercel.app',
+      'https://eece57-azhar-graduation-website.vercel.app',
+      // Branch previews. One '*' per origin is all S3-style CORS allows.
+      'https://eece57-azhar-*.vercel.app',
+      // The local dev server, so an upload can be tried without deploying.
+      'http://localhost:8080',
+    ],
+    AllowedMethods: ['PUT', 'GET'],
+    AllowedHeaders: ['content-type'],
+    ExposeHeaders: ['etag'],
+    MaxAgeSeconds: 3600,
+  },
+  {
+    // The NEW (web/, Next.js) rewrite: EVERY visitor's browser reads
+    // manifest.json + shards straight from R2 — this is the primary public
+    // read path there, not an upload edge case (Rewrite-architecture-plan.md
+    // §5.1). GET-only for now; the image-upload pipeline (phase 5 there)
+    // will need its own PUT origins added here once it lands.
+    AllowedOrigins: [
+      'https://azhar-engineers.vercel.app',
+      'http://localhost:3000',
+    ],
+    AllowedMethods: ['GET'],
+    AllowedHeaders: [],
+    MaxAgeSeconds: 3600,
+  },
+];
 
 const { CLOUDFLARE_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY } = process.env;
 const BUCKET = process.env.R2_BUCKET_NAME || 'eece-azhar-images';

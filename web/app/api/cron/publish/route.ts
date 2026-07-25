@@ -1,0 +1,51 @@
+import { NextResponse } from "next/server";
+import { env } from "@/lib/env.server";
+import { adminDb } from "@/lib/firebase/admin";
+import { r2Client, R2_BUCKET } from "@/lib/r2.server";
+import { runPublish } from "@/lib/publish/build";
+import { readDirtyScopes, clearDirtyScopes } from "@/lib/publish-queue.server";
+import { scopeKey } from "@/lib/manifest";
+
+// The debounced publisher — Rewrite-architecture-plan.md §5.5. Vercel Hobby
+// only allows DAILY cron schedules (confirmed against Vercel's current
+// limits while wiring this up — Hobby rejects any expression more frequent
+// than once/day at deploy time), which is too slow for the "~5 minutes"
+// this route is designed around. vercel.json still registers this daily as
+// a safety net that guarantees at least one flush a day even if nothing
+// else calls it. For the real ~5-minute cadence, point a free external
+// scheduler (GitHub Actions on a cron trigger, cron-job.org, etc.) at this
+// same URL with the same Authorization header — Vercel's limit only
+// applies to its own built-in cron feature, not to routes hit externally.
+export async function GET(request: Request) {
+  const auth = request.headers.get("authorization");
+  if (!env.cronSecret || auth !== `Bearer ${env.cronSecret}`) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const dirty = await readDirtyScopes();
+  if (dirty.length === 0) {
+    return NextResponse.json({ processed: 0, skipped: [] });
+  }
+
+  const result = await runPublish(
+    { db: adminDb, r2: r2Client(), bucket: R2_BUCKET },
+    dirty.map((d) => d.scope)
+  );
+
+  // Only clear markers runPublish actually handled (published or found
+  // invalid) — anything it didn't get to (e.g. it threw partway through)
+  // stays dirty so the next run retries it. §5.5.
+  const handledKeys = new Set([
+    ...result.scopesProcessed.map(scopeKey),
+    ...result.scopesSkipped.map((s) => scopeKey(s.scope)),
+  ]);
+  const idsToClear = dirty.filter((d) => handledKeys.has(scopeKey(d.scope))).map((d) => d.id);
+  await clearDirtyScopes(idsToClear);
+
+  return NextResponse.json({
+    processed: result.scopesProcessed.length,
+    skipped: result.scopesSkipped,
+  });
+}
+
+export const dynamic = "force-dynamic";

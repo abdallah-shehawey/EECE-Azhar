@@ -1,0 +1,153 @@
+import "server-only";
+
+// Internet Archive upload via the IA S3-compatible endpoint — ported from
+// api/_lib/archive.js.
+//
+// IA is the MIRROR: Zenodo runs first because it produces the DOI; if IA
+// fails the book is still published and citable, and the mirror can be
+// retried independently (one destination per invocation — see the publish
+// route's comment on why).
+//
+// Auth is a plain shared secret in a header (`authorization: LOW key:secret`)
+// — there is no signed-URL equivalent, which is exactly why this call can
+// never be made from a browser.
+import { env } from "@/lib/env.server";
+import type { Project, ProjectDocument } from "@/lib/schema";
+
+const IA_S3 = "https://s3.us.archive.org";
+
+function creds(): string {
+  if (!env.ia.accessKey || !env.ia.secretKey) throw new Error("Missing IA_ACCESS_KEY / IA_SECRET_KEY");
+  return `LOW ${env.ia.accessKey}:${env.ia.secretKey}`;
+}
+
+// IA identifiers: lowercase ASCII, permanent once created — the slug must be
+// deterministic and collision-checked before we commit to it.
+export function slugify(s: string): string {
+  return s
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+}
+
+async function identifierExists(id: string): Promise<boolean> {
+  try {
+    const r = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}`);
+    if (!r.ok) return false;
+    const j = (await r.json()) as { metadata?: { identifier?: string } };
+    // An unused identifier returns an empty object rather than a 404.
+    return !!j.metadata?.identifier;
+  } catch {
+    return false;
+  }
+}
+
+async function buildIdentifier(project: Project, projectId: string, kind: "thesis" | "proposal"): Promise<string> {
+  // The proposal gets its own identifier suffix — IA identifiers are
+  // permanent and unique, so without it a proposal would collide with the
+  // book's item and land as a second file inside it.
+  const suffix = kind === "proposal" ? "-proposal" : "";
+  const base =
+    `azhar-eece-${slugify(project.classYear || "2026")}-${slugify(project.name || projectId)}`
+      .slice(0, 80 - suffix.length)
+      .replace(/-+$/g, "") + suffix;
+  // An Arabic-only project name slugifies to nothing; fall back to the doc id.
+  const safeBase = /[a-z0-9]$/.test(base) ? base : `azhar-eece-${slugify(projectId) || Date.now()}${suffix}`;
+
+  if (!(await identifierExists(safeBase))) return safeBase;
+  for (let i = 2; i <= 20; i++) {
+    const candidate = `${safeBase}-${i}`;
+    if (!(await identifierExists(candidate))) return candidate;
+  }
+  throw new Error("Could not find a free archive.org identifier");
+}
+
+// x-archive-meta-* headers must be plain ASCII — a mangled header is worse
+// than an absent one, so non-ASCII values are dropped rather than sent.
+function metaHeader(value: string | undefined): string | null {
+  const s = String(value ?? "").replace(/[\r\n]+/g, " ").trim();
+  return /^[\x20-\x7e]*$/.test(s) && s ? s : null;
+}
+
+const LICENSE_URL: Record<string, string> = {
+  "CC BY 4.0": "https://creativecommons.org/licenses/by/4.0/",
+  "CC BY-NC 4.0": "https://creativecommons.org/licenses/by-nc/4.0/",
+  "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
+};
+
+export interface ArchivePublishResult {
+  archiveIdentifier: string;
+  archiveUrl: string;
+  archiveDownloadUrl: string;
+}
+
+export async function publishToArchive(params: {
+  project: Project;
+  projectId: string;
+  doc: ProjectDocument;
+  kind: "thesis" | "proposal";
+  stream: ReadableStream;
+  size: number;
+}): Promise<ArchivePublishResult> {
+  const { project, projectId, doc, kind, stream, size } = params;
+  const identifier = await buildIdentifier(project, projectId, kind);
+  const fileName = (doc.fileName ?? "thesis.pdf").replace(/[^\w.\- ]+/g, "_").replace(/\s+/g, "_");
+  const creators = project.team.map((m) => m.name.trim()).filter(Boolean);
+
+  const headers: Record<string, string> = {
+    authorization: creds(),
+    "Content-Type": "application/pdf",
+    "x-archive-auto-make-bucket": "1",
+    // Without this, a re-upload to an existing identifier replaces the whole
+    // item; keep-old-version preserves history instead.
+    "x-archive-keep-old-version": "1",
+    "x-archive-meta-mediatype": "texts",
+    "x-archive-meta-collection": "opensource",
+    ...(size ? { "Content-Length": String(size) } : {}),
+  };
+  const put = (name: string, value: string | undefined) => {
+    const v = metaHeader(value);
+    if (v) headers[name] = v;
+  };
+  put("x-archive-meta-title", kind === "proposal" ? `${project.name} - Project proposal` : project.name);
+  put("x-archive-meta-description", (project.description ?? "").slice(0, 900));
+  put(
+    "x-archive-meta-subject",
+    ["graduation project", kind === "proposal" ? "proposal" : "thesis", project.department, ...(project.tracks ?? [])]
+      .filter(Boolean)
+      .join(";")
+  );
+  put("x-archive-meta-language", "eng");
+  put("x-archive-meta-date", project.classYear || String(new Date().getFullYear()));
+  put("x-archive-meta-licenseurl", LICENSE_URL[doc.license ?? ""] ?? "");
+  put("x-archive-meta-contributor", "Al-Azhar University");
+  // Cross-link the mirror back to the DOI, so anyone landing here first finds
+  // the citable record.
+  put("x-archive-meta-external-identifier", doc.doi ? `urn:doi:${doc.doi}` : undefined);
+  creators.slice(0, 10).forEach((name, i) => {
+    put(`x-archive-meta${i === 0 ? "" : String(i + 1).padStart(2, "0")}-creator`, name);
+  });
+
+  const r = await fetch(`${IA_S3}/${identifier}/${encodeURIComponent(fileName)}`, {
+    method: "PUT",
+    headers,
+    body: stream,
+    duplex: "half",
+  } as RequestInit);
+  if (!r.ok) {
+    const t = await r.text();
+    throw new Error(`archive.org ${r.status}: ${t.slice(0, 200)}`);
+  }
+
+  // IA's derive pipeline (page images, OCR, full-text search) runs
+  // afterwards and takes minutes — deliberately not awaited here, or this
+  // would blow the function timeout. The details page fills itself in.
+  return {
+    archiveIdentifier: identifier,
+    archiveUrl: `https://archive.org/details/${identifier}`,
+    archiveDownloadUrl: `https://archive.org/download/${identifier}/${encodeURIComponent(fileName)}`,
+  };
+}

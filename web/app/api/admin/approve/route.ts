@@ -1,0 +1,101 @@
+import { NextResponse } from "next/server";
+import { AuthError, requireAdmin } from "@/lib/auth/require-admin.server";
+import { adminDb } from "@/lib/firebase/admin";
+import { markDirty } from "@/lib/publish-queue.server";
+import { copyObject, deleteObject, headObject, permanentKey, stagingKey } from "@/lib/photo-upload/staging.server";
+import { R2_KEYS } from "@/lib/r2-keys";
+import type { Gender, Pending, Student } from "@/lib/schema";
+
+// Approves a `pending` submission (Rewrite-architecture-plan.md §5). The
+// pending doc's OWN id becomes the new students/{id} doc id — still opaque
+// (a Firestore auto-id, §4.1), and it's what let the submission's photo be
+// staged under staging/photos/{pendingId}/ before any student doc existed.
+export async function POST(request: Request) {
+  let admin;
+  try {
+    admin = await requireAdmin(request);
+  } catch (err) {
+    if (err instanceof AuthError) return NextResponse.json({ error: err.message }, { status: err.status });
+    throw err;
+  }
+
+  const { pendingId } = (await request.json().catch(() => ({}))) as { pendingId?: string };
+  if (!pendingId) return NextResponse.json({ error: "Missing pendingId" }, { status: 400 });
+
+  const pendingRef = adminDb.collection("pending").doc(pendingId);
+  const pendingSnap = await pendingRef.get();
+  if (!pendingSnap.exists) return NextResponse.json({ error: "Submission not found" }, { status: 404 });
+  const pending = pendingSnap.data() as Pending;
+  if (pending.status !== "pending") {
+    return NextResponse.json({ error: "Already resolved" }, { status: 409 });
+  }
+  if (pending.type !== "student") {
+    return NextResponse.json({ error: `Approving type "${pending.type}" isn't supported yet` }, { status: 400 });
+  }
+
+  const payload = pending.payload as {
+    name: string;
+    gender: Gender;
+    department: string;
+    classYear: string;
+    tracks?: string[];
+    skills?: string[];
+    social?: Student["social"];
+  };
+
+  // Photo: staged under staging/photos/{pendingId}/ if the submitter chose
+  // one. Copy both sizes to their permanent home, then drop the staging
+  // copies — mirrors the thesis pipeline's "copy once both destinations are
+  // confirmed" pattern.
+  let photoKey: string | undefined;
+  try {
+    await headObject(stagingKey(pendingId, "thumb"));
+    await Promise.all([
+      copyObject(stagingKey(pendingId, "thumb"), permanentKey(pendingId, "thumb")),
+      copyObject(stagingKey(pendingId, "full"), permanentKey(pendingId, "full")),
+    ]);
+    await Promise.all([
+      deleteObject(stagingKey(pendingId, "thumb")).catch(() => {}),
+      deleteObject(stagingKey(pendingId, "full")).catch(() => {}),
+    ]);
+    photoKey = R2_KEYS.imgThumb(pendingId);
+  } catch {
+    // No staged photo — a submission is never blocked on having one.
+  }
+
+  const now = Date.now();
+  const student: Student = {
+    name: payload.name,
+    gender: payload.gender,
+    classYear: payload.classYear,
+    department: payload.department,
+    tracks: payload.tracks ?? [],
+    sortOrder: now,
+    slug: payload.name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, ""),
+    photo: photoKey,
+    skills: payload.skills ?? [],
+    social: payload.social ?? {},
+    email: pending.submittedByEmail,
+    ownerUid: pending.submittedByUid,
+    claimed: true,
+    createdAt: now,
+    updatedAt: now,
+  };
+
+  const batch = adminDb.batch();
+  batch.set(adminDb.collection("students").doc(pendingId), student);
+  batch.update(pendingRef, { status: "approved", updatedAt: now });
+  batch.set(
+    adminDb.collection("profiles").doc(pending.submittedByUid),
+    { uid: pending.submittedByUid, studentId: pendingId, updatedAt: now },
+    { merge: true }
+  );
+  await batch.commit();
+
+  await markDirty({ gender: payload.gender, classYear: payload.classYear, department: payload.department });
+
+  return NextResponse.json({ success: true, studentId: pendingId, approvedBy: admin.uid });
+}
