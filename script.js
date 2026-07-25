@@ -299,12 +299,14 @@ function readOfflineCache() {
 // Hydrate the in-memory STUDENTS / GRADUATION_PROJECTS from a raw payload
 // (either fresh from the network or replayed from the offline cache) and run
 // every dependent re-render. Returns true when usable data was applied.
-function applyDbPayload({ studentsData, projectsData, profilesData }) {
+function applyDbPayload({ studentsData, projectsData, profilesData, departmentsData }) {
   if (studentsData == null && projectsData == null) return false;
 
   // New data invalidates every rendered grid: bump the version so history
   // replays know a stamped grid is stale and re-render it (see switchMode).
   _dbVersion++;
+
+  if (departmentsData) DEPARTMENTS_MAP = departmentsData;
 
   STUDENTS = mergeStudentSources(studentsData, profilesData);
   // Expose for the profile portal module (ES modules can't see top-level lets).
@@ -423,6 +425,21 @@ const DEFAULT_CLASS_YEAR = "2026";
 const DEFAULT_UNIVERSITY = "Al-Azhar University";
 const DEFAULT_FACULTY = "Faculty of Engineering";
 const DEFAULT_DEPARTMENT = "Electronics and Communication Engineering";
+
+// id → /departments record (Faculty-scope-spec.md §3). Student/project records
+// now store a department id ("ece") rather than a display string, so anywhere
+// that string used to be shown directly needs to resolve it through here first.
+let DEPARTMENTS_MAP = {};
+
+// Resolve a department id to its display name. A pre-migration record that
+// still carries the old full string (rather than an id) just isn't a key in
+// DEPARTMENTS_MAP, so it's returned as-is — display keeps working either way.
+function deptDisplayName(id) {
+  if (!id) return "";
+  const d = DEPARTMENTS_MAP[id];
+  return d ? (d.nameEn || id) : id;
+}
+window.deptDisplayName = deptDisplayName;
 
 // Legacy projects only carried a short `category` key (Digital/Embedded/Network).
 // A graduation project's TRACK set is a project-level attribute (what the project
@@ -586,12 +603,15 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8000);
 
-    const [resStudents, resProjects, resProfiles] = await Promise.all([
+    const [resStudents, resProjects, resProfiles, resDepartments] = await Promise.all([
       fetch(`${cleanUrl}students.json`, { signal: controller.signal }),
       fetch(`${cleanUrl}projects.json`, { signal: controller.signal }),
       // Profiles are public-readable? No — guarded by rules. Anonymous read may
       // 401; treat that as "no profiles" and fall back to legacy students only.
       fetch(`${cleanUrl}profiles.json`, { signal: controller.signal }).catch(() => null),
+      // Public-readable (§3), but display-only — a fetch failure just means
+      // department ids render as-is instead of their full names.
+      fetch(`${cleanUrl}departments.json`, { signal: controller.signal }).catch(() => null),
     ]);
 
     clearTimeout(timeoutId);
@@ -606,11 +626,15 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
     if (resProfiles && resProfiles.ok) {
       try { profilesData = await resProfiles.json(); } catch { profilesData = null; }
     }
+    let departmentsData = null;
+    if (resDepartments && resDepartments.ok) {
+      try { departmentsData = await resDepartments.json(); } catch { departmentsData = null; }
+    }
 
-    applyDbPayload({ studentsData, projectsData, profilesData });
+    applyDbPayload({ studentsData, projectsData, profilesData, departmentsData });
 
     // Persist the raw payload so the site renders fully offline next time.
-    saveOfflineCache({ studentsData, projectsData, profilesData });
+    saveOfflineCache({ studentsData, projectsData, profilesData, departmentsData });
 
     console.log(`Firebase data loaded successfully! (attempt ${attempt})`);
 
@@ -892,7 +916,7 @@ function openPhotoModal(student) {
   let metaHtml = "";
   const metaBits = [
     student.university || "Al-Azhar University",
-    student.department,
+    deptDisplayName(student.department),
     student.classYear ? `Class of ${student.classYear}` : "",
   ].filter(Boolean);
   if (metaBits.length) metaHtml = `<p class="modal-meta">${esc(metaBits.join(" · "))}</p>`;
@@ -1272,10 +1296,10 @@ function openFullProfile(student, opts = {}) {
     }
   }
   setEl("fpName", student.name || "");
-  setEl("fpSub", [student.department, student.classYear ? `Class of ${student.classYear}` : ""].filter(Boolean).join(" · "));
+  setEl("fpSub", [deptDisplayName(student.department), student.classYear ? `Class of ${student.classYear}` : ""].filter(Boolean).join(" · "));
   setEl("fpUniversity", student.university || "Al-Azhar University");
   setEl("fpFaculty", student.faculty || "Faculty of Engineering");
-  setEl("fpDepartment", student.department || "Electronics and Communication Engineering");
+  setEl("fpDepartment", deptDisplayName(student.department) || "Electronics and Communication Engineering");
   setEl("fpClassYear", student.classYear || "2026");
 
   const chips = (arr, cls) => {
@@ -1374,7 +1398,7 @@ function openFullProfile(student, opts = {}) {
       // Hierarchy line from the project's own metadata (with safe fallbacks).
       const metaBits = [
         p.university || DEFAULT_UNIVERSITY,
-        p.department || DEFAULT_DEPARTMENT,
+        deptDisplayName(p.department) || DEFAULT_DEPARTMENT,
         p.classYear || DEFAULT_CLASS_YEAR,
       ].filter(Boolean);
       const metaHtml = `<p class="fp-proj-meta">${esc(metaBits.join(" · "))}</p>`;
@@ -3235,7 +3259,7 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
   // Meta line
   const metaBits = [
     project.university || DEFAULT_UNIVERSITY,
-    project.department || DEFAULT_DEPARTMENT,
+    deptDisplayName(project.department) || DEFAULT_DEPARTMENT,
     project.classYear || DEFAULT_CLASS_YEAR,
   ].filter(Boolean);
 

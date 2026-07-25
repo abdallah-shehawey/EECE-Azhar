@@ -66,6 +66,23 @@
       ".write": "auth != null && auth.token.email === 'shehawey9@gmail.com'"
     },
 
+    "departments": {
+      ".read": true,
+      "$did": {
+        ".write": "auth != null && auth.token.email === 'shehawey9@gmail.com' && (newData.exists() || !data.exists())",
+        ".validate": "newData.hasChildren(['id','nameEn','nameAr','genders','active'])",
+        "id": {
+          ".validate": "newData.isString() && newData.val() === $did && (!data.exists() || newData.val() === data.val())"
+        },
+        "nameEn": { ".validate": "newData.isString() && newData.val().length > 0" },
+        "nameAr": { ".validate": "newData.isString()" },
+        "short": { ".validate": "newData.isString()" },
+        "group": { ".validate": "newData.isString()" },
+        "active": { ".validate": "newData.isBoolean()" },
+        "order": { ".validate": "newData.isNumber()" }
+      }
+    },
+
     "serverMeta": {
       ".read": false,
       ".write": false

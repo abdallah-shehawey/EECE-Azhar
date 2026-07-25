@@ -208,6 +208,15 @@ const SKILL_CATEGORIES = {
 ════════════════════════════════════════════ */
 const $ = (id) => document.getElementById(id);
 
+// Resolve a department id ("ece") to its display name via script.js's
+// DEPARTMENTS_MAP (exposed as window.deptDisplayName — an ES module can't see
+// script.js's top-level declarations directly). Falls back to the raw value
+// so a pre-migration record that still carries the old full string, or a page
+// where script.js hasn't finished loading yet, still renders something.
+function deptName(id) {
+  return typeof window.deptDisplayName === "function" ? window.deptDisplayName(id) : id;
+}
+
 /*
  * Optimistic auth paint. Firebase restoring the session is async, so on a refresh
  * the header would briefly show a skeleton before the avatar reappears. We cached
@@ -972,7 +981,7 @@ function renderProfileView() {
     }
   }
   setText("pvName", p.name || "");
-  const metaBits = [p.department, p.university, p.classYear ? `Class of ${p.classYear}` : ""].filter(Boolean);
+  const metaBits = [deptName(p.department), p.university, p.classYear ? `Class of ${p.classYear}` : ""].filter(Boolean);
   setText("pvMeta", metaBits.join(" · "));
 
   // Status pill in the name row
@@ -2461,7 +2470,7 @@ function renderPending() {
             ${photo ? `<img class="pc-photo" src="${photo}" alt="" onerror="this.style.display='none'">` : ""}
             <div class="pc-fields">
               <div class="pc-name">${esc(d.name)}</div>
-              <div class="pc-meta">${esc([d.gender, d.university, d.faculty, d.department, d.classYear ? "Class of " + d.classYear : ""].filter(Boolean).join(" · "))}</div>
+              <div class="pc-meta">${esc([d.gender, d.university, d.faculty, deptName(d.department), d.classYear ? "Class of " + d.classYear : ""].filter(Boolean).join(" · "))}</div>
               <div class="chip-container">${tracks}</div>
               ${socials ? `<div class="pc-socials">${socials}</div>` : ""}
               ${issuesHtml}
