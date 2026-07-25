@@ -64,6 +64,12 @@
     upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><path d="M12 3v13"/></svg>',
   };
 
+  // Documents whose archive.org mirror has already been retried automatically in
+  // this page load. Module-scoped on purpose: the editor can be closed and
+  // reopened, and re-firing a 60 MB upload each time would be worse than the
+  // missing mirror it is trying to fix.
+  const autoMirrored = new Set();
+
   const esc = (s) =>
     String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -481,6 +487,23 @@
       if (retryBtn) retryBtn.addEventListener("click", () => retry("zenodo", retryBtn));
       const retryIaBtn = sec.querySelector(".th-retry-ia");
       if (retryIaBtn) retryIaBtn.addEventListener("click", () => retry("ia", retryIaBtn));
+
+      // A document left at "partial" finishes itself the next time its editor is
+      // opened. The mirror is the tail of an action the team already asked for,
+      // not a second decision — and it is the one leg that fails on its own
+      // (archive.org rate-limits), so leaving it to a button means documents sit
+      // half-archived forever.
+      //
+      // Once per document per page load. Without that guard the rerender this
+      // very call triggers would start the upload again, and a mirror that keeps
+      // failing would re-send the whole file on every redraw.
+      if (retryIaBtn && docs[kind].status === "partial") {
+        const stamp = (ctx.projectKey || "") + "/" + kind;
+        if (!autoMirrored.has(stamp)) {
+          autoMirrored.add(stamp);
+          retry("ia", retryIaBtn);
+        }
+      }
     }
 
     KIND_LIST.forEach(bindOne);
@@ -707,12 +730,24 @@
         const target = publishBtn.dataset.target;
         const noun = KINDS[kind].noun;
         const warn = target === "zenodo"
-          ? `Publish this ${noun} to Zenodo?\n\nIt gets a permanent DOI. A published Zenodo record CANNOT be deleted — only superseded by a new version.`
+          ? `Publish this ${noun}?\n\nIt goes to Zenodo and then to archive.org. It gets a permanent DOI — a published Zenodo record CANNOT be deleted, only superseded by a new version.`
           : `Mirror this ${noun} on archive.org?\n\nRemoving an archive.org item is a support request, not a button.`;
         if (!window.confirm(warn)) return;
         busy(true);
         say(target === "zenodo" ? "Publishing to Zenodo… this can take a minute." : "Uploading the mirror…");
+        // One click finishes the job. Starting at Zenodo carries straight on into
+        // the mirror, the same as a fresh upload does — the split into two calls
+        // is a 60-second function limit, not a decision anyone should be asked
+        // to make twice.
         post("/api/thesis-publish", { projectKey, kind, target })
+          .then((res) => {
+            if (target !== "zenodo") return res;
+            say("Published ✓ — uploading the mirror…", "ok");
+            // The DOI is already live; a failed mirror leaves "partial", which
+            // keeps its own retry button. It must not turn a success into an
+            // error message.
+            return post("/api/thesis-publish", { projectKey, kind, target: "ia" }).catch(() => res);
+          })
           .then(() => {
             say("Done ✓", "ok");
             if (onChanged) onChanged();
