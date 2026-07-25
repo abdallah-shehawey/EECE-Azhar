@@ -1,13 +1,8 @@
 {
-  "functions": {
-    "api/*.js": {
-      "maxDuration": 60
-    }
-  },
-  "rewrites": [
+  "crons": [
     {
-      "source": "/((?!api/|.*\\.[a-zA-Z0-9]+$).*)",
-      "destination": "/index.html"
+      "path": "/api/cron/publish",
+      "schedule": "0 3 * * *"
     }
   ]
 }

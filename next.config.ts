@@ -1,12 +1,6 @@
 import type { NextConfig } from "next";
-import path from "node:path";
 
 const nextConfig: NextConfig = {
-  // The sibling old site (repo root) has its own package-lock.json, which
-  // makes Next.js misdetect the monorepo root otherwise.
-  turbopack: {
-    root: path.join(__dirname),
-  },
   // firebase-admin is already on Next's built-in external-packages list,
   // but firebase-admin/auth pulls in jwks-rsa -> jose, which is NOT on that
   // list. Turbopack then tries to bundle jose (ESM-only) into a route that

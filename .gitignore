@@ -1,20 +1,60 @@
-# Local admin tooling — contains student name→email mapping, never publish.
-scripts/set-student-emails.mjs
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
-# Firebase data backups (contain student emails) — local safety copies only.
-scripts/backup/
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
 
-# Secrets / env (never commit)
-.env
-.env.*
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
 *.secret
 
-# OS / editor cruft
-.DS_Store
-node_modules/
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+
+# firebase emulator export (npm run emu --export-on-exit)
+/seed/
+
+# migration backups — contain student emails/names, local safety copies only
+scripts/backup/
+
+# env files — .env.example is the one exception, committed on purpose so the
+# shape of the config lives in version control (see Rewrite-architecture-plan.md §7.2)
+.env*
+!.env.example
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
 
 # Throwaway local preview/screenshot scaffolds (generated from index.html)
 _*.html
 
-# Local admin tooling — student name→email mapping, never publish.
+# Local admin tooling — contains student name→email mapping, never publish.
+scripts/set-student-emails.mjs
 scripts/assign-emails.js
