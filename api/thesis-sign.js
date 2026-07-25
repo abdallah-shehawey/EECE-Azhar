@@ -31,10 +31,12 @@ async function handler(req, res) {
   }
 
   // Rate limit BEFORE the authorization read, so a hostile caller can't make us
-  // do database work on every attempt. 5 signatures per 10 minutes is far above
-  // any honest use (a student uploads one book, maybe twice if they mess up)
-  // and far below anything useful for farming URLs.
-  const allowed = await rateLimit(`thesisSign_${user.uid}`, 5, 10 * 60 * 1000);
+  // do database work on every attempt. 12 signatures per 10 minutes is far below
+  // anything useful for farming URLs, and well clear of the honest worst case:
+  // a student on a bad connection whose upload keeps dying gets a *fresh
+  // signature per retry*, so the limit is really a retry budget. At 5 it was
+  // spending itself on failures and locking the student out of the fix.
+  const allowed = await rateLimit(`thesisSign_${user.uid}`, 12, 10 * 60 * 1000);
   if (!allowed) {
     return res.status(429).json({ error: 'Too many upload attempts. Try again in a few minutes.' });
   }

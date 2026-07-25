@@ -31,13 +31,14 @@ function getS3Client() {
     region: 'auto',
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
     credentials: { accessKeyId, secretAccessKey },
-    // Both MUST stay 'WHEN_REQUIRED' for R2. Since @aws-sdk/client-s3 3.729 the
-    // flexible-checksums middleware is on by default, and when it runs against a
-    // PRESIGNED PutObject it has no body to hash — so it signs the CRC32 of zero
-    // bytes (x-amz-checksum-crc32=AAAAAA==) into the URL's query string. R2 then
-    // compares that against the 60 MB the browser actually sent and rejects the
-    // upload. The browser reports it as a bare network failure, because a
-    // rejected cross-origin PUT never exposes its status.
+    // Cloudflare's recommended setting for R2. Since @aws-sdk/client-s3 3.729
+    // the flexible-checksums middleware is on by default, and on a PRESIGNED
+    // PutObject it has no body to hash — so it signs the CRC32 of zero bytes
+    // (x-amz-checksum-crc32=AAAAAA==) into the URL's query string. R2 tolerates
+    // that today (measured: a 7 MB PUT against such a URL returns 200), which
+    // is precisely why it is worth turning off before it stops tolerating it —
+    // the day it doesn't, every book upload breaks and the browser reports it
+    // as an unexplained network failure.
     requestChecksumCalculation: 'WHEN_REQUIRED',
     responseChecksumValidation: 'WHEN_REQUIRED',
   });

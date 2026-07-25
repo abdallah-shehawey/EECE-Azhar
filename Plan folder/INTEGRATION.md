@@ -135,18 +135,28 @@ network fault, which is a miserable thing to debug. Nothing else on the site
 needs bucket CORS — profile images go through `/api/upload` server-side — so
 this is the one feature that exposes a missing policy.
 
-**The other way to get that same fake "network error": SDK checksums.** From
-`@aws-sdk/client-s3` 3.729 on, flexible checksums are computed by default, and on
-a *presigned* PutObject there is no body to hash — the SDK signs the CRC32 of
-zero bytes into the URL (`x-amz-checksum-crc32=AAAAAA==`) and R2 rejects the real
-upload against it. `api/_lib/r2.js` pins `requestChecksumCalculation` and
-`responseChecksumValidation` to `WHEN_REQUIRED` for exactly this reason; don't
-drop them. Quick check on any presigned URL — if it carries a `x-amz-checksum-*`
-query param, it is already broken:
+Verify it from a shell — no browser, no sign-in needed. Ask R2 for a preflight
+the way the browser would, against any URL on the bucket:
 
 ```bash
-node -e 'new URL(process.argv[1]).searchParams.forEach((v,k)=>k.startsWith("x-amz-checksum")&&console.log("BROKEN:",k,v))' "<presigned-url>"
+curl -sI -X OPTIONS "https://<bucket>.<account>.r2.cloudflarestorage.com/x" \
+  -H "Origin: https://eece-azhar.vercel.app" \
+  -H "Access-Control-Request-Method: PUT"
 ```
+
+`403` with no `access-control-allow-origin` in the response = no policy, uploads
+are dead. A `2xx` echoing the origin back = the browser will be allowed through.
+
+**A near-miss worth knowing about: SDK checksums.** From `@aws-sdk/client-s3`
+3.729 on, flexible checksums are computed by default, and on a *presigned*
+PutObject there is no body to hash — the SDK signs the CRC32 of zero bytes into
+the URL (`x-amz-checksum-crc32=AAAAAA==`). R2 currently ignores it: a real 7 MB
+PUT against such a URL was measured returning 200. So this was **not** what broke
+the first upload attempt, and reading it as the cause would have sent you down
+the wrong hole. `api/_lib/r2.js` still pins `requestChecksumCalculation` and
+`responseChecksumValidation` to `WHEN_REQUIRED` — Cloudflare's own advice, and
+cheap insurance against the day R2 starts enforcing what we sign. Don't drop
+them, but don't blame them either.
 
 ---
 
