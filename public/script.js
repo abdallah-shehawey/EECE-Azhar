@@ -333,7 +333,9 @@ function applyDbPayload({ studentsData, projectsData, profilesData, departmentsD
   // Patch photo URLs with the Cloudflare base URL now that we have data.
   if (typeof loadDrivePhotos === "function") loadDrivePhotos();
 
-  // Rebuild cascading filters (fresh data may add new universities/years…).
+  // Campus tab counts come from the data, so they refresh with it.
+  if (typeof renderCampusTabs === "function") renderCampusTabs();
+  // Rebuild cascading filters (fresh data may add new departments/years…).
   if (typeof buildYearbookFilters === "function") buildYearbookFilters();
   if (typeof buildProjectFilterPanel === "function") buildProjectFilterPanel();
   if (currentMode === "home" && typeof renderHomeStats === "function") renderHomeStats();
@@ -385,7 +387,10 @@ function applyDbPayload({ studentsData, projectsData, profilesData, departmentsD
 
   // A refresh / deep link landed on /project/<id> before the data was ready.
   if (_pendingProjectId && typeof openProjectFromId === "function") {
-    if (openProjectFromId(_pendingProjectId)) {
+    // Highlight the card in the grid AND open it: /project/<id> is the URL the
+    // detail card itself puts in the address bar, so a shared link or a refresh
+    // has to land on the card, not just scroll to it in the grid.
+    if (openProjectDeepLink(_pendingProjectId)) {
       _pendingProjectId = null;
     } else if ((GRADUATION_PROJECTS || []).length && !findProjectById(_pendingProjectId)) {
       // Projects are loaded but this id matches none of them → stale link.
@@ -420,10 +425,14 @@ let _dbVersion = 0;
 
 // Defaults for any legacy record that predates the institution/class-year
 // system. Everyone already on the site belongs to this exact group.
-const DEFAULT_CLASS_YEAR = "2026";
-const DEFAULT_UNIVERSITY = "Al-Azhar University";
-const DEFAULT_FACULTY = "Faculty of Engineering";
-const DEFAULT_DEPARTMENT = "Electronics and Communication Engineering";
+// The university and the faculty are site-wide constants (they are the same for
+// everyone here), which is exactly why neither is a field or a filter any more
+// — Faculty-scope-spec.md §1. There is deliberately NO default department or
+// class year: defaulting them printed "Electronics and Communication
+// Engineering, 2026" on records that simply hadn't said, which is the
+// one-cohort framing content-plan.md §2.1 bans outright.
+const SITE_UNIVERSITY = "Al-Azhar University";
+const SITE_FACULTY = "Faculty of Engineering";
 
 // id → /departments record (Faculty-scope-spec.md §3). Student/project records
 // now store a department id ("ece") rather than a display string, so anywhere
@@ -497,10 +506,8 @@ function studentTracks(rec) {
 
 /** Fill any missing hierarchy fields on a student/profile record in place. */
 function applyHierarchyDefaults(rec) {
-  if (!rec.university) rec.university = DEFAULT_UNIVERSITY;
-  if (!rec.faculty) rec.faculty = DEFAULT_FACULTY;
-  if (!rec.department) rec.department = DEFAULT_DEPARTMENT;
-  if (!rec.classYear) rec.classYear = DEFAULT_CLASS_YEAR;
+  if (!rec.university) rec.university = SITE_UNIVERSITY;
+  if (!rec.faculty) rec.faculty = SITE_FACULTY;
   // Canonicalise tracks in place — one field, one clean array.
   rec.tracks = studentTracks(rec);
   return rec;
@@ -688,24 +695,85 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
 
 // ===== Cloudflare Photos Backend =====
 // Replace this with your Cloudflare R2 bucket public URL
-const CLOUDFLARE_BASE_URL = "https://pub-ce440e8089f54fd1b94098e019b0b3dd.r2.dev";
+// ── Local-development override ───────────────────────────────────────────────
+// Lets the site be driven against the Firebase emulator + a locally generated
+// shard directory instead of the production bucket (Rewrite-architecture-plan.md
+// §7: local work must never need production credentials). Guarded on the
+// HOSTNAME, so a deployed origin cannot be pointed anywhere else, and carried in
+// sessionStorage because this SPA rewrites its own URL constantly.
+//   http://localhost:3010/?r2base=http://127.0.0.1:8099&emu=127.0.0.1:8385,127.0.0.1:9399
+function devOverride(key) {
+  if (!/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) return "";
+  try {
+    const q = new URLSearchParams(location.search).get(key);
+    if (q) sessionStorage.setItem("dev:" + key, q);
+    return sessionStorage.getItem("dev:" + key) || "";
+  } catch (_) {
+    return "";
+  }
+}
+window.devOverride = devOverride;
+
+const CLOUDFLARE_BASE_URL = (devOverride("r2base") || "https://pub-ce440e8089f54fd1b94098e019b0b3dd.r2.dev").replace(/\/+$/, "");
 const CLOUDFLARE_IMAGE_EXT = ".jpg"; // e.g. .jpg, .png, .webp
 
+// Photo/cover values arrive as bucket-relative R2 keys ("salah.webp") — from the
+// shard cards, from the on-demand Firestore top-up, and from a fresh upload —
+// but every renderer here drops them straight into an <img src> or a CSS
+// url(). Resolving in ONE place is what keeps a relative key from reaching the
+// DOM: a record is shared by reference, so when openFullProfile's enrichment
+// re-assigned the raw Firestore `photo` over the already-absolute one, that
+// student's photo vanished from the grid and their quick card until reload.
+function r2PhotoUrl(v) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s) return "";
+  if (/^(?:https?:)?\/\//i.test(s) || s.startsWith("data:") || s.startsWith("blob:")) return s;
+  // A key with no extension is a legacy record from the Drive-import era; the
+  // renderers' .jpg→.jpeg→.webp retry chain takes it from here.
+  const key = s.replace(/^\/+/, "");
+  return `${CLOUDFLARE_BASE_URL}/${key.includes(".") ? key : key + CLOUDFLARE_IMAGE_EXT}`;
+}
+
+// Normalise a record's image fields in place. Idempotent, so it can run on
+// every payload, after every enrichment, and after a photo edit.
+function patchRecordPhotos(rec) {
+  if (!rec) return rec;
+  if (rec.photo) rec.photo = r2PhotoUrl(rec.photo);
+  if (rec.cover) rec.cover = r2PhotoUrl(rec.cover);
+  const team = Array.isArray(rec.team) ? rec.team : rec.team ? Object.values(rec.team) : null;
+  if (team) team.forEach((m) => { if (m && m.photo) m.photo = r2PhotoUrl(m.photo); });
+  return rec;
+}
+window.patchRecordPhotos = patchRecordPhotos;
+window.r2PhotoUrl = r2PhotoUrl;
+
+// The students/{id} a project team entry points at. Firestore + the R2 shard
+// cards call it `studentId` (lib/schema.ts ProjectTeamMember); RTDB-era records
+// called it `key`. Read both, everywhere — a team entry that resolves to nobody
+// silently drops the project off that person's profile and unlinks them from
+// their own team.
+function memberStudentId(m) {
+  return (m && (m.studentId || m.key)) || "";
+}
+window.memberStudentId = memberStudentId;
+
+// A project team entry -> the yearbook record it belongs to. Id first (unique),
+// name last (display-only, and not unique: this faculty has three Abdallahs).
+function resolveTeamMemberRecord(m) {
+  if (!m) return null;
+  const students = STUDENTS || [];
+  const sid = memberStudentId(m);
+  return (sid && students.find((s) => s._key === sid)) ||
+    (m.uid && students.find((s) => s.ownerUid === m.uid)) ||
+    students.find((s) => s.name === m.name) || null;
+}
+window.resolveTeamMemberRecord = resolveTeamMemberRecord;
+
 async function loadDrivePhotos() {
-  // Directly patch every student's photo field with the Cloudflare URL.
-  STUDENTS.forEach((s) => {
-    if (s.photo) {
-      let key = s.photo.trim();
-      // Skip URLs that are already patched (idempotent guard — prevents double-patching on retries)
-      if (key.startsWith(CLOUDFLARE_BASE_URL)) return;
-      // If you added the extension in students.js (e.g. "Islam.webp"), use it directly.
-      // Otherwise, fallback to trying .jpg then .jpeg then .webp
-      if (!key.includes('.')) {
-        key += '.jpg';
-      }
-      s.photo = `${CLOUDFLARE_BASE_URL}/${key}`;
-    }
-  });
+  // Patch every student's + project team member's image fields with the R2 base
+  // URL, so the renderers never have to know which form they were handed.
+  STUDENTS.forEach(patchRecordPhotos);
+  (GRADUATION_PROJECTS || []).forEach(patchRecordPhotos);
 }
 
 /**
@@ -1019,7 +1087,7 @@ function openPhotoModal(student) {
     const MODAL_DELAYS = [2000, 4000, 8000];
 
     function tryModalLoad() {
-      let url = student.photo;
+      let url = r2PhotoUrl(student.photo);
       if (modalRetry === 1) {
         url = url.replace(/\.jpg$/i, '.jpeg'); // Try .jpeg on first retry
       } else if (modalRetry === 2) {
@@ -1190,6 +1258,15 @@ function profileId(student) {
 function findStudentById(id) {
   if (!id) return null;
   const students = STUDENTS || [];
+  // 0) The opaque Firestore doc id, and the record's own stored `slug`
+  // (lib/schema.ts) — /profile/<docId> is the canonical form the rewrite plan
+  // (§4.2) hands out, and it used to resolve to nobody: the lookup below only
+  // ever compared slugified NAMES, so an id-shaped link silently fell back to
+  // the yearbook.
+  const byDocId = students.find((s) => s._key === id || s.id === id);
+  if (byDocId) return byDocId;
+  const bySlug = students.find((s) => s.slug && s.slug === id);
+  if (bySlug) return bySlug;
   // 1) "<slug>-<uidPrefix>" — match by the uid tail when present.
   const m = id.match(/-([a-z0-9]{6})$/i);
   if (m) {
@@ -1238,10 +1315,17 @@ let _fpAboutTemplate = null;
 // claimed) exactly once and re-renders in place.
 function openFullProfile(student, opts = {}) {
   _renderFullProfileSync(student, opts);
-  if (!student._enriched && typeof window.fetchStudentDoc === "function" && student._key) {
+  // "__new__" is the placeholder key of a profile that doesn't exist yet (the
+  // create-editor seed) — asking Firestore for it is a guaranteed error and a
+  // wasted read.
+  if (!student._enriched && !student._isNewProfile && student._key && student._key !== "__new__" &&
+      typeof window.fetchStudentDoc === "function") {
     window.fetchStudentDoc(student._key).then((full) => {
       if (!full) return;
       Object.assign(student, full, { _key: student._key, _enriched: true });
+      // The Firestore doc carries bucket-relative keys; re-resolve them or this
+      // shared record's photo breaks everywhere else it is rendered.
+      patchRecordPhotos(student);
       if (_openProfileStudent === student) {
         _renderFullProfileSync(student, { ...opts, fromHistory: true });
       }
@@ -1292,7 +1376,7 @@ function _renderFullProfileSync(student, opts = {}) {
     cover.classList.remove("is-loading", "has-cover");
     cover.style.backgroundImage = "";
     if (student.cover) {
-      const base = String(student.cover).startsWith("http") ? student.cover : `${CLOUDFLARE_BASE_URL}/${student.cover}`;
+      const base = r2PhotoUrl(student.cover);
       cover.classList.add("is-loading");
       // Token guards against a stale load winning after the user opened another
       // profile (race): only the latest open for this element may apply.
@@ -1329,7 +1413,7 @@ function _renderFullProfileSync(student, opts = {}) {
   const av = document.getElementById("fpAvatar");
   if (av) {
     if (student.photo) {
-      const url = String(student.photo).startsWith("http") ? student.photo : `${CLOUDFLARE_BASE_URL}/${student.photo}`;
+      const url = r2PhotoUrl(student.photo);
       av.style.background = `center/cover no-repeat url("${url}")`;
       av.textContent = "";
     } else {
@@ -1339,10 +1423,10 @@ function _renderFullProfileSync(student, opts = {}) {
   }
   setEl("fpName", student.name || "");
   setEl("fpSub", [deptDisplayName(student.department), student.classYear ? `Class of ${student.classYear}` : ""].filter(Boolean).join(" · "));
-  setEl("fpUniversity", student.university || "Al-Azhar University");
-  setEl("fpFaculty", student.faculty || "Faculty of Engineering");
-  setEl("fpDepartment", deptDisplayName(student.department) || "Electronics and Communication Engineering");
-  setEl("fpClassYear", student.classYear || "2026");
+  setEl("fpUniversity", SITE_UNIVERSITY);
+  setEl("fpFaculty", SITE_FACULTY);
+  setEl("fpDepartment", deptDisplayName(student.department) || "—");
+  setEl("fpClassYear", student.classYear || "—");
 
   const chips = (arr, cls) => {
     let a = arr; if (!Array.isArray(a)) a = a ? [a] : [];
@@ -1380,10 +1464,16 @@ function _renderFullProfileSync(student, opts = {}) {
     // Truthy, not === true: a self-stamped membership briefly holds the team
     // entry key (portal.js ensureProjectMembership) before becoming true.
     if (viewerUid && p.memberUids && p.memberUids[viewerUid]) return true;
+    // memberStudentIds is the Firestore-side denormalization of team[].studentId
+    // (lib/schema.ts) — present on an enriched project, absent on a shard card.
+    if (viewerKey && Array.isArray(p.memberStudentIds) && p.memberStudentIds.includes(viewerKey)) return true;
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
     return team.some((m) =>
       (m.uid && viewerUid && m.uid === viewerUid) ||
-      (m.key && viewerKey && m.key === viewerKey));
+      // `studentId` is the current shape (R2 shard cards + Firestore docs);
+      // `key` is the RTDB-era field that predates the rewrite. Matching only
+      // `key` is why every profile said "No Graduation Project Yet".
+      (memberStudentId(m) && viewerKey && memberStudentId(m) === viewerKey));
   });
   if (projects.length && projTabBtn && projPanel) {
     projTabBtn.style.display = "";
@@ -1393,20 +1483,20 @@ function _renderFullProfileSync(student, opts = {}) {
     const studentByName = new Map((STUDENTS || []).map((s) => [norm(s.name), s]));
     const resolveMember = (m) =>
       (m.uid && (STUDENTS || []).find((s) => s.ownerUid === m.uid)) ||
-      (m.key && (STUDENTS || []).find((s) => s._key === m.key)) ||
+      (memberStudentId(m) && (STUDENTS || []).find((s) => s._key === memberStudentId(m))) ||
       studentByName.get(norm(m.name));
     const memberTile = (m) => {
       const rec = resolveMember(m);
       const ini = (m.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
       let avatar;
       if (rec && rec.photo) {
-        const url = String(rec.photo).startsWith("http") ? rec.photo : `${CLOUDFLARE_BASE_URL}/${rec.photo}`;
+        const url = r2PhotoUrl(rec.photo);
         avatar = `<span class="fp-member-av" style='background:center/cover no-repeat url("${url}")'></span>`;
       } else {
         avatar = `<span class="fp-member-av" style="background:${(rec && rec.color) || "var(--gradient-2)"}">${ini}</span>`;
       }
       // data-uid/key/name let the click handler find the student record to open.
-      return `<button type="button" class="fp-member${m.leader ? " is-leader" : ""}" data-name="${esc(m.name)}" data-uid="${esc(m.uid || "")}" data-key="${esc(m.key || "")}">
+      return `<button type="button" class="fp-member${m.leader ? " is-leader" : ""}" data-name="${esc(m.name)}" data-uid="${esc(m.uid || "")}" data-key="${esc(memberStudentId(m))}">
         ${avatar}<span class="fp-member-name">${m.leader ? "★ " : ""}${esc(m.name)}</span>
       </button>`;
     };
@@ -1439,9 +1529,9 @@ function _renderFullProfileSync(student, opts = {}) {
         : "";
       // Hierarchy line from the project's own metadata (with safe fallbacks).
       const metaBits = [
-        p.university || DEFAULT_UNIVERSITY,
-        deptDisplayName(p.department) || DEFAULT_DEPARTMENT,
-        p.classYear || DEFAULT_CLASS_YEAR,
+        SITE_UNIVERSITY,
+        deptDisplayName(p.department),
+        p.classYear,
       ].filter(Boolean);
       const metaHtml = `<p class="fp-proj-meta">${esc(metaBits.join(" · "))}</p>`;
       // Project name (if set)
@@ -1482,7 +1572,7 @@ function _renderFullProfileSync(student, opts = {}) {
     // top of this profile — from there the visitor can choose to open the full
     // profile if they want. Non-registered names aren't clickable.
     projPanel.querySelectorAll(".fp-member").forEach((btn) => {
-      const rec = resolveMember({ uid: btn.dataset.uid, key: btn.dataset.key, name: btn.dataset.name });
+      const rec = resolveMember({ uid: btn.dataset.uid, studentId: btn.dataset.key, name: btn.dataset.name });
       if (!rec) { btn.classList.add("fp-member-static"); btn.disabled = true; return; }
       btn.addEventListener("click", () => openPhotoModal(rec));
     });
@@ -1633,8 +1723,7 @@ function openCreateProfileInline() {
   const seed = {
     name: g.name || "",
     photo: "", cover: "",
-    university: "Al-Azhar University",
-    faculty: "Faculty of Engineering",
+    gender: "",
     department: "",
     classYear: "",
     track: [], tracks: [],
@@ -1662,8 +1751,7 @@ function openAdminCreateProfileInline() {
     name: "",
     email: "",
     photo: "", cover: "",
-    university: "Al-Azhar University",
-    faculty: "Faculty of Engineering",
+    gender: "",
     department: "",
     classYear: "",
     track: [], tracks: [],
@@ -1698,37 +1786,6 @@ window.openAdminEditProfileInline = openAdminEditProfileInline;
 // Full pick-lists so a student can choose their own university/faculty/department
 // from a complete menu (not just whatever already exists in the data). Kept in
 // sync with the UNIVERSITIES / FACULTIES / DEPARTMENTS constants in portal.js.
-const _INST_SEED = {
-  university: [
-    "Al-Azhar University", "Cairo University", "Ain Shams University", "Alexandria University",
-    "Mansoura University", "Helwan University", "Zagazig University", "Assiut University",
-    "Tanta University", "Benha University", "Menoufia University", "Suez Canal University",
-    "South Valley University", "Fayoum University", "Beni-Suef University", "Kafr El-Sheikh University",
-    "Damietta University", "Aswan University", "Minia University", "Sohag University",
-    "Port Said University", "The British University in Egypt (BUE)", "German University in Cairo (GUC)",
-    "American University in Cairo (AUC)", "Nile University", "Misr University for Science & Technology (MUST)",
-    "Future University in Egypt (FUE)", "October 6 University", "Egyptian Russian University",
-  ],
-  faculty: [
-    "Faculty of Engineering", "Faculty of Engineering & Technology",
-    "Faculty of Computers & Artificial Intelligence", "Faculty of Computers & Information",
-    "Faculty of Computer Engineering", "Higher Institute of Engineering",
-  ],
-  department: [
-    "Electronics and Communication Engineering", "Computer Engineering", "Electrical Power & Machines",
-    "Mechanical Engineering", "Civil Engineering", "Architecture Engineering", "Mechatronics Engineering",
-    "Biomedical Engineering", "Chemical Engineering", "Computer Science", "Information Systems",
-    "Artificial Intelligence", "Software Engineering",
-  ],
-};
-function _knownInst(field) {
-  const byKey = new Map();
-  const add = (v) => { const c = String(v || "").replace(/\s+/g, " ").trim(); if (c && !byKey.has(c.toLowerCase())) byKey.set(c.toLowerCase(), c); };
-  (_INST_SEED[field] || []).forEach(add);
-  (STUDENTS || []).forEach((s) => add(s[field]));
-  (GRADUATION_PROJECTS || []).forEach((p) => add(p[field]));
-  return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
-}
 function _knownTrackPoolJS() {
   const byKey = new Map();
   const add = (v) => { const c = String(v || "").replace(/\s+/g, " ").trim(); if (c && !byKey.has(c.toLowerCase())) byKey.set(c.toLowerCase(), c); };
@@ -1747,25 +1804,22 @@ function _renderProfileEditInline(student) {
 
   // Working copy of the editable fields.
   const tracks0 = Array.isArray(student.tracks) ? [...student.tracks] : [];
+  // Only an admin may change a record's SCOPE (campus / department / class
+  // year): firestore.rules restrict an owner's own update to
+  // ['name','photo','cover','color','skills','social','tracks','updatedAt'],
+  // because those three fields decide which R2 shard the record lives in.
+  // Rendering them as editable to an owner was a lie — the save reported
+  // success and the value never moved.
+  const canEditScope = !!(student._adminManaged || student._isNewProfile);
   const st = {
     name: student.name || "",
-    university: student.university || "",
-    faculty: student.faculty || "",
+    gender: student.gender || "",
     department: student.department || "",
     classYear: student.classYear || "",
     tracks: tracks0,
     social: Object.assign({ linkedin: "", github: "", whatsapp: "", facebook: "" }, student.social || {}),
   };
 
-  const selOpts = (field, val) => {
-    const opts = _knownInst(field);
-    const has = opts.some((o) => o.toLowerCase() === String(val || "").toLowerCase());
-    return [
-      `<option value="" ${val ? "" : "selected"} disabled>Select…</option>`,
-      ...opts.map((o) => `<option value="${esc(o)}" ${o.toLowerCase() === String(val || "").toLowerCase() ? "selected" : ""}>${esc(o)}</option>`),
-      `<option value="__other" ${val && !has ? "selected" : ""}>Other…</option>`,
-    ].join("");
-  };
   const yearOpts = (val) => {
     const years = ["2030", "2029", "2028", "2027", "2026", "2025", "2024", "2023", "2022", "2021", "2020"];
     const has = years.includes(String(val));
@@ -1775,16 +1829,17 @@ function _renderProfileEditInline(student) {
       `<option value="__other" ${val && !has ? "selected" : ""}>Other…</option>`,
     ].join("");
   };
-  const otherVis = (field, val) => (val && !_knownInst(field).some((o) => o.toLowerCase() === String(val).toLowerCase())) ? "" : "hidden";
 
   // Department is a fixed backend id now (DEPARTMENTS_MAP, from
   // manifest.departments), not free text — see fillDepartmentSelect in
   // portal.js for why. No "Other…": departments are an admin-managed closed
   // set. A legacy/unrecognized value (an old free-text department) is still
   // offered as its own option so the field doesn't silently blank out.
-  const deptSelOpts = (val) => {
+  const deptSelOpts = (val, gender = "") => {
     const depts = Object.values(DEPARTMENTS_MAP || {})
       .filter((d) => d && d.active !== false)
+      // Faculty-scope-spec.md §3.3: a campus only offers the departments it has.
+      .filter((d) => !gender || !Array.isArray(d.genders) || d.genders.includes(gender))
       .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
     const has = depts.some((d) => d.id === val);
     return [
@@ -1807,26 +1862,28 @@ function _renderProfileEditInline(student) {
       </div>` : ""}
       <div class="fp-grid">
         <div class="fp-info-card">
-          <span class="fp-info-label">University</span>
-          <select class="field-input" id="fpeUniversity">${selOpts("university", st.university)}</select>
-          <input type="text" class="field-input ${otherVis("university", st.university)}" id="fpeUniversityOther" placeholder="Type your university" value="${esc(otherVis("university", st.university) === "" ? st.university : "")}" />
-        </div>
-        <div class="fp-info-card">
-          <span class="fp-info-label">Faculty</span>
-          <select class="field-input" id="fpeFaculty">${selOpts("faculty", st.faculty)}</select>
-          <input type="text" class="field-input ${otherVis("faculty", st.faculty)}" id="fpeFacultyOther" placeholder="Type your faculty" value="${esc(otherVis("faculty", st.faculty) === "" ? st.faculty : "")}" />
+          <span class="fp-info-label">Campus</span>
+          ${canEditScope ? `<select class="field-input" id="fpeGender">
+            <option value="" ${st.gender ? "" : "selected"} disabled>Select…</option>
+            <option value="male" ${st.gender === "male" ? "selected" : ""}>Boys</option>
+            <option value="female" ${st.gender === "female" ? "selected" : ""}>Girls</option>
+          </select>` : `<span class="fp-info-value">${esc(st.gender === "female" ? "Girls" : st.gender === "male" ? "Boys" : "—")}</span>`}
         </div>
         <div class="fp-info-card">
           <span class="fp-info-label">Department</span>
-          <select class="field-input" id="fpeDepartment">${deptSelOpts(st.department)}</select>
-          <input type="text" class="field-input hidden" id="fpeDepartmentOther" placeholder="Type your department" value="" />
+          ${canEditScope
+            ? `<select class="field-input" id="fpeDepartment">${deptSelOpts(st.department, st.gender)}</select>`
+            : `<span class="fp-info-value">${esc(deptDisplayName(st.department) || st.department || "—")}</span>`}
         </div>
         <div class="fp-info-card">
           <span class="fp-info-label">Class Year</span>
-          <select class="field-input" id="fpeClassYear">${yearOpts(st.classYear)}</select>
-          <input type="text" class="field-input ${(st.classYear && !["2030","2029","2028","2027","2026","2025","2024","2023","2022","2021","2020"].includes(String(st.classYear)))?"":"hidden"}" id="fpeClassYearOther" inputmode="numeric" maxlength="4" placeholder="4-digit year" value="${esc((st.classYear && !["2030","2029","2028","2027","2026","2025","2024","2023","2022","2021","2020"].includes(String(st.classYear)))?st.classYear:"")}" />
+          ${canEditScope
+            ? `<select class="field-input" id="fpeClassYear">${yearOpts(st.classYear)}</select>
+               <input type="text" class="field-input ${(st.classYear && !["2030","2029","2028","2027","2026","2025","2024","2023","2022","2021","2020"].includes(String(st.classYear)))?"":"hidden"}" id="fpeClassYearOther" inputmode="numeric" maxlength="4" placeholder="4-digit year" value="${esc((st.classYear && !["2030","2029","2028","2027","2026","2025","2024","2023","2022","2021","2020"].includes(String(st.classYear)))?st.classYear:"")}" />`
+            : `<span class="fp-info-value">${esc(st.classYear || "—")}</span>`}
         </div>
       </div>
+      ${canEditScope ? "" : `<p class="fp-edit-note">Campus, department and class year are set by an admin — message them via Contact Developer if one of them is wrong.</p>`}
       <div class="fp-section">
         <h3 class="fp-section-title">Tracks</h3>
         <!-- Same dropdown multi-select as Create Profile: a button opens a menu of
@@ -1862,11 +1919,21 @@ function _renderProfileEditInline(student) {
       <p class="fp-edit-status" id="fpeStatus" style="display:none;"></p>
     </div>`;
 
-  // Wire "Other…" reveal for the four selects.
-  [["fpeUniversity", "fpeUniversityOther"], ["fpeFaculty", "fpeFacultyOther"], ["fpeDepartment", "fpeDepartmentOther"], ["fpeClassYear", "fpeClassYearOther"]].forEach(([selId, otherId]) => {
+  // Wire the "Other…" reveal for the class-year select (the only field that still
+  // has a free-text fallback — departments are a closed, admin-managed set).
+  [["fpeClassYear", "fpeClassYearOther"]].forEach(([selId, otherId]) => {
     const sel = document.getElementById(selId), oth = document.getElementById(otherId);
     if (sel && oth) sel.addEventListener("change", () => { oth.classList.toggle("hidden", sel.value !== "__other"); if (sel.value === "__other") oth.focus(); });
   });
+  // Changing the campus re-scopes the department list (and drops a department the
+  // new campus doesn't offer, which is the prompt to pick a real one).
+  const _genderSel = document.getElementById("fpeGender");
+  const _deptSel = document.getElementById("fpeDepartment");
+  if (_genderSel && _deptSel) {
+    _genderSel.addEventListener("change", () => {
+      _deptSel.innerHTML = deptSelOpts(_deptSel.value, _genderSel.value);
+    });
+  }
 
   // ── Tracks: dropdown multi-select (mirrors the Create Profile picker) ──────
   // The user's existing tracks come in pre-selected (st.tracks); the menu lists
@@ -2008,10 +2075,12 @@ function _renderProfileEditInline(student) {
     if (typeof window.saveProfileInline !== "function") return fail("Editor unavailable — please reload.");
     const fields = {
       name: document.getElementById("fpeName").value.trim(),
-      university: readSel("fpeUniversity", "fpeUniversityOther"),
-      faculty: readSel("fpeFaculty", "fpeFacultyOther"),
-      department: readSel("fpeDepartment", "fpeDepartmentOther"),
-      classYear: readSel("fpeClassYear", "fpeClassYearOther"),
+      // Scope fields ride along only when this editor is allowed to change them
+      // (admin add/edit); for an owner they stay exactly as they are, which is
+      // also all firestore.rules would accept.
+      gender: canEditScope ? (document.getElementById("fpeGender") || {}).value || "" : (student.gender || ""),
+      department: canEditScope ? readSel("fpeDepartment", "fpeDepartmentOther") : (student.department || ""),
+      classYear: canEditScope ? readSel("fpeClassYear", "fpeClassYearOther") : (student.classYear || ""),
       tracks: st.tracks,
       social: {
         linkedin: document.getElementById("fpeLinkedin").value.trim(),
@@ -2068,8 +2137,6 @@ function _renderProfileEditInline(student) {
     const canonTracks = (res.profile && res.profile.tracks) || fields.tracks;
     const updated = Object.assign({}, student, fields, {
       track: canonTracks, tracks: canonTracks,
-      university: (res.profile && res.profile.university) || fields.university,
-      faculty: (res.profile && res.profile.faculty) || fields.faculty,
       department: (res.profile && res.profile.department) || fields.department,
       photo: fields.photo != null ? fields.photo : student.photo,
       cover: fields.cover != null ? fields.cover : student.cover,
@@ -2117,7 +2184,44 @@ function fpBlock(wrapId, innerId, html) {
   if (wrap) wrap.style.display = html ? "" : "none";
 }
 
-function renderYearbook(list = STUDENTS, animate = true) {
+// content-plan.md §4.6, same reasoning as the yearbook's.
+function projectsEmptyMessage() {
+  const campus = campusLabel(currentCampus);
+  const other = CAMPUSES.find((c) => c.gender !== currentCampus);
+  if (!campusProjects().length) {
+    const otherN = other ? campusProjects(other.gender).length : 0;
+    return otherN
+      ? `No graduation projects from the ${campus} campus yet — there ${otherN === 1 ? "is" : "are"} ${otherN} on the ${other.label} campus.`
+      : `No graduation projects from the ${campus} campus yet.`;
+  }
+  return "No projects match these filters yet.";
+}
+
+// content-plan.md §4.5: an empty state has to say what to do next, and it has to
+// know WHY it is empty — "no results" reads as a broken site when the real
+// answer is "you're on the other campus" or "this cohort hasn't joined yet".
+function yearbookEmptyMessage() {
+  const campus = campusLabel(currentCampus);
+  const other = CAMPUSES.find((c) => c.gender !== currentCampus);
+  const inCampus = campusStudents().length;
+  const filtersOn = FILTER_DIMENSIONS.some((dim) => yearbookFilter[dim.key].size > 0);
+  if (!inCampus) {
+    const otherN = other ? campusStudents(other.gender).length : 0;
+    if (!STUDENTS || !STUDENTS.length) return "Couldn't load the yearbook just now. Refresh in a moment.";
+    return otherN
+      ? `No one from the ${campus} campus has joined yet — but there ${otherN === 1 ? "is" : "are"} ${otherN} on the ${other.label} campus.`
+      : `No one from the ${campus} campus has joined yet. If that's your campus, you'd be the first.`;
+  }
+  if (currentSearchQuery) {
+    return other
+      ? `No one by that name — on the ${campus} campus, at least. Check the ${other.label} tab.`
+      : "No one by that name.";
+  }
+  if (filtersOn) return "No one matches these filters. Try widening the class year or clearing a department.";
+  return "No students found.";
+}
+
+function renderYearbook(list = campusStudents(), animate = true) {
   const grid = document.getElementById("studentsGrid");
   const noResults = document.getElementById("noResults");
   if (!grid) return;
@@ -2126,6 +2230,7 @@ function renderYearbook(list = STUDENTS, animate = true) {
 
   if (list.length === 0) {
     noResults.style.display = "block";
+    noResults.textContent = yearbookEmptyMessage();
     return;
   }
   noResults.style.display = "none";
@@ -2175,7 +2280,7 @@ function renderYearbook(list = STUDENTS, animate = true) {
 
       function tryLoad() {
         if (cancelled) return;
-        let url = student.photo;
+        let url = r2PhotoUrl(student.photo);
         if (retryCount === 1) url = url.replace(/\.jpg$/i, '.jpeg');
         else if (retryCount === 2) url = url.replace(/\.jpg$/i, '.webp');
         else if (retryCount > 2) {
@@ -2294,16 +2399,61 @@ let currentSearchQuery = "";
 // if it has NO selections, or its value is one of the selected ones (OR within
 // a dimension). Dimensions combine with AND. So you can filter by track only,
 // university only, or any mix — none depends on the others.
+// ===== Campus scope — Faculty-scope-spec.md §2 ==============================
+// Boys and girls are two separate faculties: separate students, separate
+// projects, separate teams, partly separate departments. So the campus is NOT a
+// filter among others — it is the partition the whole view sits inside, it
+// lives in the URL (/yearbook/boys, /projects/girls), and switching it is a
+// navigation. Every list the public site renders goes through campusStudents()
+// / campusProjects(), so a girls' page cannot show a boys' record — or even a
+// boys-only department as a zero-count filter option — by accident.
+//
+// `gender` stays the field name in the data (it is the R2 shard's partition
+// key); "campus" is only the label, because that is what it means here
+// (content-plan.md §2.2).
+const CAMPUSES = [
+  { gender: "male", slug: "boys", label: "Boys" },
+  { gender: "female", slug: "girls", label: "Girls" },
+];
+const DEFAULT_CAMPUS = "male";
+let currentCampus = DEFAULT_CAMPUS;
+
+function campusSlug(gender) {
+  return (CAMPUSES.find((c) => c.gender === gender) || CAMPUSES[0]).slug;
+}
+function campusLabel(gender) {
+  return (CAMPUSES.find((c) => c.gender === gender) || CAMPUSES[0]).label;
+}
+function campusFromSlug(slug) {
+  const hit = CAMPUSES.find((c) => c.slug === String(slug || "").toLowerCase());
+  return hit ? hit.gender : null;
+}
+// The scoped pools. Strict equality, deliberately: a record with no gender
+// belongs to no campus rather than to both — the publish pipeline can't shard
+// it either (lib/publish/build.ts), so it is a data error to surface, not to
+// paper over by showing the person on both campuses.
+function campusStudents(gender = currentCampus) {
+  return (STUDENTS || []).filter((s) => s.gender === gender);
+}
+function campusProjects(gender = currentCampus) {
+  return (GRADUATION_PROJECTS || []).filter((p) => p.gender === gender);
+}
+// Restore the campus for a path like /yearbook/girls (or the remembered one).
+function readCampusFromPath(pathname = location.pathname) {
+  const m = (pathname || "").match(/^\/(?:yearbook|projects)\/([^/]+)/);
+  return m ? campusFromSlug(m[1]) : null;
+}
+
+// University and Faculty are gone as dimensions (Faculty-scope-spec.md §1): the
+// university is a constant and the faculty is derived from the campus, so
+// neither is a thing to filter by — and content-plan.md §2.1 bans them as
+// filter labels outright.
 const FILTER_DIMENSIONS = [
-  { key: "university", label: "University", field: "university", fallback: () => DEFAULT_UNIVERSITY },
-  { key: "faculty", label: "Faculty", field: "faculty", fallback: () => DEFAULT_FACULTY },
-  { key: "department", label: "Department", field: "department", fallback: () => DEFAULT_DEPARTMENT },
-  { key: "classYear", label: "Class", field: "classYear", fallback: () => DEFAULT_CLASS_YEAR },
+  { key: "department", label: "Department", field: "department", fallback: () => "" },
+  { key: "classYear", label: "Class year", field: "classYear", fallback: () => "" },
   { key: "track", label: "Track", field: "tracks", multi: true, fallback: () => "" },
 ];
 const yearbookFilter = {
-  university: new Set(),
-  faculty: new Set(),
   department: new Set(),
   classYear: new Set(),
   track: new Set(),
@@ -2324,7 +2474,7 @@ function _studentValues(s, dim) {
 // what lets us hide options nobody matches and show a live count beside each.
 function _countsForDimension(dim) {
   const counts = new Map();
-  STUDENTS.forEach((s) => {
+  campusStudents().forEach((s) => {
     // A value's count should reflect every other active filter except this one.
     if (!matchesYearbookScope(s, dim.key)) return;
     _studentValues(s, dim).forEach((v) => counts.set(v, (counts.get(v) || 0) + 1));
@@ -2367,7 +2517,7 @@ function buildFilterPanel() {
   // refresh removed a student) so stale chips don't linger.
   FILTER_DIMENSIONS.forEach((dim) => {
     const present = new Set();
-    STUDENTS.forEach((s) => _studentValues(s, dim).forEach((v) => present.add(v)));
+    campusStudents().forEach((s) => _studentValues(s, dim).forEach((v) => present.add(v)));
     yearbookFilter[dim.key].forEach((v) => { if (!present.has(v)) yearbookFilter[dim.key].delete(v); });
   });
 
@@ -2561,8 +2711,8 @@ function filterStudents(query) {
 }
 
 function applyFilters(animate = true) {
-  const filtered = STUDENTS.filter((s) => {
-    // Active popover filters (University / Faculty / Department / Class / Track)
+  const filtered = campusStudents().filter((s) => {
+    // Active popover filters (Department / Class year / Track)
     if (!matchesYearbookScope(s)) return false;
 
     // Text search (name or track)
@@ -2587,7 +2737,70 @@ function applyFilters(animate = true) {
 
   renderYearbook(filtered, animate);
   updateYearbookHeading();
+  updateDocumentTitle();
 }
+
+// ===== Campus tabs (Boys / Girls) ==========================================
+// One row of two tabs at the top of the Yearbook and the Projects section. They
+// are navigation, not filters: picking one changes the URL, re-scopes every
+// list and count, and clears filters that belong to the campus you just left
+// (a department the other campus doesn't even offer must not survive the
+// switch). Counts come from the data already in memory, so an empty campus says
+// so instead of pretending to load.
+function renderCampusTabs() {
+  ["yearbook", "projects"].forEach((mode) => {
+    const host = document.querySelector(`#mode-${mode} .campus-tabs`);
+    if (!host) return;
+    host.innerHTML = CAMPUSES.map((c) => {
+      const n = mode === "yearbook" ? campusStudents(c.gender).length : campusProjects(c.gender).length;
+      const on = c.gender === currentCampus;
+      return `<button type="button" class="campus-tab${on ? " active" : ""}" role="tab"
+        aria-selected="${on}" data-campus="${c.slug}">
+        <span class="campus-tab-label">${c.label}</span>
+        <span class="campus-tab-count">${n}</span>
+      </button>`;
+    }).join("");
+    host.querySelectorAll(".campus-tab").forEach((btn) => {
+      btn.addEventListener("click", () => setCampus(campusFromSlug(btn.dataset.campus)));
+    });
+  });
+}
+
+// Switch campus. `fromHistory` is a replay (Back/Forward or the initial route),
+// which must not push another entry — the URL is already the one we want.
+function setCampus(gender, { fromHistory = false } = {}) {
+  if (!gender || !CAMPUSES.some((c) => c.gender === gender)) return;
+  const changed = gender !== currentCampus;
+  currentCampus = gender;
+  try { localStorage.setItem("eece-campus", campusSlug(gender)); } catch (_) {}
+  if (changed) {
+    // Filter selections are campus-specific values (a department id, a track a
+    // cohort uses). Carrying them across would leave the other campus looking
+    // empty for a reason the visitor can't see.
+    FILTER_DIMENSIONS.forEach((dim) => {
+      yearbookFilter[dim.key].clear();
+      projectFilter[dim.key].clear();
+    });
+    currentSearchQuery = "";
+    currentProjectSearch = "";
+    const ys = document.getElementById("yearbookSearch");
+    if (ys) ys.value = "";
+    const ps = document.getElementById("projectSearch");
+    if (ps) ps.value = "";
+  }
+  if (!fromHistory && (currentMode === "yearbook" || currentMode === "projects")) {
+    try { history.pushState({ mode: currentMode }, "", modeToPath(currentMode)); } catch (_) {}
+  }
+  renderCampusTabs();
+  buildFilterPanel();
+  buildProjectFilterPanel();
+  if (typeof renderActiveFilterChips === "function") renderActiveFilterChips();
+  if (typeof renderProjectActiveChips === "function") renderProjectActiveChips();
+  applyFilters(false);
+  renderProjects(false);
+}
+window.setCampus = setCampus;
+window.currentCampusGender = () => currentCampus;
 
 // Reflect the active scope in the Yearbook heading + subtitle. Each dimension
 // is now a multi-select Set: show the single chosen value, "N selected" for
@@ -2613,13 +2826,16 @@ function updateYearbookHeading() {
     else titleEl.appendChild(document.createTextNode(" " + label));
   }
   if (subEl) {
+    // content-plan.md §4.5: "{campus} · Faculty of Engineering · Al-Azhar
+    // University", plus the department scope when the visitor picked one.
     // "Nothing selected" must read as the whole faculty, not silently default to
     // one department — that's exactly the EECE-only framing this site moved past.
     const parts = [
-      pick("university", "Al-Azhar University", "universities"),
-      pick("faculty", "Faculty of Engineering", "faculties"),
-      pick("department", "All departments", "departments"),
-    ];
+      campusLabel(currentCampus),
+      "Faculty of Engineering",
+      "Al-Azhar University",
+      pick("department", "", "departments"),
+    ].filter(Boolean);
     subEl.textContent = parts.join(" · ");
   }
 }
@@ -2656,8 +2872,8 @@ function renderHomeStats() {
     const el = document.getElementById(id);
     if (el) animateCount(el, n);
   };
-  const unis = new Set(STUDENTS.map((s) => s.university || DEFAULT_UNIVERSITY));
-  const years = new Set(STUDENTS.map((s) => s.classYear || DEFAULT_CLASS_YEAR));
+  const unis = new Set(STUDENTS.map((s) => s.university || SITE_UNIVERSITY));
+  const years = new Set(STUDENTS.map((s) => s.classYear).filter(Boolean));
   set("statStudents", STUDENTS.length);
   set("statProjects", GRADUATION_PROJECTS.length);
   set("statUniversities", unis.size);
@@ -2927,7 +3143,7 @@ function renderProjects(animate = true) {
   // name — the title the card actually shows. A project that isn't named yet
   // has no title to sort on, so those sink to the end, ordered by team leader.
   const leaderName = (p) => { const l = (p.team || []).find((m) => m.leader); return l ? l.name : ""; };
-  const filtered = GRADUATION_PROJECTS
+  const filtered = campusProjects()
     .filter((p) => currentProjectCat === "All" || p.category === currentProjectCat)
     .filter((p) => matchesProjectScope(p))
     .filter((p) => matchesProjectSearch(p))
@@ -2942,7 +3158,7 @@ function renderProjects(animate = true) {
 
   if (filtered.length === 0) {
     grid.innerHTML =
-      '<p class="no-projects">No projects match your search or filters.</p>';
+      `<p class="no-projects">${projectsEmptyMessage()}</p>`;
     return;
   }
 
@@ -2997,7 +3213,7 @@ function renderProjects(animate = true) {
     });
 
     sortedTeam.forEach((member) => {
-      const student = STUDENTS.find((s) => s.name === member.name);
+      const student = resolveTeamMemberRecord(member);
 
       const pill = document.createElement("button");
       pill.className =
@@ -3035,7 +3251,7 @@ function renderProjects(animate = true) {
 
         function tryLoadMember() {
           if (cancelled) return;
-          let url = student.photo;
+          let url = r2PhotoUrl(student.photo);
           if (retryCount === 1) url = url.replace(/\.jpg$/i, '.jpeg');
           else if (retryCount === 2) url = url.replace(/\.jpg$/i, '.webp');
           else if (retryCount > 2) {
@@ -3331,6 +3547,7 @@ function openProjectDetailModal(project, sortedTeam, opts = {}) {
     window.fetchProjectDoc(project._key).then((full) => {
       if (!full) return;
       Object.assign(project, full, { _key: project._key, _enriched: true });
+      patchRecordPhotos(project);
       if (_openProjectDetail === project) {
         _renderProjectDetailSync(project, sortedTeam, { ...opts, fromHistory: true });
       }
@@ -3374,25 +3591,25 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
 
   // Meta line
   const metaBits = [
-    project.university || DEFAULT_UNIVERSITY,
-    deptDisplayName(project.department) || DEFAULT_DEPARTMENT,
-    project.classYear || DEFAULT_CLASS_YEAR,
+    SITE_UNIVERSITY,
+    deptDisplayName(project.department),
+    project.classYear,
   ].filter(Boolean);
 
   // Team members: photo only. The name isn't printed — it rides on title/aria-label
   // (hover tooltip + screen readers), and clicking still opens the student's card.
   const membersHtml = sortedTeam.map((m) => {
-    const student = STUDENTS.find((s) => s.name === m.name);
+    const student = resolveTeamMemberRecord(m);
     const initials = getInitials(m.name);
     const isLeader = m.leader;
     let avatarHtml;
     if (student && student.photo) {
-      avatarHtml = `<img class="pd-member-av" src="${student.photo}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span class="pd-member-av pd-member-initials" style="display:none;background:${student.color || "var(--gradient-2)"}">${initials}</span>`;
+      avatarHtml = `<img class="pd-member-av" src="${esc(r2PhotoUrl(student.photo))}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span class="pd-member-av pd-member-initials" style="display:none;background:${student.color || "var(--gradient-2)"}">${initials}</span>`;
     } else {
       avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${student ? student.color : "linear-gradient(135deg,#22d3ee,#3b82f6)"}">${initials}</span>`;
     }
     const label = esc(m.name) + (isLeader ? " — Team leader" : "");
-    return `<button type="button" class="pd-member${isLeader ? " is-leader" : ""}${student ? "" : " pd-member-static"}" data-name="${esc(m.name)}" title="${label}" aria-label="${label}">
+    return `<button type="button" class="pd-member${isLeader ? " is-leader" : ""}${student ? "" : " pd-member-static"}" data-name="${esc(m.name)}" data-sid="${esc(memberStudentId(m))}" data-uid="${esc(m.uid || "")}" title="${label}" aria-label="${label}">
       ${avatarHtml}${isLeader ? '<span class="pd-leader-star" aria-hidden="true">★</span>' : ""}
     </button>`;
   }).join("");
@@ -3596,7 +3813,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // Clicking a team member → open their photo modal (same as the yearbook card)
   overlay.querySelectorAll(".pd-member:not(.pd-member-static)").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const student = STUDENTS.find((s) => s.name === btn.dataset.name);
+      const student = resolveTeamMemberRecord({ studentId: btn.dataset.sid, uid: btn.dataset.uid, name: btn.dataset.name });
       if (student) openPhotoModal(student);
     });
   });
@@ -3677,8 +3894,6 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
 // (then any member's) yearbook record, so older project records still filter.
 let currentProjectSearch = "";
 const projectFilter = {
-  university: new Set(),
-  faculty: new Set(),
   department: new Set(),
   classYear: new Set(),
   track: new Set(),
@@ -3740,7 +3955,7 @@ function filterProjectsSearch(query) {
 
 function _projCountsForDimension(dim) {
   const counts = new Map();
-  (GRADUATION_PROJECTS || []).forEach((p) => {
+  campusProjects().forEach((p) => {
     if (currentProjectCat !== "All" && p.category !== currentProjectCat) return;
     if (!matchesProjectScope(p, dim.key)) return;
     // Use display values (project's own tracks only) so the panel doesn't show
@@ -3757,7 +3972,7 @@ function buildProjectFilterPanel() {
   // Drop selections that no longer exist in the data (project may have been removed).
   FILTER_DIMENSIONS.forEach((dim) => {
     const present = new Set();
-    (GRADUATION_PROJECTS || []).forEach((p) => _projectValues(p, dim).forEach((v) => present.add(v)));
+    campusProjects().forEach((p) => _projectValues(p, dim).forEach((v) => present.add(v)));
     projectFilter[dim.key].forEach((v) => { if (!present.has(v)) projectFilter[dim.key].delete(v); });
   });
 
@@ -3993,6 +4208,15 @@ function openProjectFromId(id) {
   card.classList.add("project-card-highlight");
   setTimeout(() => card.classList.remove("project-card-highlight"), 2400);
   return true;
+}
+
+// A /project/<id> deep link (cold load, refresh, or a link someone shared) must
+// end up with the project's detail card OPEN — highlighting its grid card only
+// left the visitor staring at the grid, wondering which of these was the link.
+function openProjectDeepLink(id) {
+  if (!findProjectById(id)) return false;
+  openProjectFromId(id);              // scroll + highlight the card underneath
+  return openProjectDetailById(id);   // and open it (pushes the canonical URL)
 }
 
 
@@ -4250,13 +4474,20 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Any other mode: tear down the profile page if it was open, then replay.
     if (typeof closeFullProfile === "function") closeFullProfile();
 
+    // The campus lives in the path, so a replay has to restore the scope BEFORE
+    // the grid re-renders — otherwise Back out of /yearbook/girls shows the
+    // girls' URL with the boys' grid under it.
+    const _urlCampus = readCampusFromPath();
+    const _campusChanged = !!(_urlCampus && _urlCampus !== currentCampus);
+    if (_campusChanged) setCampus(_urlCampus, { fromHistory: true });
+
     // ── Same section already on screen, nothing was covering it but an overlay ──
     // We only stepped off an overlay entry (member quick-card / project card)
     // that sat directly on the CURRENT section. Its DOM never changed — replaying
     // it here is what made closing a card feel like a full page refresh (grid
     // rebuilt, images flashing, scroll jumping). Leave it untouched; the
     // overlay's own popstate listener tears the card down.
-    if (!profileWasOpen && mode === currentMode) {
+    if (!profileWasOpen && mode === currentMode && !_campusChanged) {
       _overlayReturnScroll = null;
       // Forward onto a /project/<key> entry → make sure that card is up.
       if (_isOverlayPath("project") && !document.querySelector(".proj-detail-overlay")) {
@@ -4294,6 +4525,14 @@ document.addEventListener("DOMContentLoaded", async () => {
   //                          object we don't have cold, so it falls back to the
   //                          yearbook section underneath.
   const rawPath = (location.pathname || "/").replace(/^\/+|\/+$/g, "");
+  // Campus scope, in priority order: the URL (a shared link decides), then the
+  // last one this browser used, then Boys. Resolved before the first render so
+  // the grid never paints the wrong campus and then swaps.
+  let _startCampus = readCampusFromPath();
+  if (!_startCampus) {
+    try { _startCampus = campusFromSlug(localStorage.getItem("eece-campus")); } catch (_) {}
+  }
+  currentCampus = _startCampus || DEFAULT_CAMPUS;
   const urlProfileId = profileIdFromPath();          // set on /profile/<id>[/edit]
   const isProfilePath = !!urlProfileId;
   const isEditPath = isProfilePath && /\/edit$/.test(rawPath);
@@ -4360,7 +4599,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // Cards render synchronously inside switchMode("projects") above, but the
     // data may still be loading — try now, and applyDbPayload retries on arrival.
     requestAnimationFrame(() => {
-      if (_pendingProjectId && openProjectFromId(_pendingProjectId)) _pendingProjectId = null;
+      if (_pendingProjectId && openProjectDeepLink(_pendingProjectId)) _pendingProjectId = null;
     });
   }
 
@@ -4423,6 +4662,10 @@ const VALID_MODES = ["home", "yearbook", "projects", "submit", "admin", "profile
 // currently-open profile + edit state so Back/Forward and refresh stay correct.
 function modeToPath(mode) {
   if (mode === "home") return "/";
+  // Faculty-scope-spec.md §2: the campus is a route segment, so a filtered view
+  // is a link someone can send ("/yearbook/girls"), and switching campus is a
+  // navigation the Back button understands.
+  if (mode === "yearbook" || mode === "projects") return `/${mode}/${campusSlug(currentCampus)}`;
   if (mode === "profile") {
     const id = (typeof _openProfileStudent !== "undefined" && _openProfileStudent)
       ? profileId(_openProfileStudent) : "";
@@ -4463,6 +4706,10 @@ function pathToMode(pathname = location.pathname) {
   // /project/<key> is the project detail card overlay — it sits on the
   // Projects section, so Back/Forward landing on it replays that grid.
   if (/^project\//.test(seg)) return "projects";
+  // /yearbook/<campus> and /projects/<campus> — the trailing segment is the
+  // scope, not a different view.
+  const scoped = seg.match(/^(yearbook|projects)(?:\/([^/]+))?$/);
+  if (scoped) return scoped[1];
   return VALID_MODES.includes(seg) ? seg : "home";
 }
 
@@ -4482,6 +4729,42 @@ function enforceAdminRoute() {
   }
 }
 window.enforceAdminRoute = enforceAdminRoute;
+
+// ── Per-view <title> — content-plan.md §5 ────────────────────────────────────
+// The browser tab (and anything that reads document.title, e.g. a bookmark or a
+// share sheet) should name the scope the visitor is actually looking at, not
+// the site's home title on every page. Crawler-facing OG tags still come from
+// the static index.html — a per-URL preview needs server rendering, which this
+// frontend doesn't do.
+const SITE_TITLE = "Azhar Engineers — the people and projects of Al-Azhar Engineering";
+function updateDocumentTitle() {
+  const campus = campusLabel(currentCampus);
+  const scopeName = (filterSet) => {
+    const dept = filterSet.department;
+    const year = filterSet.classYear;
+    const d = dept && dept.size === 1 ? deptDisplayName([...dept][0]) : "";
+    const y = year && year.size === 1 ? [...year][0] : "";
+    return { d, y };
+  };
+  let t = SITE_TITLE;
+  if (currentMode === "yearbook") {
+    const { d, y } = scopeName(yearbookFilter);
+    const scope = d && y ? `${d}, Class of ${y}` : d || (y ? `Class of ${y}` : "Yearbook");
+    t = `${scope} · ${campus} · Al-Azhar Engineering`;
+  } else if (currentMode === "projects") {
+    const { d, y } = scopeName(projectFilter);
+    const scope = d && y ? `${d} graduation projects, ${y}`
+      : d ? `${d} graduation projects`
+      : y ? `Graduation projects, Class of ${y}`
+      : "Graduation projects";
+    t = `${scope} · ${campus} · Al-Azhar Engineering`;
+  } else if (currentMode === "profile" && _openProfileStudent) {
+    const s = _openProfileStudent;
+    const bits = [deptDisplayName(s.department), s.classYear ? `Class of ${s.classYear}` : ""].filter(Boolean);
+    t = `${s.name || "Profile"}${bits.length ? " — " + bits.join(", ") : ""} · Azhar Engineers`;
+  }
+  if (document.title !== t) document.title = t;
+}
 
 function switchMode(mode, fromHistory = false) {
   // Guard the admin/approvals route: a signed-out or non-admin visitor who types
@@ -4512,7 +4795,9 @@ function switchMode(mode, fromHistory = false) {
   // Clean path-based URLs (e.g. /yearbook); Home lives at the root "/". The
   // profile carries its id in the path; an edit↔view toggle is a same-mode URL
   // change, so push when the PATH changes too (not just when the mode changes).
-  if (!fromHistory && (prevMode !== mode || (mode === "profile" && location.pathname !== modeToPath(mode)))) {
+  if (!fromHistory && (prevMode !== mode ||
+      ((mode === "profile" || mode === "yearbook" || mode === "projects") &&
+        location.pathname !== modeToPath(mode)))) {
     try { history.pushState({ mode }, "", modeToPath(mode)); } catch (_) {}
   }
 
@@ -4540,6 +4825,8 @@ function switchMode(mode, fromHistory = false) {
   // gets its own flag that collapses the (then empty) container away.
   document.body.classList.toggle("profile-active", mode === "profile");
 
+  updateDocumentTitle();
+
   // Highlight the active section link (only the 3 section modes have a link).
   document
     .querySelectorAll(".nav-link")
@@ -4566,6 +4853,7 @@ function switchMode(mode, fromHistory = false) {
     renderHomeStats();
   } else if (mode === "yearbook") {
     sections.yearbook.style.display = "block";
+    renderCampusTabs();
     // Fresh entry from another section (nav link / swipe) → start clean.
     // A history replay (Back/Forward, e.g. returning from a profile) keeps
     // the previous search + filters so the user lands where they left off.
@@ -4587,6 +4875,7 @@ function switchMode(mode, fromHistory = false) {
     }
   } else if (mode === "projects") {
     sections.projects.style.display = "block";
+    renderCampusTabs();
     // Fresh entry from another section → start clean (clear search + filters).
     // Back/Forward (returning from a project's member profile) keeps the search,
     // filters and category so the user lands exactly where they left off.
@@ -4605,6 +4894,7 @@ function switchMode(mode, fromHistory = false) {
       // → no animation, so it doesn't look like you're "entering" again.
       renderProjects(!fromHistory);
     }
+    updateDocumentTitle();
   } else if (mode === "submit" && sections.submit) {
     sections.submit.style.display = "block";
   } else if (mode === "admin" && sections.admin) {

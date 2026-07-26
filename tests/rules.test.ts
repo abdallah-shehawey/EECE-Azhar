@@ -253,6 +253,80 @@ describe("pending", () => {
       updateDoc(doc(admin.firestore(), "pending/p1"), { status: "approved" })
     );
   });
+
+  // The portal rewrites the SAME pending doc when a submitter edits an
+  // unapproved submission, so this is the ordinary "fix a typo before the
+  // admin looks at it" path — not an edge case.
+  it("the submitter may revise their own submission while it is still pending", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        payload: { name: "Alice" },
+      });
+    });
+    const alice = testEnv.authenticatedContext("alice-uid");
+    await assertSucceeds(
+      updateDoc(doc(alice.firestore(), "pending/p1"), { payload: { name: "Alice Fixed" } })
+    );
+  });
+
+  it("the submitter cannot approve their own submission", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        payload: {},
+      });
+    });
+    const alice = testEnv.authenticatedContext("alice-uid");
+    await assertFails(updateDoc(doc(alice.firestore(), "pending/p1"), { status: "approved" }));
+  });
+
+  it("the submitter cannot hand their submission to someone else", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        payload: {},
+      });
+    });
+    const alice = testEnv.authenticatedContext("alice-uid");
+    await assertFails(
+      updateDoc(doc(alice.firestore(), "pending/p1"), { submittedByUid: "bob-uid" })
+    );
+  });
+
+  it("a stranger cannot touch someone else's pending submission", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        payload: {},
+      });
+    });
+    const bob = testEnv.authenticatedContext("bob-uid");
+    await assertFails(updateDoc(doc(bob.firestore(), "pending/p1"), { payload: { name: "x" } }));
+  });
+
+  it("a resolved submission is closed to the submitter", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "pending/p1"), {
+        type: "student",
+        status: "rejected",
+        submittedByUid: "alice-uid",
+        payload: {},
+      });
+    });
+    const alice = testEnv.authenticatedContext("alice-uid");
+    await assertFails(
+      updateDoc(doc(alice.firestore(), "pending/p1"), { payload: { name: "retry" } })
+    );
+  });
 });
 
 describe("projectAudit — append-only", () => {

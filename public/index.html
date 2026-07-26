@@ -264,6 +264,13 @@
                 </h2>
                 <p class="yearbook-subtitle">Faculty of Engineering · Al-Azhar University</p>
 
+                <!-- Campus scope (Boys / Girls) — Faculty-scope-spec.md §2. Two
+                     separate faculties, so this is navigation, not a filter:
+                     it lives in the URL (/yearbook/boys) and re-scopes every
+                     list, count and filter option below. Rendered by
+                     renderCampusTabs() in script.js. -->
+                <div class="campus-tabs" role="tablist" aria-label="Campus"></div>
+
                 <!-- Search row: text search + a Filter button on the far right.
                      The button opens a popover where you choose what to filter on
                      (University / Faculty / Department / Track). Each option only
@@ -370,6 +377,9 @@
                 </h2>
                 <p class="projects-subtitle">Built by the students and graduates of Al-Azhar Engineering.</p>
 
+                <!-- Campus scope — same partition as the Yearbook's. -->
+                <div class="campus-tabs" role="tablist" aria-label="Campus"></div>
+
                 <!-- Search + Filter row (same UX as the Yearbook). Search matches
                      project name, any team member's name, the team name and the
                      supervisor. The Filter button opens a popover (desktop) /
@@ -469,8 +479,15 @@
             <div id="submitFormWrap" class="glass-panel form-panel" style="display: none;">
                 <p class="submit-as">Signed in as <strong id="submitAsWho"></strong></p>
                 <form id="submissionForm" novalidate>
-                    <!-- Type Toggle -->
-                    <div class="type-toggle-container">
+                    <!-- Type Toggle — hidden. A graduation project is created by
+                         an ADMIN (who also picks the team), not self-submitted:
+                         /api/admin/approve only resolves `type: "student"`
+                         submissions, so a project submitted here could never be
+                         approved and the student's work was thrown away silently.
+                         content-plan.md §4.7 is the user-facing version of the
+                         same rule ("Projects are added by an admin"). The markup
+                         stays because initSubmissionForm() still wires it. -->
+                    <div class="type-toggle-container" style="display:none;">
                         <div class="type-toggle">
                             <input type="radio" id="typeStudent" name="submissionType" value="student" checked>
                             <label for="typeStudent">👤 Student</label>
@@ -519,25 +536,29 @@
 
                         <div class="edit-card">
                             <h3 class="edit-card-title">Academic</h3>
-                        <!-- Institution hierarchy -->
+                        <!-- Campus first: it decides which departments exist
+                             (Faculty-scope-spec.md §3.3 — the girls' faculty
+                             doesn't offer Mechanical or Petroleum & Mining), so
+                             asking for it after the department would let someone
+                             pick a department their campus doesn't have.
+                             University and Faculty are not fields at all (§1):
+                             the university is a constant, the faculty is derived
+                             from the campus. -->
                         <div class="field-row">
                             <div class="field-group">
-                                <label for="inputUniversity" class="field-label">University <span class="required">*</span></label>
-                                <select id="inputUniversity" class="field-input" data-other="inputUniversityOther"></select>
-                                <input type="text" id="inputUniversityOther" class="field-input hidden" style="margin-top:0.5rem;" placeholder="Type your university" />
+                                <label for="inputGender" class="field-label">Campus <span class="required">*</span></label>
+                                <select id="inputGender" class="field-input">
+                                    <option value="" disabled selected>Select campus…</option>
+                                    <option value="male">Boys</option>
+                                    <option value="female">Girls</option>
+                                </select>
                             </div>
                             <div class="field-group">
-                                <label for="inputFaculty" class="field-label">Faculty <span class="required">*</span></label>
-                                <select id="inputFaculty" class="field-input" data-other="inputFacultyOther"></select>
-                                <input type="text" id="inputFacultyOther" class="field-input hidden" style="margin-top:0.5rem;" placeholder="Type your faculty" />
+                                <label for="inputDepartment" class="field-label">Department <span class="required">*</span></label>
+                                <select id="inputDepartment" class="field-input"></select>
                             </div>
                         </div>
                         <div class="field-row">
-                            <div class="field-group">
-                                <label for="inputDepartment" class="field-label">Department <span class="required">*</span></label>
-                                <select id="inputDepartment" class="field-input" data-other="inputDepartmentOther"></select>
-                                <input type="text" id="inputDepartmentOther" class="field-input hidden" style="margin-top:0.5rem;" placeholder="Type your department" />
-                            </div>
                             <div class="field-group">
                                 <label for="inputClassYear" class="field-label">Class Year <span class="required">*</span></label>
                                 <select id="inputClassYear" class="field-input" data-other="inputClassYearOther">
@@ -556,15 +577,6 @@
                                 </select>
                                 <input type="text" id="inputClassYearOther" class="field-input hidden" style="margin-top:0.5rem;" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="Type your year (4 digits, e.g. 2031)" />
                             </div>
-                        </div>
-
-                        <div class="field-group">
-                            <label for="inputGender" class="field-label">Gender <span class="required">*</span></label>
-                            <select id="inputGender" class="field-input">
-                                <option value="" disabled selected>Select gender...</option>
-                                <option value="male">Male</option>
-                                <option value="female">Female</option>
-                            </select>
                         </div>
                         </div><!-- /Academic card -->
                         <!-- Legacy photo uploader — hidden now that the avatar at
@@ -788,7 +800,14 @@
                     <button id="adminAddBtn" type="button" class="btn-primary admin-add">➕ Add a student directly</button>
                     <button id="adminAddProjBtn" type="button" class="btn-primary admin-add">➕ Add a graduation project</button>
                     <button id="adminRefreshBtn" type="button" class="btn-secondary admin-refresh">↻ Refresh</button>
+                    <!-- Rewrite-architecture-plan.md §5.5: approving only marks the
+                         cohort dirty; the public grid is a static R2 projection that
+                         a publisher run rebuilds. Vercel Hobby caps its own cron at
+                         once a DAY (see app/api/cron/publish), so without this button
+                         an approved student could sit invisible for 24 hours. -->
+                    <button id="adminPublishBtn" type="button" class="btn-secondary admin-refresh">⬆ Publish now</button>
                 </div>
+                <p id="adminPublishStatus" class="admin-publish-status" hidden></p>
                 <!-- Books & proposals awaiting approval. Hidden until there is
                      something in it — an empty queue is not news. -->
                 <div id="thesisQueue" class="th-queue" hidden></div>

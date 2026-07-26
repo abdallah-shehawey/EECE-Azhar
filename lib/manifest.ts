@@ -59,6 +59,12 @@ export interface ProjectCard {
   // live (published or partial — Zenodo's DOI already resolves either way).
   // Never render a "no thesis" placeholder: no badge, no gap, no shaming.
   hasThesis: boolean;
+  // Which accounts may edit this project — the same map firestore.rules checks
+  // on a project write. Carried on the card because the UI has to decide
+  // whether to render "✎ Edit project" while rendering a grid/profile view,
+  // i.e. before anything has been opened and enriched. It is not privileged
+  // data: `projects` is world-readable in Firestore, uids and all.
+  memberUids: Record<string, true>;
   // Full write-up (markdown), same text the detail modal shows. Carried on
   // the card itself — not just fetched when a project is opened — so the
   // grid renders it on first paint instead of showing "Coming Soon" until

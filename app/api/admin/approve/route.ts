@@ -4,7 +4,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { copyObject, deleteObject, headObject, permanentKey, stagingKey } from "@/lib/photo-upload/staging.server";
 import { R2_KEYS } from "@/lib/r2-keys";
-import type { Gender, Pending, Student } from "@/lib/schema";
+import type { Department, Gender, Pending, Student } from "@/lib/schema";
 
 // Approves a `pending` submission (Rewrite-architecture-plan.md §5). The
 // pending doc's OWN id becomes the new students/{id} doc id — still opaque
@@ -48,6 +48,26 @@ export async function POST(request: Request) {
     photo?: string;
     cover?: string;
   };
+
+  // The (gender, department) pair has to be one the faculty actually offers, or
+  // the publisher silently skips the cohort it would belong to
+  // (lib/publish/build.ts refuses an unknown department, and one whose
+  // `genders` doesn't include this student) — the student would be approved,
+  // charged a write, and never appear on the site. Fail loudly here instead.
+  if (!payload.gender || !payload.department || !payload.classYear) {
+    return NextResponse.json({ error: "Submission is missing campus, department or class year" }, { status: 400 });
+  }
+  const deptSnap = await adminDb.collection("departments").doc(payload.department).get();
+  const dept = deptSnap.exists ? (deptSnap.data() as Department) : null;
+  if (!dept) {
+    return NextResponse.json({ error: `Unknown department "${payload.department}"` }, { status: 400 });
+  }
+  if (!dept.genders?.includes(payload.gender)) {
+    return NextResponse.json(
+      { error: `${dept.nameEn} isn't offered on the ${payload.gender === "female" ? "girls'" : "boys'"} campus` },
+      { status: 400 }
+    );
+  }
 
   // Photo: staged under staging/photos/{pendingId}/ if the submitter chose
   // one. Copy both sizes to their permanent home, then drop the staging
