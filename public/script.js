@@ -609,12 +609,18 @@ function mergeStudentSources(studentsData, profilesData) {
 // the fields a specific profile/project view needs beyond that are topped up
 // on demand when opened (openFullProfile / openProjectDetailModal), which is
 // the only place this app ever reads Firestore directly.
-async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 2000 } = {}) {
+// `fresh: true` — the caller just changed the data and published it, so the
+// manifest must come from R2, not from the 60s browser cache its Cache-Control
+// asks for (lib/publish/r2-json.ts). Without the buster an admin who added a
+// student saw the yearbook unchanged and assumed the save was lost. The shards
+// need no buster: their URL carries the rev the manifest just bumped.
+async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 2000, fresh = false } = {}) {
   try {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 8000);
 
-    const manifestRes = await fetch(`${CLOUDFLARE_BASE_URL}/manifest.json`, { signal: controller.signal });
+    const manifestUrl = `${CLOUDFLARE_BASE_URL}/manifest.json${fresh ? `?t=${Date.now()}` : ""}`;
+    const manifestRes = await fetch(manifestUrl, { signal: controller.signal });
     if (!manifestRes.ok) throw new Error(`manifest HTTP error! status: ${manifestRes.status}`);
     const manifest = await manifestRes.json();
 
@@ -677,7 +683,7 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
       // Exponential backoff: 2s → 4s → 8s
       const delay = baseDelay * Math.pow(2, attempt - 1);
       console.warn(`R2 fetch failed (attempt ${attempt}/${maxAttempts}), retrying in ${delay / 1000}s…`, error.message);
-      setTimeout(() => fetchFirebaseData({ attempt: attempt + 1, maxAttempts, baseDelay }), delay);
+      setTimeout(() => fetchFirebaseData({ attempt: attempt + 1, maxAttempts, baseDelay, fresh }), delay);
     } else {
       // All network attempts failed (likely offline). Replay the last good
       // payload from localStorage so the yearbook/projects still render.
@@ -2328,15 +2334,11 @@ function renderYearbook(list = campusStudents(), animate = true) {
     uniEl.className = "student-uni";
     uniEl.textContent = student.university || "Al-Azhar University";
 
+    // Badges are filled in by packYearbookTracks() after the whole grid is in
+    // the DOM — how many fit depends on the card width, which doesn't exist yet.
     const trackContainer = document.createElement("div");
     trackContainer.className = "student-track-container";
-
-    (student.tracks || []).forEach((trackName) => {
-      const trackEl = document.createElement("span");
-      trackEl.className = "student-track";
-      trackEl.textContent = trackName;
-      trackContainer.appendChild(trackEl);
-    });
+    card._tracks = student.tracks || [];
 
     const socialRow = document.createElement("div");
     socialRow.className = "social-links";
@@ -2369,7 +2371,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
     card.appendChild(photoWrap);
     card.appendChild(nameEl);
     card.appendChild(uniEl);
-    if (trackContainer.children.length > 0) card.appendChild(trackContainer);
+    if (card._tracks.length > 0) card.appendChild(trackContainer);
     if (socialRow.children.length > 0) card.appendChild(socialRow);
 
     // Admin-only delete button (the portal module exposes window.__isAdmin
@@ -2390,7 +2392,151 @@ function renderYearbook(list = campusStudents(), animate = true) {
 
     grid.appendChild(card);
   });
+
+  packYearbookTracks(true);
 }
+
+// ===== Track badges on the grid card: two rows, then "+N more" ==============
+// The contact row has to land at the same height on every card, so a student
+// with six tracks can't be allowed to push it down. Badges get two rows; the
+// rest fold into a "+N more" chip — nothing is lost, opening the card lists
+// every track in full.
+//
+// How many badges fit depends on the rendered width of the text, so it has to
+// be measured, not guessed (track names are free text, and the user's browser
+// may override the font). Cards are content-visibility:auto, so an off-screen
+// card's badges have no layout to read — the measuring happens in one shared
+// off-screen probe that carries the same classes and the same width instead.
+const TRACK_ROWS = 2;
+let _trackProbe = null;
+
+function trackProbeEl(width) {
+  if (!_trackProbe) {
+    _trackProbe = document.createElement("div");
+    _trackProbe.className = "student-track-container track-probe";
+    _trackProbe.setAttribute("aria-hidden", "true");
+    document.body.appendChild(_trackProbe);
+  }
+  _trackProbe.style.width = `${width}px`;
+  return _trackProbe;
+}
+
+function makeTrackBadge(text, extraClass) {
+  const el = document.createElement("span");
+  el.className = extraClass ? `student-track ${extraClass}` : "student-track";
+  el.textContent = text;
+  return el;
+}
+
+/** True when these badges (+ a "+n more" chip, if any) lay out in TRACK_ROWS rows. */
+function trackBadgesFit(probe, shown, hiddenCount) {
+  probe.innerHTML = "";
+  shown.forEach((t) => probe.appendChild(makeTrackBadge(t)));
+  if (hiddenCount > 0) probe.appendChild(makeTrackBadge(`+${hiddenCount} more`, "student-track-more"));
+  // Badges on the same row share an offsetTop, so the number of distinct tops
+  // IS the number of rows the flex container wrapped them into.
+  const rows = new Set();
+  for (const el of probe.children) rows.add(el.offsetTop);
+  return rows.size <= TRACK_ROWS;
+}
+
+/** Fill one card's badge row with as many tracks as fit, then a "+N more" chip. */
+function fillTrackContainer(container, tracks, width) {
+  container.innerHTML = "";
+  if (!tracks.length) return;
+
+  const probe = trackProbeEl(width);
+  let shown = tracks.length;
+  // Drop one badge at a time until what's left — plus the chip that replaces
+  // them — fits. One badge is the floor; the CSS clips if even that overflows.
+  while (shown > 1 && !trackBadgesFit(probe, tracks.slice(0, shown), tracks.length - shown)) shown--;
+
+  const hidden = tracks.slice(shown);
+  tracks.slice(0, shown).forEach((t) => container.appendChild(makeTrackBadge(t)));
+  if (hidden.length) {
+    const chip = makeTrackBadge(`+${hidden.length} more`, "student-track-more");
+    chip.title = hidden.join(" · ");   // hover still tells you what they are
+    container.appendChild(chip);
+  }
+}
+
+/** Inner width of a card's badge row — the card's box minus its side padding. */
+function cardTrackWidth(card) {
+  const cs = getComputedStyle(card);
+  return card.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+}
+
+/**
+ * (Re)pack the badges of every card in the yearbook grid. Skips the work when
+ * the card width hasn't moved since the last pass, unless `force` — a fresh
+ * render (new cards, still empty) and a font swap (same width, new metrics)
+ * both need a pass at an unchanged width.
+ */
+function packYearbookTracks(force) {
+  const grid = document.getElementById("studentsGrid");
+  if (!grid) return;
+  const first = grid.querySelector(".student-card");
+  if (!first) return;
+  watchYearbookWidth(grid);
+
+  const width = cardTrackWidth(first);
+  const cards = grid.querySelectorAll(".student-card");
+
+  if (!(width > 0)) {
+    // The section is still hidden, so there is nothing to measure against. Show
+    // every badge rather than none (the CSS clips to two rows) and let the
+    // observer below re-pack the moment the grid gets a real width.
+    grid.dataset.trackW = "";
+    cards.forEach((card) => {
+      const box = card.querySelector(".student-track-container");
+      if (!box) return;
+      box.innerHTML = "";
+      (card._tracks || []).forEach((t) => box.appendChild(makeTrackBadge(t)));
+    });
+    return;
+  }
+
+  if (!force && grid.dataset.trackW === String(width)) return;
+  grid.dataset.trackW = String(width);
+  cards.forEach((card) => {
+    const box = card.querySelector(".student-track-container");
+    if (box) fillTrackContainer(box, card._tracks || [], width);
+  });
+}
+
+// A card's width changes with the viewport AND when the yearbook section goes
+// from hidden (width 0) to visible, so watch the grid box itself rather than
+// window resize — one signal covers both.
+let _trackWidthObserver = null;
+let _trackPackTimer = null;
+function watchYearbookWidth(grid) {
+  if (_trackWidthObserver || typeof ResizeObserver === "undefined") return;
+  _trackWidthObserver = new ResizeObserver(() => {
+    clearTimeout(_trackPackTimer);
+    _trackPackTimer = setTimeout(() => packYearbookTracks(false), 120);
+  });
+  _trackWidthObserver.observe(grid);
+}
+
+// Badge widths change when the webfont swaps in — same card width, new metrics.
+if (document.fonts && document.fonts.ready) {
+  document.fonts.ready.then(() => packYearbookTracks(true));
+}
+
+/**
+ * Pack ONE card that lives outside the yearbook grid — portal.js renders the
+ * same card markup as the admin's "Yearbook card preview". Without this the
+ * preview would clip the overflow badges instead of folding them into the chip
+ * the real card shows, which is the one thing a preview must not do.
+ */
+window.packCardTracks = function (card) {
+  const box = card && card.querySelector(".student-track-container");
+  if (!box) return;
+  const tracks = card._tracks || Array.from(box.children).map((el) => el.textContent);
+  card._tracks = tracks;
+  const width = cardTrackWidth(card);
+  if (width > 0) fillTrackContainer(box, tracks, width);
+};
 
 let currentSearchQuery = "";
 
@@ -3560,14 +3706,30 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
 
-  // Remove any existing modal — through its own teardown so its popstate/key
-  // listeners die with it (a bare .remove() would leave them attached, and the
-  // next Escape would run TWO close paths and step history back twice).
+  // Re-rendering the card that is ALREADY on screen — the enrichment fetch
+  // landing a second after it opened, fresh Firebase data, auth resolving, a
+  // save from its own Edit button — must NOT look like the card closed and
+  // reopened. Same project → keep the overlay that is already up (and its open
+  // animation, and where the description was scrolled to) and swap only the
+  // markup inside it. Anything else → the old card really is going away, so it
+  // leaves through its own teardown: a bare .remove() would strand its
+  // popstate/key listeners, and the next Escape would run TWO close paths and
+  // step history back twice.
   const prevOverlay = document.querySelector(".proj-detail-overlay");
-  if (prevOverlay) {
+  const inPlace = !!prevOverlay && !!_openProjectDetail && !!projectId(project) &&
+                  projectId(_openProjectDetail) === projectId(project);
+  if (prevOverlay && !inPlace) {
     if (typeof prevOverlay._teardown === "function") prevOverlay._teardown();
     prevOverlay.remove();
+  } else if (prevOverlay && typeof prevOverlay._detachHandlers === "function") {
+    // Same element stays on screen, so only the OLD wiring goes: its listeners
+    // and its close() — which would otherwise null _openProjectDetail, or worse,
+    // remove the very overlay we are about to refill.
+    prevOverlay._detachHandlers();
   }
+  const keepScrollTop = inPlace
+    ? ((prevOverlay.querySelector(".pd-body") || {}).scrollTop || 0)
+    : 0;
 
   const catKey = categoryFamily(project.category);
   const iconObj = categoryIcon(project.category);
@@ -3644,8 +3806,8 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
        </div>`
     : "";
 
-  const overlay = document.createElement("div");
-  overlay.className = "proj-detail-overlay";
+  const overlay = inPlace ? prevOverlay : document.createElement("div");
+  if (!inPlace) overlay.className = "proj-detail-overlay";
   // Three fixed regions: the title block stays pinned at the top, the supervisor
   // /repo/team block stays pinned at the bottom, and only the description in the
   // middle scrolls — so a long write-up never pushes the project's identity or
@@ -3691,14 +3853,21 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
       ${historyPaneHtml}
     </div>`;
 
-  document.body.appendChild(overlay);
+  if (!inPlace) document.body.appendChild(overlay);
   document.body.style.overflow = "hidden";
   // Remember what's on screen so auth resolution / fresh data can rebuild it
   // (refreshOpenProjectDetail). Set AFTER the old modal's teardown cleared it.
   _openProjectDetail = project;
 
-  // Animate in
-  requestAnimationFrame(() => overlay.classList.add("is-open"));
+  if (inPlace) {
+    // Already open and already animated in — just put the reader back where it
+    // was, so new data landing doesn't yank the description to the top.
+    const body = overlay.querySelector(".pd-body");
+    if (body && keepScrollTop) body.scrollTop = keepScrollTop;
+  } else {
+    // Animate in
+    requestAnimationFrame(() => overlay.classList.add("is-open"));
+  }
 
   // History entry so the hardware/browser Back button closes THIS card instead
   // of switching the section behind it (mirrors the student quick-card). The
@@ -3739,6 +3908,15 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // pushes forward off this card (opening a member's full profile, a nav link).
   // The /project/<key> entry stays in the stack, so Back rebuilds the card.
   overlay._teardown = () => close(true);
+  // Retire this render's wiring while the overlay itself stays on screen: used
+  // by an in-place re-render, which replaces the markup these listeners point
+  // at. `closed` also neuters this render's close(), so a stray Escape from the
+  // old listeners can never remove the card the new render just refilled.
+  overlay._detachHandlers = () => {
+    closed = true;
+    window.removeEventListener("popstate", onPop);
+    document.removeEventListener("keydown", onKey);
+  };
   // Back pops the /project/<key> entry → the path is no longer the overlay's,
   // so tear the card down. Back from a member card ON TOP of this one lands
   // back on /project/<key>, which keeps this card open — one step at a time.
@@ -4372,7 +4550,6 @@ function initKeyboardNav() {
 // ===== Initialize =====
 document.addEventListener("DOMContentLoaded", async () => {
   window.scrollTo(0, 0);
-  initAudio();
   initSwipeGesture(); // Init immediately — no need to wait for Firebase
   initKeyboardNav();
   initNavMenu();
@@ -4380,6 +4557,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   initProjectFilters();
   initContactForm();
   initFullProfile();
+
+  // Footer copyright year — stamped, not hard-coded, so the fine print doesn't
+  // quietly go stale next January.
+  const footerYear = document.getElementById("footerYear");
+  if (footerYear) footerYear.textContent = String(new Date().getFullYear());
 
   // Render local fallback data right away so the UI is usable from the start
   await loadDrivePhotos();
@@ -4913,110 +5095,6 @@ function switchMode(mode, fromHistory = false) {
 function switchTab() {}
 function startCountdown() {}
 
-
-// ===== Audio Playlist =====
-const audioFiles = [
-  "audio/Beehive_Events_لحلمي_أبحرت_سفني_فعادت_تحمل_الخير_🛳️_مقطع_من_البرومو.m4a",
-  "audio/Facebook 1470750324447269(m4a).m4a",
-  "audio/Facebook 1567613794189465(m4a).m4a",
-  "audio/عبدالفتاح_سلامه_واليوم_نلاقي_امالا_؛قد_صالت_في_النفس_وجالت_قد_صرت.m4a",
-];
-
-let shuffledPlaylist = [];
-let currentTrackIndex = 0;
-let audioStarted = false;
-
-// Shuffle array (Fisher-Yates)
-function shuffleArray(arr) {
-  const a = [...arr];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-function initAudio() {
-  const audio = document.getElementById("bgAudio");
-  shuffledPlaylist = shuffleArray(audioFiles);
-  currentTrackIndex = 0;
-
-  // When a track ends, play the next one
-  audio.addEventListener("ended", () => {
-    currentTrackIndex++;
-    if (currentTrackIndex >= shuffledPlaylist.length) {
-      shuffledPlaylist = shuffleArray(audioFiles);
-      currentTrackIndex = 0;
-    }
-    audio.src = shuffledPlaylist[currentTrackIndex];
-    audio.play().catch(() => {});
-  });
-
-  // Pre-load first track (don't auto-play, wait for user click)
-  audio.src = shuffledPlaylist[currentTrackIndex];
-}
-
-function hideHint() {
-  const hint = document.getElementById("audioHint");
-  if (hint) {
-    hint.classList.add("hidden");
-    setTimeout(() => {
-      hint.style.display = "none";
-    }, 500);
-  }
-}
-
-function updateAudioButton(playing) {
-  const btn = document.getElementById("audioBtn");
-  const btnText = document.getElementById("audioBtnText");
-  btn.setAttribute("aria-pressed", playing ? "true" : "false");
-  if (playing) {
-    btn.classList.add("playing");
-    btnText.textContent = "🔊 Playing";
-  } else {
-    btn.classList.remove("playing");
-    btnText.textContent = "🔇 Muted";
-  }
-}
-
-function toggleAudio() {
-  const audio = document.getElementById("bgAudio");
-
-  if (!audioStarted) {
-    // First click - start playing
-    audio
-      .play()
-      .then(() => {
-        audioStarted = true;
-        updateAudioButton(true);
-        hideHint();
-      })
-      .catch(() => {
-        // If play fails, try reloading source
-        audio.src = shuffledPlaylist[currentTrackIndex];
-        audio
-          .play()
-          .then(() => {
-            audioStarted = true;
-            updateAudioButton(true);
-            hideHint();
-          })
-          .catch(() => {});
-      });
-  } else if (audio.paused) {
-    // Resume playing
-    audio
-      .play()
-      .then(() => {
-        updateAudioButton(true);
-      })
-      .catch(() => {});
-  } else {
-    // Pause
-    audio.pause();
-    updateAudioButton(false);
-  }
-}
 
 // Particles logic removed (replaced by static CSS orbs)
 

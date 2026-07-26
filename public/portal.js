@@ -238,6 +238,34 @@ async function markDirtyScope({ gender, classYear, department }) {
   }
 }
 
+/**
+ * Rebuild the affected cohort's R2 shards RIGHT NOW (admin only).
+ *
+ * Marking a scope dirty alone is not enough for anything an admin does by hand:
+ * the debounced publisher is a Vercel cron, and on Hobby that runs once a DAY
+ * (app/api/cron/publish). So "Add a profile" wrote the student to Firestore and
+ * then showed an unchanged yearbook — indistinguishable from the save failing.
+ * Publishing the one scope inline is quick, and the caller refetches after it.
+ *
+ * Best-effort by design: if it fails, the write still stands and the dirty
+ * marker still gets it published later, so callers report the SAVE, never this.
+ * Returns true when the cohort is live on R2.
+ */
+async function publishNowScope({ gender, classYear, department }) {
+  if (!isAdmin || !gender || !classYear || !department) return false;
+  try {
+    const res = await fetch("/api/admin/publish-now", {
+      method: "POST",
+      headers: await apiAuthHeaders(),
+      body: JSON.stringify({ scope: { gender, classYear, department } }),
+    });
+    return res.ok;
+  } catch (e) {
+    console.warn("publish-now failed:", e.message);
+    return false;
+  }
+}
+
 // Resolve a department id ("ece") to its display name via script.js's
 // DEPARTMENTS_MAP (exposed as window.deptDisplayName — an ES module can't see
 // script.js's top-level declarations directly). Falls back to the raw value
@@ -1837,8 +1865,19 @@ function initSubmissionForm() {
           await setDoc(doc(db, "profiles", ownerUid), { uid: ownerUid, studentId, updatedAt: now }, { merge: true });
         } catch (e) { console.warn("Mirror to profile failed:", e.message); }
       }
-      await markDirtyScope({ gender: data.gender, classYear: data.classYear, department: data.department });
-      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
+      const scope = { gender: data.gender, classYear: data.classYear, department: data.department };
+      await markDirtyScope(scope);
+      // An admin add/edit is expected to be on the site the moment the editor
+      // closes, so publish this cohort inline instead of leaving it to the
+      // once-a-day cron, then read the shards back past the manifest cache.
+      const published = await publishNowScope(scope);
+      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
+      // Say which of the two actually happened. A saved-but-not-yet-published
+      // card is fine; an admin staring at a yearbook that doesn't have it and
+      // being told nothing is not.
+      notify(published
+        ? "Saved — it's on the yearbook now."
+        : "Saved. It appears on the yearbook once the next publish runs.");
       return true;
     }
 
@@ -2530,6 +2569,12 @@ function renderPending() {
     })
     .join("");
 
+  // Fold overflowing track badges into "+N more" exactly like the live card
+  // (script.js) — the preview is only useful if it clips the same way.
+  if (typeof window.packCardTracks === "function") {
+    list.querySelectorAll(".pc-card-sample").forEach((c) => window.packCardTracks(c));
+  }
+
   list.querySelectorAll("[data-act]").forEach((btn) => {
     btn.addEventListener("click", () => {
       const id = btn.dataset.id;
@@ -2675,8 +2720,12 @@ async function adminDeleteStudent(student) {
     const studentId = student._key;
     ops.push(deleteDoc(doc(db, "students", studentId)));
     await Promise.all(ops);
-    await markDirtyScope({ gender: student.gender, classYear: student.classYear, department: student.department });
-    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
+    const scope = { gender: student.gender, classYear: student.classYear, department: student.department };
+    await markDirtyScope(scope);
+    // Same reason as the admin add: a deleted student who stays on the grid
+    // reads as "the delete didn't work". Publish the cohort before refetching.
+    const published = await publishNowScope(scope);
+    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
   } catch (err) {
     console.error("Delete failed:", err);
     notify("Delete failed: " + err.message);
@@ -3535,7 +3584,11 @@ function openProjectEditor(project, opts = {}) {
       }
 
       statusEl.textContent = isNew ? "Created ✓" : "Saved ✓";
-      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
+      // The API marked the cohort dirty; for an admin, flush it now so the
+      // project is on the grid as soon as the editor closes (same reasoning as
+      // the admin profile add — the cron publisher is once a day on Hobby).
+      const published = await publishNowScope({ gender, classYear, department });
+      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
       setTimeout(close, 600);
     } catch (e) {
       statusEl.textContent = "Save failed: " + e.message;

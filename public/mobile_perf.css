@@ -110,10 +110,6 @@ body {
     transition: opacity 0.1s ease !important;
 }
 
-.audio-btn:active {
-    transform: scale(0.96) !important;
-}
-
 /* ── 7. Contain layout repaint scope ── */
 .students-grid,
 .projects-grid {
@@ -232,14 +228,8 @@ html {
     flex-shrink: 0;
 }
 
-/* ── 16. Audio hint — hidden on mobile (no room) ── */
-.audio-hint {
-    display: none !important;
-}
-
-/* ── 17. Footer — reduce bottom gap so it blends naturally ── */
+/* ── 17. Footer — tighter band on phones, but still a band ── */
 .footer {
-    padding-top: 12px;
-    padding-bottom: 6px;  /* minimal gap below buttons — less visible "empty" space */
-    gap: 8px;
+    margin-top: 40px;
+    padding-top: 30px;
 }

@@ -8,7 +8,7 @@
  *
  *   • Same-origin HTML + static (css/js/woff2/img) → network-first,
  *     fall back to cache only when the network is unavailable.
- *   • Cross-origin (Firebase / Cloudflare R2) and audio → bypassed (network only).
+ *   • Cross-origin (Firebase / Cloudflare R2) → bypassed (network only).
  *
  * skipWaiting + clients.claim mean a new version takes over immediately, so
  * one reload is enough to move every visitor onto the newest build.
@@ -83,9 +83,6 @@ self.addEventListener("fetch", (event) => {
   // Cross-origin (Firebase Realtime DB, Cloudflare R2 photos, Google Fonts…)
   // is never intercepted — those must always hit the network for fresh data.
   if (url.origin !== self.location.origin) return;
-
-  // Never cache audio — the playlist is ~2 MB and not worth the storage.
-  if (request.destination === "audio" || url.pathname.includes("/audio/")) return;
 
   const isNavigation =
     request.mode === "navigate" || request.destination === "document";

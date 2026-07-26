@@ -111,11 +111,6 @@
             </nav>
 
             <div class="navbar-actions">
-                <div class="audio-wrapper">
-                    <button id="audioBtn" class="audio-btn" onclick="toggleAudio()" aria-label="Play background music" aria-pressed="false">
-                        <span id="audioBtnText">🔇 Tap to Play</span>
-                    </button>
-                </div>
                 <div class="auth-area" id="authArea">
                     <!-- Placeholder shown only while Firebase restores the session,
                          so neither "Sign in" nor the avatar flashes on refresh. -->
@@ -818,18 +813,59 @@
 
     </div>
 
-    <!-- Footer -->
+    <!-- Footer — content-plan.md §4.10.
+         Speaks to the people the site is FOR (students, their families, anyone
+         who lands here from a shared link), not to whoever builds it: what this
+         place is, where to go next, and how to reach a human. The "not an
+         official publication" line stays — it matters legally, so it sits in
+         the bottom bar where a footer disclaimer belongs. -->
     <footer class="footer">
-        <p class="footer-brand">Azhar Engineers — the people and projects of Al-Azhar Engineering.</p>
-        <p class="footer-sub">Faculty of Engineering, Al-Azhar University · Cairo</p>
-        <p class="footer-legal">Not an official university publication. Built and maintained by students — Abdallah Shehawey.</p>
-        <div class="footer-actions">
-            <button class="footer-btn footer-btn-share" onclick="shareSite()" aria-label="Share this website">
-                <span aria-hidden="true">🔗</span> <span>Share</span>
-            </button>
-            <button class="footer-btn" onclick="openContactModal()">
-                <span aria-hidden="true">✉️</span> <span class="lbl-long">Contact Developer</span><span class="lbl-short">Contact</span>
-            </button>
+        <div class="footer-inner">
+            <div class="footer-col footer-about">
+                <div class="footer-brand-row">
+                    <span class="footer-logos" aria-hidden="true">
+                        <img src="icons/logo-faculty.webp" alt="" class="footer-logo" width="38" height="38" loading="lazy" />
+                        <img src="icons/logo-university.webp" alt="" class="footer-logo" width="38" height="38" loading="lazy" />
+                    </span>
+                    <span class="footer-brand-text">
+                        <span class="footer-brand-name">Azhar Engineers</span>
+                        <span class="footer-brand-sub">Faculty of Engineering · Al-Azhar University, Cairo</span>
+                    </span>
+                </div>
+                <p class="footer-blurb">
+                    The people of Al-Azhar Engineering, in one place — who they are, the
+                    projects they graduated with, and how to reach them. It stays here
+                    long after graduation day.
+                </p>
+            </div>
+
+            <nav class="footer-col footer-nav" aria-label="Footer navigation">
+                <h2 class="footer-heading">Explore</h2>
+                <button type="button" class="footer-link" onclick="switchMode('home')">Home</button>
+                <button type="button" class="footer-link" onclick="switchMode('yearbook')">Yearbook</button>
+                <button type="button" class="footer-link" onclick="switchMode('projects')">Graduation projects</button>
+            </nav>
+
+            <div class="footer-col footer-contact">
+                <h2 class="footer-heading">Get in touch</h2>
+                <p class="footer-note">
+                    Not on the site yet, or something about you needs fixing? Send a
+                    message — someone reads every one of them.
+                </p>
+                <div class="footer-actions">
+                    <button class="footer-btn footer-btn-primary" onclick="openContactModal()">
+                        <span aria-hidden="true">✉️</span> <span>Contact us</span>
+                    </button>
+                    <button class="footer-btn footer-btn-share" onclick="shareSite()" aria-label="Share this website">
+                        <span aria-hidden="true">🔗</span> <span>Share</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="footer-bottom">
+            <p class="footer-legal">Not an official Al-Azhar University publication — a site built and looked after by students.</p>
+            <p class="footer-copy">© <span id="footerYear">2026</span> Azhar Engineers · Made by Abdallah Shehawey</p>
         </div>
     </footer>
 
@@ -931,9 +967,6 @@
 
     <!-- Backdrop behind the mobile filter bottom sheet (tap to dismiss). -->
     <div class="filter-sheet-backdrop" id="filterSheetBackdrop" hidden></div>
-
-    <!-- Audio Player -->
-    <audio id="bgAudio"></audio>
 
     <script src="vendor/purify.min.js"></script>
     <script src="thesis-upload.js"></script>
