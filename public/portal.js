@@ -14,6 +14,7 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth,
+  connectAuthEmulator,
   GoogleAuthProvider,
   signInWithPopup,
   signOut,
@@ -23,6 +24,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore,
+  connectFirestoreEmulator,
   doc,
   getDoc,
   getDocs,
@@ -69,6 +71,27 @@ const auth = getAuth(app);
 const db = getFirestore(app);
 const provider = new GoogleAuthProvider();
 
+// ── Local development against the Firebase emulator suite ────────────────────
+// Same hostname-guarded dev hook as script.js's r2base override (see there):
+// ?emu=<firestoreHost:port>,<authHost:port> on localhost points auth + Firestore
+// at the emulators, so submissions, approvals and project edits can be driven
+// end to end without a single write reaching the real project.
+(() => {
+  const spec = typeof window.devOverride === "function" ? window.devOverride("emu") : "";
+  if (!spec) return;
+  const [fs, authHost] = spec.split(",").map((x) => x.trim());
+  try {
+    if (authHost) connectAuthEmulator(auth, `http://${authHost}`, { disableWarnings: true });
+    if (fs) {
+      const [host, port] = fs.split(":");
+      connectFirestoreEmulator(db, host, Number(port) || 8080);
+    }
+    console.warn("Firebase EMULATOR mode:", spec);
+  } catch (e) {
+    console.warn("Emulator connect failed:", e.message);
+  }
+})();
+
 // Keep the user signed in across refreshes/tabs (Facebook-style persistent
 // session). browserLocalPersistence stores the session in localStorage so a page
 // refresh restores it without bouncing through a sign-out/sign-in flash. This is
@@ -91,62 +114,6 @@ let editMode = false;     // user explicitly chose to edit their existing profil
    The site is for students across universities. These are common Egyptian
    universities / faculties / departments; users can always pick "Other…".
 ════════════════════════════════════════════ */
-const UNIVERSITIES = [
-  "Al-Azhar University",
-  "Cairo University",
-  "Ain Shams University",
-  "Alexandria University",
-  "Mansoura University",
-  "Helwan University",
-  "Zagazig University",
-  "Assiut University",
-  "Tanta University",
-  "Benha University",
-  "Menoufia University",
-  "Suez Canal University",
-  "South Valley University",
-  "Fayoum University",
-  "Beni-Suef University",
-  "Kafr El-Sheikh University",
-  "Damietta University",
-  "Aswan University",
-  "Minia University",
-  "Sohag University",
-  "Port Said University",
-  "The British University in Egypt (BUE)",
-  "German University in Cairo (GUC)",
-  "American University in Cairo (AUC)",
-  "Nile University",
-  "Misr University for Science & Technology (MUST)",
-  "Future University in Egypt (FUE)",
-  "October 6 University",
-  "Egyptian Russian University",
-];
-// Engineering-only — this site is for engineering students.
-const FACULTIES = [
-  "Faculty of Engineering",
-  "Faculty of Engineering & Technology",
-  "Faculty of Computers & Artificial Intelligence",
-  "Faculty of Computers & Information",
-  "Faculty of Computer Engineering",
-  "Higher Institute of Engineering",
-];
-const DEPARTMENTS = [
-  "Electronics and Communication Engineering",
-  "Computer Engineering",
-  "Electrical Power & Machines",
-  "Mechanical Engineering",
-  "Civil Engineering",
-  "Architecture Engineering",
-  "Mechatronics Engineering",
-  "Biomedical Engineering",
-  "Chemical Engineering",
-  "Computer Science",
-  "Information Systems",
-  "Artificial Intelligence",
-  "Software Engineering",
-];
-
 // Graduation-project categories. A broad, fixed menu so projects bucket
 // consistently; anything missing can still be added via the "Other…" option,
 // after which the typed value is remembered and offered to everyone.
@@ -434,45 +401,17 @@ function canonTracks(arr) {
   return out;
 }
 
-// Merge a curated built-in list with every distinct value already used by live
-// students/projects on the site, so a university/faculty/department that someone
-// registered (via "Other…") is offered to everyone else afterwards — i.e. the
-// dropdowns grow dynamically from approved data, not just the hardcoded seed.
-// De-duplicates case/whitespace-insensitively so spelling variants collapse.
-function knownValues(builtin, field) {
-  const byKey = new Map(); // dedupeKey → canonical display value
-  const add = (v) => {
-    const cleaned = cleanText(v);
-    if (cleaned && !byKey.has(dedupeKey(cleaned))) byKey.set(dedupeKey(cleaned), cleaned);
-  };
-  (builtin || []).forEach(add);
-  const eat = (coll) => {
-    (Array.isArray(coll) ? coll : []).forEach((r) => {
-      if (r && typeof r[field] === "string") add(r[field]);
-    });
-  };
-  eat(window.STUDENTS);
-  eat(window.GRADUATION_PROJECTS);
-  return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
-}
-
-/**
- * Department select, sourced from the real backend department ids
- * (window.DEPARTMENTS_MAP, populated from manifest.departments) instead of
- * the old hardcoded free-text DEPARTMENTS list. The new backend buckets
- * students/projects into R2 shards by this exact id (lib/publish/build.ts) —
- * a submission with a department value that isn't one of these ids gets
- * silently skipped by the publish pipeline and never appears on the site.
- * No "Other…" here: departments are an admin-managed closed set now, not
- * something a student can freely add. A legacy/unrecognized selected value
- * (an old free-text department on an existing record) is still shown as its
- * own option so opening the form doesn't silently blank it.
- */
-function fillDepartmentSelect(selectId, { selected = "" } = {}) {
+// `gender` scopes the list to the departments that campus actually offers
+// (Faculty-scope-spec.md §3.3: the girls' faculty is the same list minus
+// Mechanical and Petroleum & Mining). Passing no gender means "not chosen yet"
+// and lists every active department, because hiding all of them would look like
+// a broken form rather than a missing answer.
+function fillDepartmentSelect(selectId, { selected = "", gender = "" } = {}) {
   const sel = $(selectId);
   if (!sel) return;
   const depts = Object.values(window.DEPARTMENTS_MAP || {})
     .filter((d) => d && d.active !== false)
+    .filter((d) => !gender || !Array.isArray(d.genders) || d.genders.includes(gender))
     .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const hasSelected = depts.some((d) => d.id === selected);
   sel.innerHTML =
@@ -481,17 +420,25 @@ function fillDepartmentSelect(selectId, { selected = "" } = {}) {
     (selected && !hasSelected ? `<option value="${esc(selected)}" selected>${esc(selected)}</option>` : "");
 }
 
-/** Fill every hierarchy select in both the student and project forms. */
+/** Fill the academic selects in the student form. University and Faculty are no
+ * longer fields (Faculty-scope-spec.md §1); the department list is scoped to the
+ * chosen campus (§3.3), and re-scoped whenever that changes. */
 function populateInstitutionSelects(profile) {
   const p = profile || {};
-  const unis = knownValues(UNIVERSITIES, "university");
-  const facs = knownValues(FACULTIES, "faculty");
-  fillSelectWithOther("inputUniversity", unis, { selected: p.university || "" });
-  fillSelectWithOther("inputFaculty", facs, { selected: p.faculty || "" });
-  fillDepartmentSelect("inputDepartment", { selected: p.department || "" });
-  fillSelectWithOther("pjUniversity", unis, { selected: "" });
-  fillSelectWithOther("pjFaculty", facs, { selected: "" });
-  fillDepartmentSelect("pjDepartment", { selected: "" });
+  const genderEl = $("inputGender");
+  const gender = p.gender || (genderEl ? genderEl.value : "") || "";
+  fillDepartmentSelect("inputDepartment", { selected: p.department || "", gender });
+  fillDepartmentSelect("pjDepartment", { selected: "", gender });
+  if (genderEl && !genderEl._deptScopeBound) {
+    genderEl._deptScopeBound = true;
+    genderEl.addEventListener("change", () => {
+      // Keep the department only if the new campus offers it — otherwise the
+      // select falls back to "Select…", which is the prompt the student needs.
+      const keep = $("inputDepartment") ? $("inputDepartment").value : "";
+      fillDepartmentSelect("inputDepartment", { selected: keep, gender: genderEl.value });
+      fillDepartmentSelect("pjDepartment", { selected: "", gender: genderEl.value });
+    });
+  }
 }
 
 /** Sanitize a string to be a valid Firebase key (mirrors the old server). */
@@ -525,16 +472,6 @@ function projectKeyFromName(name) {
     .replace(/-{2,}/g, "-")
     .replace(/^-+|-+$/g, "")
     .slice(0, 80);
-}
-
-/** Never overwrite an existing project: suffix -2, -3 … until the key is free. */
-async function uniqueProjectKey(base) {
-  let key = base;
-  for (let n = 2; (await get(ref(db, `projects/${key}`))).exists(); n++) {
-    key = `${base}-${n}`;
-    if (n > 50) { key = `${base}-${Date.now().toString(36)}`; break; }
-  }
-  return key;
 }
 
 function sanitiseFileName(original) {
@@ -1725,8 +1662,6 @@ function initSubmissionForm() {
     if (formState.submissionType === "student") {
       req(inputName, "Full Name is required.");
       req(inputGender, "Please select a gender.");
-      if (!readSelectWithOther("inputUniversity")) errors.push("Please choose your University.");
-      if (!readSelectWithOther("inputFaculty")) errors.push("Please choose your Faculty.");
       if (!readSelectWithOther("inputDepartment")) errors.push("Please choose your Department.");
       if (getSelectedTracks().length === 0) errors.push("At least one Track is required.");
       const sYear = readSelectWithOther("inputClassYear");
@@ -1813,21 +1748,18 @@ function initSubmissionForm() {
     return json;
   }
 
-  /* — Write the submission to /pending — */
+  /* — Project submissions are not a thing any more —
+     A graduation project is created by an ADMIN, who also picks the team
+     (content-plan.md §4.7); /api/admin/approve only resolves `type: "student"`
+     submissions, so a project queued here could never be approved. The old
+     body of this function still spoke RTDB (push/ref/set), which no longer
+     exists in this module — i.e. it threw a ReferenceError instead of doing
+     anything. Fail loudly and honestly instead. */
   async function submitToPending(data) {
-    if (!currentUser) throw new Error("You must sign in first.");
-    const entry = {
-      type: data.type,
-      status: "pending",
-      submittedByUid: currentUser.uid,
-      submittedByEmail: currentUser.email || "",
-      submittedByName: currentUser.displayName || "",
-      createdAt: Date.now(),
-      payload: data,
-    };
-    const pendingRef = push(ref(db, "pending"));
-    await set(pendingRef, entry);
-    notifyAdmin({ type: "submission", name: currentUser.displayName || "", kind: `${data.type} submission` });
+    throw new Error(
+      "Graduation projects are added by an admin, not submitted here. " +
+        "Ask them to add it and you'll be able to edit it yourself."
+    );
   }
 
   /* — Shape the form data into a /profiles/{uid} object — */
@@ -1985,12 +1917,12 @@ function initSubmissionForm() {
     if (!currentUser) return { ok: false, error: "Please sign in first." };
     const f = fields || {};
     const year = cleanText(f.classYear);
-    if (!cleanText(f.name)) return { ok: false, error: "Full name is required." };
-    if (!f.university) return { ok: false, error: "University is required." };
-    if (!f.faculty) return { ok: false, error: "Faculty is required." };
-    if (!f.department) return { ok: false, error: "Department is required." };
-    if (!isValidClassYear(year)) return { ok: false, error: "Class Year must be exactly 4 digits." };
-    if (!(Array.isArray(f.tracks) && f.tracks.length)) return { ok: false, error: "At least one track is required." };
+    // content-plan.md §4.8: say what to do, not what went wrong.
+    if (!cleanText(f.name)) return { ok: false, error: "Add your full name." };
+    if (!(f.gender === "male" || f.gender === "female")) return { ok: false, error: "Pick the campus — Boys or Girls." };
+    if (!f.department) return { ok: false, error: "Pick your department." };
+    if (!isValidClassYear(year)) return { ok: false, error: "Class year should be four digits — 2026, not 26." };
+    if (!(Array.isArray(f.tracks) && f.tracks.length)) return { ok: false, error: "Pick at least one track." };
 
     // Admin add/edit routes through the same editor: the record being written
     // is the TARGET student's (adminEditTarget or a brand-new card), never the
@@ -2010,8 +1942,6 @@ function initSubmissionForm() {
       color: base.color || "",
       tracks: canonTracks(f.tracks),
       skills: Array.isArray(f.skills) ? f.skills : (base.skills || []),
-      university: canonValue(f.university, knownValues(UNIVERSITIES, "university")),
-      faculty: canonValue(f.faculty, knownValues(FACULTIES, "faculty")),
       department: cleanText(f.department), // fixed id (deptSelOpts in script.js), not free text
       classYear: year,
       linkedin: (f.social && f.social.linkedin) || "",
@@ -2098,8 +2028,6 @@ function initSubmissionForm() {
         tracks: canonTracks(getSelectedTracks()),
         skills: getSelectedSkills(),
         color: formState.selectedColor,
-        university: canonValue(readSelectWithOther("inputUniversity"), knownValues(UNIVERSITIES, "university")),
-        faculty: canonValue(readSelectWithOther("inputFaculty"), knownValues(FACULTIES, "faculty")),
         // No canonValue/knownValues here: department is now a fixed id from
         // fillDepartmentSelect (window.DEPARTMENTS_MAP), not free text.
         department: readSelectWithOther("inputDepartment"),
@@ -2131,8 +2059,6 @@ function initSubmissionForm() {
         category: cleanText(finalCategory),
         icon: $("inputIcon").value.trim(),
         team,
-        university: canonValue(readSelectWithOther("pjUniversity"), knownValues(UNIVERSITIES, "university")),
-        faculty: canonValue(readSelectWithOther("pjFaculty"), knownValues(FACULTIES, "faculty")),
         department: readSelectWithOther("pjDepartment"), // fixed id, not free text
         classYear: cleanText(readSelectWithOther("pjClassYear")),
       };
@@ -2521,9 +2447,17 @@ function renderPending() {
     .map((id) => {
       const e = pendingCache[id];
       const d = e.payload || {};
+      // The submission type lives on the pending ENTRY (lib/schema.ts Pending),
+      // not inside `payload` — saveStudentProfile writes an explicit payload
+      // subset with no `type` in it. Reading only `payload.type` made every
+      // student submission render as a "🚀 Project" card, so the admin reviewed
+      // people with the wrong template: no photo, no department, no tracks and
+      // no "View full profile" button. Fall back to the payload's copy for the
+      // RTDB-era docs the migration carried over.
+      const kind = e.type || d.type || "student";
       const submitter = `${esc(e.submittedByName || "—")} <span class="pc-email">${esc(e.submittedByEmail || "")}</span>`;
       let body = "";
-      if (d.type === "student") {
+      if (kind === "student") {
         const photo = d.photo ? `${R2_BASE}/${esc(d.photo)}` : "";
         const trackList = d.tracks || d.track || [];
         const tracks = trackList.map((t) => `<span class="chip">${esc(t)}</span>`).join("");
@@ -2549,7 +2483,7 @@ function renderPending() {
             <div class="student-card pc-card-sample">
               ${avatar}
               <p class="student-name">${esc(d.name || "")}</p>
-              <p class="student-uni">${esc(d.university || "Al-Azhar University")}</p>
+              <p class="student-uni">${esc(deptName(d.department) || "Al-Azhar University")}</p>
               ${previewTracks ? `<div class="student-track-container">${previewTracks}</div>` : ""}
             </div>
           </div>`;
@@ -2558,7 +2492,11 @@ function renderPending() {
             ${photo ? `<img class="pc-photo" src="${photo}" alt="" onerror="this.style.display='none'">` : ""}
             <div class="pc-fields">
               <div class="pc-name">${esc(d.name)}</div>
-              <div class="pc-meta">${esc([d.gender, d.university, d.faculty, deptName(d.department), d.classYear ? "Class of " + d.classYear : ""].filter(Boolean).join(" · "))}</div>
+              <div class="pc-meta">${esc([
+                d.gender === "female" ? "Girls" : d.gender === "male" ? "Boys" : "",
+                deptName(d.department),
+                d.classYear ? "Class of " + d.classYear : "",
+              ].filter(Boolean).join(" · "))}</div>
               <div class="chip-container">${tracks}</div>
               ${socials ? `<div class="pc-socials">${socials}</div>` : ""}
               ${issuesHtml}
@@ -2579,12 +2517,12 @@ function renderPending() {
       return `
         <div class="pending-card" data-id="${id}">
           <div class="pc-head">
-            <span class="pc-type pc-type-${d.type}">${d.type === "student" ? "👤 Student" : "🚀 Project"}</span>
+            <span class="pc-type pc-type-${esc(kind)}">${kind === "student" ? "👤 Student" : "🚀 Project"}</span>
             <span class="pc-by">by ${submitter}</span>
           </div>
           ${body}
           <div class="pc-actions">
-            ${d.type === "student" ? `<button class="pc-btn pc-view" data-act="view" data-id="${id}">👁 View full profile</button>` : ""}
+            ${kind === "student" ? `<button class="pc-btn pc-view" data-act="view" data-id="${id}">👁 View full profile</button>` : ""}
             <button class="pc-btn pc-approve" data-act="approve" data-id="${id}">✓ Approve</button>
             <button class="pc-btn pc-reject" data-act="reject" data-id="${id}">✕ Reject</button>
           </div>
@@ -2604,11 +2542,15 @@ function renderPending() {
 
 // Metadata problems that should block (or at least warn before) approval. Mirrors
 // the registration validation so the admin never publishes malformed records.
+// Problems the admin should see BEFORE approving — these are exactly the
+// conditions /api/admin/approve now rejects, so surfacing them here keeps a
+// pointless round-trip (and a confusing error toast) off the happy path.
+// University/faculty aren't fields any more (Faculty-scope-spec.md §1), so
+// their absence is not a problem to report.
 function pendingMetaIssues(d) {
   const out = [];
-  if (!d || d.type !== "student") return out;
-  if (!d.university) out.push("No university");
-  if (!d.faculty) out.push("No faculty");
+  if (!d) return out;
+  if (d.gender !== "male" && d.gender !== "female") out.push("No campus");
   if (!d.department) out.push("No department");
   if (!((d.tracks || d.track || []).length)) out.push("No track");
   if (!d.classYear) out.push("No class year");
@@ -2620,7 +2562,8 @@ function pendingMetaIssues(d) {
 // inspect every public field before approving — without writing anything live.
 function viewPendingProfile(id) {
   const entry = pendingCache[id];
-  if (!entry || !entry.payload || entry.payload.type !== "student") return;
+  if (!entry || !entry.payload) return;
+  if ((entry.type || entry.payload.type || "student") !== "student") return;
   const d = entry.payload;
   const tracks = d.tracks || [];
   const student = {
@@ -2678,6 +2621,11 @@ async function approve(id, btn) {
     if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Approve failed (${res.status})`);
     delete pendingCache[id];
     renderPending();
+    // Approving marks the cohort dirty; the public grid only changes when a
+    // publisher run rebuilds that R2 shard (Rewrite-architecture-plan.md §5.5).
+    // Say so, or the admin refreshes the public page, sees nothing, and approves
+    // the same person again.
+    notify("Approved. Press “Publish now” to put them on the site straight away.");
     // Refresh the live site data so the new record shows immediately.
     if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
   } catch (err) {
@@ -2911,15 +2859,17 @@ function openProjectEditor(project, opts = {}) {
   // Working copy of the team. Each member carries the explicit yearbook links
   // captured when they were picked — `key` (the /students card key) and `uid`
   // (their account) — so membership never falls back to a name match.
+  // `key` here is the students/{id} link. Firestore + the R2 shard cards call
+  // that field `studentId`; only RTDB-era records called it `key`. Reading just
+  // `key` silently emptied the roster on every save ("Every team member must be
+  // linked to a yearbook card"), so read both.
   let team = (Array.isArray(project.team) ? project.team : Object.values(project.team || {}))
-    .map((m) => ({ name: m.name, leader: !!m.leader, key: m.key || "", uid: m.uid || "" }));
+    .map((m) => ({ name: m.name, leader: !!m.leader, key: m.studentId || m.key || "", uid: m.uid || "" }));
 
   // Defaults for the hierarchy fields — everyone here is Al-Azhar Engineering,
   // but department and class year are never assumed: a blank value leaves the
   // select on its "Select…" placeholder so a new project across ANY department
   // has to be picked explicitly, not silently defaulted to one.
-  const dUni = project.university || "Al-Azhar University";
-  const dFac = project.faculty || "Faculty of Engineering";
   const dDep = project.department || "";
   const dYear = project.classYear || "";
   // The project's own tracks (primary first), NOT the union of members' tracks.
@@ -3002,28 +2952,31 @@ function openProjectEditor(project, opts = {}) {
         <textarea class="field-input pe-desc" rows="6" placeholder="What does the project do?&#10;&#10;Supports **bold**, *italic*, # headings, - lists, \`code\`, and [links](url)">${esc(project.description || "")}</textarea>
         <p class="field-hint">✎ You can use Markdown: <code>**bold**</code>, <code>*italic*</code>, <code># heading</code>, <code>- list</code>, <code>\`code\`</code>, <code>[text](url)</code></p>
 
-        <div class="pe-grid">
+        <!-- The project's own scope. University and Faculty are gone
+             (Faculty-scope-spec.md §1: the university is a constant and the
+             faculty is derived from the campus). These three fields are not
+             decoration — they are what the member picker below filters
+             against (§5), and what buckets the project's R2 shard. -->
+        <div class="pe-grid pe-grid-scope">
           <div>
-            <label class="field-label">University</label>
-            <select id="peUniversitySel" class="field-input pe-university" data-other="peUniversityOther"></select>
-            <input type="text" id="peUniversityOther" class="field-input hidden" style="margin-top:0.5rem;" placeholder="Type the university" />
+            <label class="field-label">Campus <span class="required" aria-hidden="true">*</span></label>
+            <select id="peGenderSel" class="field-input pe-gender">
+              <option value="" disabled ${project.gender ? "" : "selected"}>Select…</option>
+              <option value="male" ${project.gender === "male" ? "selected" : ""}>Boys</option>
+              <option value="female" ${project.gender === "female" ? "selected" : ""}>Girls</option>
+            </select>
           </div>
           <div>
-            <label class="field-label">Faculty</label>
-            <select id="peFacultySel" class="field-input pe-faculty" data-other="peFacultyOther"></select>
-            <input type="text" id="peFacultyOther" class="field-input hidden" style="margin-top:0.5rem;" placeholder="Type the faculty" />
+            <label class="field-label">Department <span class="required" aria-hidden="true">*</span></label>
+            <select id="peDepartmentSel" class="field-input pe-department"></select>
           </div>
           <div>
-            <label class="field-label">Department</label>
-            <select id="peDepartmentSel" class="field-input pe-department" data-other="peDepartmentOther"></select>
-            <input type="text" id="peDepartmentOther" class="field-input hidden" style="margin-top:0.5rem;" placeholder="Type the department" />
-          </div>
-          <div>
-            <label class="field-label">Class year</label>
+            <label class="field-label">Class year <span class="required" aria-hidden="true">*</span></label>
             <select id="peClassYearSel" class="field-input pe-classyear" data-other="peClassYearOther"></select>
             <input type="text" id="peClassYearOther" class="field-input hidden" style="margin-top:0.5rem;" placeholder="4-digit year" inputmode="numeric" maxlength="4" />
           </div>
         </div>
+        <p class="field-hint">A team is one campus, one department, one class year. Boys and girls are separate faculties, so a mixed team isn't a thing — the campus can't be overridden.</p>
 
         <label class="field-label">Supervisor</label>
         <input type="text" class="field-input pe-supervisor" value="${esc(project.supervisor || "")}" placeholder="e.g. Dr. Ahmed Mohamed" />
@@ -3038,6 +2991,16 @@ function openProjectEditor(project, opts = {}) {
         <div class="pe-team"></div>
 
         <label class="field-label" style="margin-top:0.6rem;">Add a member (from the yearbook)</label>
+        <!-- Faculty-scope-spec.md §5: the candidate pool is exactly the project's
+             own cohort — same campus (hard lock), same class year, same
+             department. The two override toggles exist because a repeat year and
+             a genuinely cross-department project are both real; they are
+             admin-only, off by default, and they never relax the campus. -->
+        <div class="pe-scope-note" hidden></div>
+        <div class="pe-overrides" hidden>
+          <label class="pe-override"><input type="checkbox" class="pe-all-years"> Show all class years</label>
+          <label class="pe-override"><input type="checkbox" class="pe-all-depts"> Show all departments</label>
+        </div>
         <input type="search" class="field-input pe-search" placeholder="Search students by name…" autocomplete="off" />
         <div class="pe-results admin-picker-list"></div>
       </div>
@@ -3066,6 +3029,11 @@ function openProjectEditor(project, opts = {}) {
   const teamEl = overlay.querySelector(".pe-team");
   const searchEl = overlay.querySelector(".pe-search");
   const resultsEl = overlay.querySelector(".pe-results");
+  const scopeNoteEl = overlay.querySelector(".pe-scope-note");
+  const overridesEl = overlay.querySelector(".pe-overrides");
+  const allYearsEl = overlay.querySelector(".pe-all-years");
+  const allDeptsEl = overlay.querySelector(".pe-all-depts");
+  const genderEl = overlay.querySelector(".pe-gender");
   const statusEl = overlay.querySelector(".pe-status");
   const trackSelEl = overlay.querySelector(".pe-tracks-selected");
   const trackBtnEl = overlay.querySelector(".pe-track-btn");
@@ -3111,10 +3079,13 @@ function openProjectEditor(project, opts = {}) {
   const renderTeam = () => {
     const byName = studentByName();
     teamEl.innerHTML = team.map((m, i) => {
-      const rec = byName.get(norm(m.name));
-      return `<div class="pe-member">
+      // Id first: display names are not unique (three Abdallahs in this faculty).
+      const rec = (m.key && getStudents().find((s) => s._key === m.key)) || byName.get(norm(m.name));
+      const off = scopeMismatch(m);
+      return `<div class="pe-member${off ? " is-off-scope" : ""}">
         ${avatarHtml(rec, m.name)}
         <span class="pe-member-name">${esc(m.name)}</span>
+        ${off ? `<span class="pe-member-warn" title="Outside this project's scope — remove them or change the scope back">⚠ ${esc(off)}</span>` : ""}
         <label class="pe-leader"><input type="radio" name="peLeader" ${m.leader ? "checked" : ""} data-i="${i}"> Leader</label>
         <button type="button" class="pe-remove" data-i="${i}" aria-label="Remove">✕</button>
       </div>`;
@@ -3134,29 +3105,120 @@ function openProjectEditor(project, opts = {}) {
   const foldName = (s) => String(s || "").normalize("NFD")
     .replace(/[\u0300-\u036f\u064b-\u0652]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 
+  // The project's scope, read live off the three selects — not off the record it
+  // opened with, so picking a campus/department/year immediately re-scopes the
+  // picker below without a save.
+  const currentScope = () => ({
+    gender: genderEl ? genderEl.value : "",
+    department: readSelectWithOther("peDepartmentSel") || "",
+    classYear: cleanText(readSelectWithOther("peClassYearSel") || ""),
+  });
+  const CAMPUS_LABEL = { male: "Boys", female: "Girls" };
+
+  // Faculty-scope-spec.md §5. Gender is a HARD lock — never overridable, not
+  // even for the admin: boys and girls are separate faculties and a mixed team
+  // is not a real thing. Class year and department are filtered by default with
+  // an admin-only override each.
+  const candidatePool = () => {
+    const { gender, department, classYear } = currentScope();
+    const anyYear = !!(isAdmin && allYearsEl && allYearsEl.checked);
+    const anyDept = !!(isAdmin && allDeptsEl && allDeptsEl.checked);
+    return getStudents().filter((s) => {
+      if (s.gender !== gender) return false;
+      if (!anyYear && String(s.classYear || "") !== String(classYear)) return false;
+      if (!anyDept && String(s.department || "") !== String(department)) return false;
+      return true;
+    });
+  };
+
+  // What is missing before the picker can mean anything. The list comes FROM the
+  // cohort, so an unanswered scope is not an empty search result — it is a
+  // question the form has to ask first.
+  const missingScope = () => {
+    const { gender, department, classYear } = currentScope();
+    const out = [];
+    if (!gender) out.push("campus");
+    if (!department) out.push("department");
+    if (!classYear) out.push("class year");
+    return out;
+  };
+
+  const updateScopeNote = () => {
+    if (overridesEl) overridesEl.hidden = !isAdmin;
+    const missing = missingScope();
+    const { gender, department, classYear } = currentScope();
+    if (!scopeNoteEl) return;
+    if (missing.length) {
+      const list = missing.length === 1 ? missing[0]
+        : missing.slice(0, -1).join(", ") + " and " + missing[missing.length - 1];
+      scopeNoteEl.hidden = false;
+      scopeNoteEl.className = "pe-scope-note is-blocked";
+      scopeNoteEl.textContent = `Pick the ${list} above first — the team is chosen from that cohort.`;
+      if (searchEl) { searchEl.disabled = true; searchEl.value = ""; }
+      resultsEl.innerHTML = "";
+      return;
+    }
+    if (searchEl) searchEl.disabled = false;
+    const anyYear = !!(isAdmin && allYearsEl && allYearsEl.checked);
+    const anyDept = !!(isAdmin && allDeptsEl && allDeptsEl.checked);
+    const bits = [CAMPUS_LABEL[gender] || gender];
+    bits.push(anyDept ? "any department" : (deptName(department) || department));
+    bits.push(anyYear ? "any class year" : `class of ${classYear}`);
+    scopeNoteEl.hidden = false;
+    scopeNoteEl.className = "pe-scope-note";
+    scopeNoteEl.textContent = `Searching ${bits.join(" · ")} — ${candidatePool().length} student${candidatePool().length === 1 ? "" : "s"}.`;
+  };
+
+  // A member who no longer matches the project's scope is FLAGGED, never
+  // silently dropped (Faculty-scope-spec.md §4): editing a project's department
+  // must not quietly delete people from its team.
+  const scopeMismatch = (m) => {
+    const rec = m.key ? getStudents().find((s) => s._key === m.key) : null;
+    if (!rec) return "";
+    const { gender, department, classYear } = currentScope();
+    if (gender && rec.gender !== gender) return `${CAMPUS_LABEL[rec.gender] || rec.gender} campus`;
+    const bits = [];
+    if (department && String(rec.department || "") !== String(department)) bits.push(deptName(rec.department) || rec.department);
+    if (classYear && String(rec.classYear || "") !== String(classYear)) bits.push(`class of ${rec.classYear}`);
+    return bits.join(", ");
+  };
+
   const renderResults = (q = "") => {
+    if (missingScope().length) { resultsEl.innerHTML = ""; return; }
     const nq = foldName(q);
     if (!nq) { resultsEl.innerHTML = ""; return; }
     const students = getStudents();
+    const pool = candidatePool();
     const onTeam = new Set(team.map((m) => norm(m.name)));
     // Match on name first, THEN drop those already on this team. Keeping the two
     // steps apart lets the empty state say WHY nobody is listed: still loading,
-    // everyone matched is already a member, or no profile matches at all. (There
-    // is no one-project-per-student limit — a student can be on many projects.)
-    const matches = students.filter((s) => s.name && foldName(s.name).includes(nq));
+    // everyone matched is already a member, nobody in this cohort by that name,
+    // or a match that exists only outside the scope. (There is no
+    // one-project-per-student limit — a student can be on many projects.)
+    const matches = pool.filter((s) => s.name && foldName(s.name).includes(nq));
     const rows = matches.filter((s) => !onTeam.has(norm(s.name))).slice(0, 12);
     const allOnTeam = matches.length > 0 && rows.length === 0;
+    const outOfScope = !matches.length &&
+      students.filter((s) => s.name && foldName(s.name).includes(nq) && s.gender === currentScope().gender).length;
+    // With an override on, the row shows the candidate's own department + year so
+    // a wrong pick is obvious (§5).
+    const showMeta = !!(isAdmin && ((allYearsEl && allYearsEl.checked) || (allDeptsEl && allDeptsEl.checked)));
     resultsEl.innerHTML = rows.map((s, i) => `<button type="button" class="admin-picker-row" data-i="${i}">
       ${avatarHtml(s, s.name)}
       <span class="admin-picker-meta">
         <span class="admin-picker-name">${esc(s.name)}</span>
-        <span class="admin-picker-dept">${esc(s.department || "")}</span>
+        <span class="admin-picker-dept">${esc(showMeta
+          ? [deptName(s.department) || s.department, s.classYear ? "Class of " + s.classYear : ""].filter(Boolean).join(" · ")
+          : (deptName(s.department) || s.department || ""))}</span>
       </span>
     </button>`).join("")
       || `<p class="admin-picker-empty">${
            !students.length ? "Loading the yearbook…"
            : allOnTeam ? "Already on the team."
-           : "No student in the yearbook matches that name."
+           : outOfScope ? (isAdmin
+               ? "Nobody by that name in this cohort. Tick “show all class years” or “show all departments” if they're from another one."
+               : "Nobody by that name in this project's cohort. Ask an admin if they're from another department or class year.")
+           : "No student in this cohort matches that name."
          }</p>`;
     resultsEl.querySelectorAll(".admin-picker-row").forEach((btn) => btn.addEventListener("click", () => {
       const s = rows[+btn.dataset.i];
@@ -3276,10 +3338,26 @@ function openProjectEditor(project, opts = {}) {
     return Array.from(byKey.values()).sort((a, b) => b.localeCompare(a));
   })();
   fillSelectWithOther("peCategorySel", catOptions, { selected: cleanText(project.category || "") });
-  fillSelectWithOther("peUniversitySel", knownValues(UNIVERSITIES, "university"), { selected: cleanText(dUni) });
-  fillSelectWithOther("peFacultySel", knownValues(FACULTIES, "faculty"), { selected: cleanText(dFac) });
-  fillDepartmentSelect("peDepartmentSel", { selected: cleanText(dDep) });
+  fillDepartmentSelect("peDepartmentSel", { selected: cleanText(dDep), gender: project.gender || "" });
   fillSelectWithOther("peClassYearSel", yearOptions, { selected: cleanText(dYear) });
+
+  // The scope drives the picker, so every change to it re-scopes the pool, the
+  // notice and the out-of-scope flags on the team already listed.
+  const onScopeChange = () => { updateScopeNote(); renderTeam(); renderResults(searchEl.value); };
+  if (genderEl) genderEl.addEventListener("change", () => {
+    // A campus that doesn't offer the selected department must not keep it
+    // selected — fillDepartmentSelect drops it, which is exactly the prompt the
+    // admin needs to pick a real one.
+    fillDepartmentSelect("peDepartmentSel", { selected: readSelectWithOther("peDepartmentSel") || "", gender: genderEl.value });
+    onScopeChange();
+  });
+  ["peDepartmentSel", "peClassYearSel", "peClassYearOther"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener(el.tagName === "SELECT" ? "change" : "input", onScopeChange);
+  });
+  if (allYearsEl) allYearsEl.addEventListener("change", onScopeChange);
+  if (allDeptsEl) allDeptsEl.addEventListener("change", onScopeChange);
+  updateScopeNote();
 
   renderTeam();
   searchEl.addEventListener("input", () => renderResults(searchEl.value));
@@ -3315,8 +3393,7 @@ function openProjectEditor(project, opts = {}) {
     const tracks = canonTracks(projTracks);
     const description = val(".pe-desc");
     const repo = val(".pe-repo");
-    const university = canonValue(readSelectWithOther("peUniversitySel"), knownValues(UNIVERSITIES, "university"));
-    const faculty = canonValue(readSelectWithOther("peFacultySel"), knownValues(FACULTIES, "faculty"));
+    const gender = genderEl ? genderEl.value : "";
     const department = readSelectWithOther("peDepartmentSel"); // fixed id, not free text
     const classYear = cleanText(readSelectWithOther("peClassYearSel"));
     const supervisor = val(".pe-supervisor");
@@ -3324,10 +3401,14 @@ function openProjectEditor(project, opts = {}) {
     if (!name) return fail("Project name is required."); // it titles the card and addresses the page
     if (!category) return fail("Category is required.");
     if (!tracks.length) return fail("Add at least one track.");
-    if (!university) return fail("University is required.");
-    if (!department) return fail("Department is required.");
-    if (!classYear) return fail("Class year is required.");
-    if (!/^\d{4}$/.test(classYear)) return fail("Class year must be exactly 4 digits.");
+    // The scope is what shards the project on R2 and what scopes its member
+    // picker — it is never inferred. It used to fall back to "male" when the
+    // leader's record didn't resolve, which silently filed girls' projects on
+    // the boys' campus.
+    if (!gender) return fail("Pick the campus — Boys or Girls.");
+    if (!department) return fail("Pick the department.");
+    if (!classYear) return fail("Pick the class year.");
+    if (!/^\d{4}$/.test(classYear)) return fail("Class year should be four digits — 2026, not 26.");
     if (!team.length) return fail("Add at least one team member.");
     if (!team.some((m) => m.leader)) team[0].leader = true; // ensure a leader
 
@@ -3354,19 +3435,6 @@ function openProjectEditor(project, opts = {}) {
       .map((m) => ({ studentId: m.key || "", name: m.name, leader: !!m.leader, ...(m.uid ? { uid: m.uid } : {}) }))
       .filter((m) => m.studentId);
     if (!teamArr.length) return fail("Every team member must be linked to a yearbook card.");
-
-    // The old form never collected a project gender (Faculty-scope-spec's
-    // gender scoping predates it), but the new backend requires one to bucket
-    // the R2 shard. An edit keeps the project's current gender; a brand-new
-    // project infers it from its leader's (or first resolvable member's)
-    // student record.
-    let gender = project.gender;
-    if (!gender) {
-      const students = Array.isArray(window.STUDENTS) ? window.STUDENTS : [];
-      const leaderEntry = teamArr.find((m) => m.leader) || teamArr[0];
-      const match = students.find((s) => s._key === leaderEntry.studentId);
-      gender = (match && match.gender) || "male";
-    }
 
     const payload = {
       name,
@@ -3409,7 +3477,7 @@ function openProjectEditor(project, opts = {}) {
       };
       [
         ["name", "Name"], ["category", "Category"], ["description", "Description"],
-        ["department", "Department"], ["classYear", "Class year"],
+        ["department", "Department"], ["classYear", "Class year"], ["gender", "Campus"],
         ["supervisor", "Supervisor"], ["repo", "Repo"],
       ].forEach(([field, label]) => diff(label, project[field], payload[field]));
 
@@ -3624,6 +3692,42 @@ function init() {
 
   const refreshBtn = $("adminRefreshBtn");
   if (refreshBtn) refreshBtn.addEventListener("click", loadPending);
+
+  // "Publish now" — flush the dirty cohorts to R2 immediately instead of waiting
+  // for the scheduled publisher (Rewrite-architecture-plan.md §5.5). Without it
+  // an approval is invisible until the next cron run, which on Vercel Hobby is
+  // once a day.
+  const publishBtn = $("adminPublishBtn");
+  if (publishBtn) publishBtn.addEventListener("click", async () => {
+    if (!isAdmin) return;
+    const status = $("adminPublishStatus");
+    const say = (msg, isError = false) => {
+      if (!status) return;
+      status.hidden = false;
+      status.textContent = msg;
+      status.classList.toggle("is-error", !!isError);
+    };
+    publishBtn.disabled = true;
+    say("Publishing…");
+    try {
+      const res = await fetch("/api/admin/publish-now", {
+        method: "POST",
+        headers: await apiAuthHeaders(),
+        body: JSON.stringify({}),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error((json && json.error) || `Publish failed (${res.status})`);
+      const n = (json && json.processed) || 0;
+      say(n === 0
+        ? "Nothing was waiting — the site is already up to date."
+        : `Published ${n} cohort${n === 1 ? "" : "s"}. The site shows them now.`);
+      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
+    } catch (e) {
+      say(e.message || "Publish failed.", true);
+    } finally {
+      publishBtn.disabled = false;
+    }
+  });
 
   // Admin: "Add a student directly" — the same inline editor students use
   // (unified design), with the Student Gmail field; writes live, no approval.

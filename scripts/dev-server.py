@@ -27,9 +27,11 @@ import sys
 import re
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
-# Serve from the project root (one level up from this scripts/ folder),
-# regardless of the directory you launch the command from.
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Serve from public/, regardless of the directory you launch the command from.
+# That is where index.html / script.js / portal.js / style.css live since the
+# repo was flattened onto Next.js — Next serves the same folder at the site
+# root, so "public/ is the web root" is exactly what production does too.
+ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "public")
 
 PORT = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
 

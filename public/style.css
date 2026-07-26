@@ -1823,6 +1823,80 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     margin-bottom: 28px;
 }
 
+/* Publish-now feedback in the admin toolbar. */
+.admin-publish-status {
+    margin: 0.5rem 0 0;
+    font-size: 0.85rem;
+    color: var(--text-secondary);
+}
+.admin-publish-status.is-error { color: #fca5a5; }
+
+/* ===== Campus tabs (Boys / Girls) — Faculty-scope-spec.md §2 =====
+   The campus is the scope the whole section sits inside, not one filter among
+   others, so it reads as a segmented control above the search row rather than
+   as another chip in the filter popover. Same visual language as the project
+   category tabs, one size up in weight because it outranks them. */
+.campus-tabs {
+    display: inline-flex;
+    gap: 6px;
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 20px;
+    padding: 6px;
+    margin: 0 auto 20px;
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    max-width: 100%;
+}
+
+.campus-tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 26px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font-primary);
+    font-size: clamp(0.85rem, 2.5vw, 0.9375rem);
+    font-weight: 700;
+    letter-spacing: 0.01em;
+    border-radius: 14px;
+    cursor: pointer;
+    transition: all 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
+    white-space: nowrap;
+}
+
+.campus-tab:hover { color: var(--text-primary); background: rgba(255, 255, 255, 0.07); }
+.campus-tab:active { transform: scale(0.97); }
+
+.campus-tab.active {
+    background: linear-gradient(135deg, #22d3ee 0%, #3b82f6 100%);
+    color: #fff;
+    box-shadow: 0 4px 24px rgba(34, 211, 238, 0.5), 0 0 40px rgba(59, 130, 246, 0.15);
+}
+
+/* The count is information, not decoration: an empty campus should look empty
+   rather than look broken. */
+.campus-tab-count {
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1;
+    padding: 4px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+}
+.campus-tab.active .campus-tab-count {
+    background: rgba(255, 255, 255, 0.22);
+    color: #fff;
+}
+
+@media (max-width: 480px) {
+    .campus-tabs { width: 100%; justify-content: center; }
+    .campus-tab { flex: 1 1 0; justify-content: center; padding: 11px 12px; }
+}
+
 /* ===== Project Category Tabs ===== */
 .project-tabs {
     display: inline-flex;
@@ -5901,6 +5975,46 @@ button.fp-edit {
    keeps it at its content height (capped by max-height) so search results are
    always visible; the body itself scrolls to make room. */
 .pe-results { max-height: 220px; flex-shrink: 0; }
+
+/* ── Member picker scope (Faculty-scope-spec.md §5) ──────────────────────────
+   The note above the search box is load-bearing: the candidate list is one
+   cohort, so it has to say which cohort — or, before the scope is answered,
+   that it needs answering. */
+.pe-grid-scope { grid-template-columns: repeat(3, 1fr); }
+@media (max-width: 720px) { .pe-grid-scope { grid-template-columns: 1fr; } }
+
+.pe-scope-note {
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--text-secondary);
+    background: var(--glass-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 10px;
+    padding: 0.5rem 0.7rem;
+    margin: 0.35rem 0 0.5rem;
+}
+/* Not an error — an unanswered question. Amber, not red. */
+.pe-scope-note.is-blocked {
+    color: #fcd34d;
+    background: rgba(251, 191, 36, 0.08);
+    border-color: rgba(251, 191, 36, 0.28);
+    font-weight: 600;
+}
+
+.pe-overrides { display: flex; flex-wrap: wrap; gap: 0.9rem; margin: 0 0 0.5rem; }
+.pe-override {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    font-size: 0.78rem; color: var(--text-secondary); cursor: pointer;
+}
+
+/* A member the scope no longer covers is flagged, never dropped — deleting
+   someone from a team as a side effect of an edit is data loss. */
+.pe-member.is-off-scope { border-color: rgba(251, 191, 36, 0.45); }
+.pe-member-warn {
+    font-size: 0.72rem; font-weight: 700; color: #fcd34d;
+    background: rgba(251, 191, 36, 0.1);
+    border-radius: 999px; padding: 0.15rem 0.5rem; white-space: nowrap;
+}
 
 /* Track picker (multi-select chips) */
 .pe-tracks-selected { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem; }

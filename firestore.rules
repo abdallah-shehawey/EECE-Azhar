@@ -116,8 +116,20 @@ service cloud.firestore {
       allow create: if signedIn() &&
         request.resource.data.submittedByUid == request.auth.uid &&
         request.resource.data.status == 'pending';
-      // Only the admin resolves (approve/reject) a submission.
-      allow update: if isAdmin();
+      // The admin resolves (approve/reject) a submission — and the submitter
+      // may keep REVISING their own while it is still waiting. The portal
+      // rewrites the same pending doc when someone edits an unapproved
+      // submission (saveStudentProfile reuses myProfile._pendingId), so an
+      // admin-only update meant a student who fixed a typo before approval got
+      // a raw PERMISSION_DENIED. They still cannot approve it or hand it to
+      // someone else: both `status` and `submittedByUid` are pinned.
+      allow update: if isAdmin() || (
+        signedIn() &&
+        resource.data.submittedByUid == request.auth.uid &&
+        resource.data.status == 'pending' &&
+        request.resource.data.submittedByUid == resource.data.submittedByUid &&
+        request.resource.data.status == 'pending'
+      );
       allow delete: if isAdmin();
     }
 

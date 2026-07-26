@@ -21,7 +21,7 @@ import {
   type SearchEntry,
   type StudentCard,
 } from "../manifest";
-import type { Department, Gender, Project, Student } from "../schema";
+import type { Department, Gender, Project, SocialLinks, Student } from "../schema";
 import { COLLECTIONS } from "../schema";
 
 export interface PublishDeps {
@@ -36,6 +36,20 @@ export interface PublishResult {
   manifest: Manifest;
 }
 
+/** Keep only the links that actually have a value. The profile editor writes
+ * every platform key on every save (blank ones included), and an empty string
+ * on a card is just bytes the grid then has to skip — so the shard carries
+ * the populated links or no `social` key at all. */
+function compactSocial(social: SocialLinks | undefined): SocialLinks | undefined {
+  if (!social) return undefined;
+  const out: SocialLinks = {};
+  for (const [platform, value] of Object.entries(social) as [keyof SocialLinks, unknown][]) {
+    const v = typeof value === "string" ? value.trim() : "";
+    if (v) out[platform] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function toStudentCard(id: string, s: Student): StudentCard {
   return {
     id,
@@ -45,6 +59,7 @@ function toStudentCard(id: string, s: Student): StudentCard {
     department: s.department,
     tracks: s.tracks ?? [],
     color: s.color,
+    social: compactSocial(s.social),
   };
 }
 
@@ -65,6 +80,7 @@ function toProjectCard(id: string, p: Project, photoByStudentId: Map<string, str
       leader: m.leader,
     })),
     hasThesis: p.thesis?.status === "published" || p.thesis?.status === "partial",
+    memberUids: p.memberUids ?? {},
     description: p.description || undefined,
   };
 }
