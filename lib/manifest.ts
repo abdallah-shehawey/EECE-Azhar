@@ -2,7 +2,7 @@
 // NOT the Firestore schema (lib/schema.ts): they're the derived, static
 // projection the public site actually reads. Nothing on the read path may
 // import lib/schema.ts or touch Firestore.
-import type { Department, Gender } from "./schema";
+import type { Department, Gender, SocialLinks } from "./schema";
 
 export interface ManifestCohortEntry {
   n: number; // live count, recomputed every publish run — self-healing
@@ -32,6 +32,15 @@ export interface StudentCard {
   department: string;
   tracks: string[];
   color?: string;
+  // Contact buttons are part of the CARD, not the profile: the yearbook grid
+  // and the quick card both render them, and both run long before anything is
+  // opened. Leaving them to the on-open Firestore top-up meant a person's
+  // links only ever appeared after someone had visited their profile in that
+  // same tab — i.e. never, for the visitors who most need them. Same data the
+  // (world-readable) student doc already exposes, so this widens no access.
+  // Empty/absent values are dropped at publish time, and the whole key is
+  // omitted when a student has no links at all.
+  social?: SocialLinks;
 }
 
 // Lightweight team entry for the project GRID's member-photo pills — not the
