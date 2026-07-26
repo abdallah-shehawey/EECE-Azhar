@@ -59,6 +59,12 @@ export interface ProjectCard {
   // live (published or partial — Zenodo's DOI already resolves either way).
   // Never render a "no thesis" placeholder: no badge, no gap, no shaming.
   hasThesis: boolean;
+  // Full write-up (markdown), same text the detail modal shows. Carried on
+  // the card itself — not just fetched when a project is opened — so the
+  // grid renders it on first paint instead of showing "Coming Soon" until
+  // someone opens the card once (which only ever primed one in-memory
+  // object, not the shard everyone else's first load reads).
+  description?: string;
 }
 
 // search/{gender}.json — lazy-loaded on first search keystroke, never on page load.

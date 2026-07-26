@@ -3450,6 +3450,13 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
         ${project.name ? `<h2 class="pd-name">${esc(project.name)}</h2>` : ""}
       </div>
 
+      <div class="pd-body-row">
+        <span class="pd-body-label">Description</span>
+        ${project.description ? `<button type="button" class="pd-expand-btn" aria-label="Expand description" title="Expand">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>
+          Expand
+        </button>` : ""}
+      </div>
       <div class="pd-body" tabindex="0">
         ${descHtml}
       </div>
@@ -3532,6 +3539,9 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     // A member's photo card stacked on top owns the first Escape.
     const pm = document.getElementById("photoModal");
     if (pm && pm.style.display === "flex") return;
+    // …and so does the description reader (Expand), if one is open on top —
+    // it has its own Escape listener that closes just the reader.
+    if (document.querySelector(".pd-reader-overlay")) return;
     // …and so does the history pane, if it's covering the card.
     const pane = overlay.querySelector(".pd-hist-pane");
     if (pane && !pane.hidden) return closeHistory();
@@ -3545,6 +3555,43 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   document.addEventListener("keydown", onKey);
   overlay.querySelector(".pd-close").addEventListener("click", () => close());
   overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+
+  // Expand → the card's own description box is sized to share the panel with
+  // the pinned header/footer, which is cramped for a long write-up. Open the
+  // same rendered markdown in a dedicated, larger reading overlay instead.
+  const pdExpandBtn = overlay.querySelector(".pd-expand-btn");
+  if (pdExpandBtn) {
+    pdExpandBtn.addEventListener("click", () => {
+      const reader = document.createElement("div");
+      reader.className = "pd-reader-overlay";
+      reader.innerHTML = `
+        <div class="pd-reader-panel">
+          <div class="pd-reader-head">
+            <div class="pd-reader-head-text">
+              <span class="pd-reader-cat">${esc(catLabel)}</span>
+              ${project.name ? `<h3 class="pd-reader-name">${esc(project.name)}</h3>` : ""}
+            </div>
+            <button type="button" class="pd-reader-close" aria-label="Close">&times;</button>
+          </div>
+          <div class="pd-reader-body">${descHtml}</div>
+        </div>`;
+      document.body.appendChild(reader);
+      requestAnimationFrame(() => reader.classList.add("is-open"));
+
+      let readerClosed = false;
+      const closeReader = () => {
+        if (readerClosed) return;
+        readerClosed = true;
+        reader.classList.remove("is-open");
+        document.removeEventListener("keydown", onReaderKey);
+        setTimeout(() => reader.remove(), 250);
+      };
+      const onReaderKey = (e) => { if (e.key === "Escape") closeReader(); };
+      document.addEventListener("keydown", onReaderKey);
+      reader.addEventListener("click", (e) => { if (e.target === reader) closeReader(); });
+      reader.querySelector(".pd-reader-close").addEventListener("click", closeReader);
+    });
+  }
 
   // Clicking a team member → open their photo modal (same as the yearbook card)
   overlay.querySelectorAll(".pd-member:not(.pd-member-static)").forEach((btn) => {

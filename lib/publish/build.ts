@@ -65,6 +65,7 @@ function toProjectCard(id: string, p: Project, photoByStudentId: Map<string, str
       leader: m.leader,
     })),
     hasThesis: p.thesis?.status === "published" || p.thesis?.status === "partial",
+    description: p.description || undefined,
   };
 }
 

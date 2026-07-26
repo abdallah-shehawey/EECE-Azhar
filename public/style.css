@@ -2443,6 +2443,41 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     padding: 1.8rem 2rem 0.9rem;
 }
 
+/* — Small header row above the description box: label + Expand toggle — */
+.pd-body-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 2rem 0.5rem;
+}
+.pd-body-label {
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+}
+.pd-expand-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    background: rgba(34, 211, 238, 0.08);
+    border: 1px solid rgba(34, 211, 238, 0.22);
+    border-radius: 999px;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--text-secondary);
+    cursor: pointer;
+    transition: background 0.2s, color 0.2s, border-color 0.2s;
+}
+.pd-expand-btn svg { width: 13px; height: 13px; flex-shrink: 0; }
+.pd-expand-btn:hover {
+    background: rgba(34, 211, 238, 0.2);
+    border-color: rgba(34, 211, 238, 0.45);
+    color: var(--text-primary);
+}
+
 /* — Scrolling middle: the description box — */
 .pd-body {
     flex: 1 1 auto;
@@ -2583,6 +2618,109 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 .pd-desc .md-ol { list-style: decimal; }
 .pd-desc .md-li, .pd-desc .md-li-ol { margin: 0.25em 0; line-height: 1.6; }
 .pd-desc .md-hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 1em 0; }
+
+/* ===== Description reader (Expand) =====
+   A dedicated, larger overlay for reading a long write-up comfortably — the
+   card's own .pd-body is sized to share the panel with a pinned header/footer,
+   which is fine for a paragraph or two but cramped for a real README. Stacks
+   on top of .proj-detail-overlay (higher z-index) and owns its own Escape/
+   backdrop handling; onKey in script.js checks for it first so one Escape
+   closes only the reader, not the whole project card underneath. */
+.pd-reader-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 1600;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2rem 1rem;
+    background: rgba(1, 8, 14, 0);
+    backdrop-filter: blur(0px);
+    transition: background 0.25s ease, backdrop-filter 0.25s ease;
+}
+.pd-reader-overlay.is-open {
+    background: rgba(1, 8, 14, 0.85);
+    backdrop-filter: blur(8px);
+}
+.pd-reader-panel {
+    position: relative;
+    width: 100%;
+    max-width: 900px;
+    max-height: 88vh;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-lg, 22px);
+    background: rgba(3, 16, 26, 0.96);
+    border: 1px solid rgba(34, 211, 238, 0.25);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(34, 211, 238, 0.12);
+    transform: translateY(20px) scale(0.97);
+    opacity: 0;
+    transition: transform 0.25s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.25s ease;
+}
+.pd-reader-overlay.is-open .pd-reader-panel {
+    transform: translateY(0) scale(1);
+    opacity: 1;
+}
+.pd-reader-head {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1.5rem 1.8rem 1rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+.pd-reader-head-text { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.pd-reader-cat {
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--accent-light, #67e8f9);
+}
+.pd-reader-name {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 800;
+    color: var(--text-primary);
+    line-height: 1.3;
+}
+.pd-reader-close {
+    flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 50%;
+    width: 36px;
+    height: 36px;
+    font-size: 1.3rem;
+    color: var(--text-secondary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s, color 0.2s, transform 0.15s;
+}
+.pd-reader-close:hover { background: rgba(255, 255, 255, 0.12); color: var(--text-primary); transform: scale(1.08); }
+.pd-reader-body {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    padding: 1.5rem 1.8rem 2rem;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
+}
+.pd-reader-body::-webkit-scrollbar { width: 8px; }
+.pd-reader-body::-webkit-scrollbar-track { background: transparent; }
+.pd-reader-body::-webkit-scrollbar-thumb { background: rgba(34, 211, 238, 0.45); border-radius: 99px; }
+.pd-reader-body::-webkit-scrollbar-thumb:hover { background: rgba(34, 211, 238, 0.7); }
+/* Bigger type in the reader — this box exists specifically for comfortable
+   reading, so it earns a larger size than the compact card/panel copy. */
+.pd-reader-body .pd-desc { font-size: 1.02rem; line-height: 1.8; }
+@media (max-width: 600px) {
+    .pd-reader-head { padding: 1.2rem 1.2rem 0.9rem; }
+    .pd-reader-body { padding: 1.2rem 1.2rem 1.6rem; }
+    .pd-reader-name { font-size: 1.15rem; }
+}
 
 /* — README extras: tables, quotes, images, task lists, strikethrough — */
 .md-rendered .md-table-wrap {
@@ -5109,9 +5247,13 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 body.profile-active .container { display: none; }
 
 .fp-inner {
-    max-width: 980px;
+    /* Match .container: full page width, same 48px side gutter — the profile
+       page used to be capped at 980px and centered, leaving big dead margins
+       on anything wider than a tablet while every other section (yearbook,
+       projects) already goes edge-to-edge. */
+    max-width: none;
     margin: 0 auto;
-    padding: 0 1rem 4rem;
+    padding: 0 3rem 4rem;
 }
 
 .fp-back {
