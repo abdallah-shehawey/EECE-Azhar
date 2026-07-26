@@ -9,27 +9,27 @@
          refresh-safe. MUST stay first so it applies to every tag below. -->
     <base href="/" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>EECE — Class of 2026 · Al-Azhar University</title>
-    <meta name="description" content="Class of 2026 — Electronics & Communication Engineering, Faculty of Engineering, Al-Azhar University. Digital class yearbook and graduation projects." />
+    <title>Azhar Engineers — the people and projects of Al-Azhar Engineering</title>
+    <meta name="description" content="A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built." />
     <meta name="author" content="Abdallah Shehawey" />
     <link rel="canonical" href="https://eece57-azhar.vercel.app/" />
 
     <!-- ===== Open Graph (Facebook / WhatsApp / Telegram / LinkedIn) ===== -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="EECE Class of 2026" />
-    <meta property="og:title" content="EECE — Class of 2026 · Al-Azhar University" />
-    <meta property="og:description" content="Digital class yearbook and graduation projects — Electronics & Communication Engineering, Class of 2026." />
+    <meta property="og:site_name" content="Azhar Engineers" />
+    <meta property="og:title" content="Azhar Engineers — the people and projects of Al-Azhar Engineering" />
+    <meta property="og:description" content="A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built." />
     <meta property="og:url" content="https://eece57-azhar.vercel.app/" />
     <meta property="og:image" content="https://eece57-azhar.vercel.app/icons/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="EECE — Class of 2026, Faculty of Engineering, Al-Azhar University" />
+    <meta property="og:image:alt" content="Azhar Engineers — the people and projects of Al-Azhar Engineering" />
     <meta property="og:locale" content="en_US" />
 
     <!-- ===== Twitter / X Card ===== -->
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="EECE — Class of 2026 · Al-Azhar University" />
-    <meta name="twitter:description" content="Digital class yearbook and graduation projects — Electronics & Communication Engineering, Class of 2026." />
+    <meta name="twitter:title" content="Azhar Engineers — the people and projects of Al-Azhar Engineering" />
+    <meta name="twitter:description" content="A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built." />
     <meta name="twitter:image" content="https://eece57-azhar.vercel.app/icons/og-image.png" />
 
     <link rel="preload" href="font/PoetsenOne-Regular.woff2" as="font" type="font/woff2" crossorigin />
@@ -42,10 +42,10 @@
 
     <!-- ===== Installable PWA ===== -->
     <link rel="manifest" href="manifest.webmanifest" />
-    <meta name="application-name" content="EECE 2026" />
+    <meta name="application-name" content="Azhar Engineers" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="EECE 2026" />
+    <meta name="apple-mobile-web-app-title" content="Azhar Engineers" />
     <meta name="mobile-web-app-capable" content="yes" />
 
     <!-- Preconnect to Cloudflare R2 for faster image loading -->
@@ -92,14 +92,14 @@
     <!-- Header / Top Navbar (full-width, outside the centered container) -->
     <header class="navbar">
       <div class="navbar-inner">
-            <button class="navbar-brand" type="button" onclick="switchMode('home')" aria-label="EECE 2026 — home">
+            <button class="navbar-brand" type="button" onclick="switchMode('home')" aria-label="Azhar Engineers — home">
                 <span class="brand-logos" aria-hidden="true">
                     <img src="icons/logo-faculty.webp" alt="" class="brand-logo" width="34" height="34" />
                     <img src="icons/logo-university.webp" alt="" class="brand-logo" width="34" height="34" />
                 </span>
                 <span class="brand-text">
-                    <span class="brand-title">EECE 2026</span>
-                    <span class="brand-sub">Electronics &amp; Communication</span>
+                    <span class="brand-title">Azhar Engineers</span>
+                    <span class="brand-sub">Al-Azhar Engineering</span>
                 </span>
             </button>
 
@@ -107,7 +107,7 @@
             <nav class="navbar-links" id="navLinks" aria-label="Section navigation">
                 <button class="nav-link active" id="modeHomeBtn" data-mode="home" onclick="switchMode('home')">Home</button>
                 <button class="nav-link" id="modeYearbookBtn" data-mode="yearbook" onclick="switchMode('yearbook')">Yearbook</button>
-                <button class="nav-link" id="modeProjectsBtn" data-mode="projects" onclick="switchMode('projects')">GP Projects</button>
+                <button class="nav-link" id="modeProjectsBtn" data-mode="projects" onclick="switchMode('projects')">Projects</button>
             </nav>
 
             <div class="navbar-actions">
@@ -154,11 +154,11 @@
                             </button>
                             <button id="menuAdminAddProjBtn" class="menu-item" type="button" role="menuitem" style="display:none;">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><line x1="12" y1="11" x2="12" y2="15"/><line x1="10" y1="13" x2="14" y2="13"/></svg>
-                                <span>Add a GP project</span>
+                                <span>Add a graduation project</span>
                             </button>
                             <button id="menuAdminEditProjBtn" class="menu-item" type="button" role="menuitem" style="display:none;">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2" ry="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><path d="M18.5 10.5a1.8 1.8 0 0 1 2.5 2.5L15 19l-3.5.9.9-3.5 6.1-5.9z"/></svg>
-                                <span>Edit a GP project</span>
+                                <span>Edit a graduation project</span>
                             </button>
                             <div class="menu-divider"></div>
                             <button id="logoutBtn" class="menu-item menu-item-danger" type="button" role="menuitem" title="Sign out">
@@ -184,15 +184,17 @@
         <div id="mode-home" style="display:none;">
             <section class="home-hero">
                 <span class="home-badge">🎓 Graduation Yearbook Platform</span>
-                <h1 class="home-title">EECE <span class="home-title-accent">2026</span></h1>
+                <h1 class="home-title">Al-Azhar Engineering<span class="home-title-accent">, class by class</span></h1>
                 <p class="home-tagline">
-                    A home for engineering students to build a profile, showcase their
-                    tracks &amp; skills, and share their graduation projects — together.
+                    A permanent record of the students and graduates of the Faculty of
+                    Engineering — every department, every class year — and the
+                    graduation projects they built.
                 </p>
                 <div class="home-cta">
                     <button class="home-cta-primary" id="homeProfileCta" type="button">Create your profile</button>
                     <button class="home-cta-secondary" type="button" onclick="switchMode('yearbook')">Browse the Yearbook</button>
                 </div>
+                <p class="home-signedout-line">Graduated already? Your class may be here. <button type="button" class="home-signedout-signin" onclick="document.getElementById('loginBtn')?.click()">Sign in</button> and claim your page.</p>
             </section>
 
             <!-- Stats panel (one professional card holding the headline numbers
@@ -221,17 +223,17 @@
                     <article class="home-feature">
                         <div class="home-feature-icon">👤</div>
                         <h3>Your profile</h3>
-                        <p>Sign in with Google and create a profile with your photo, tracks, skills and social links. Edit it anytime.</p>
+                        <p>Sign in with Google and create a profile with your photo, tracks, skills and social links — yours to edit for as long as the site exists, not just the year you graduate.</p>
                     </article>
                     <article class="home-feature">
                         <div class="home-feature-icon">📷</div>
                         <h3>Class Yearbook</h3>
-                        <p>Browse classmates by university, faculty, department, class year and gender — every student on one beautiful page.</p>
+                        <p>Browse students and graduates by department, class year, university and gender — every department across the Faculty of Engineering, not just one.</p>
                     </article>
                     <article class="home-feature">
                         <div class="home-feature-icon">🚀</div>
                         <h3>Graduation Projects</h3>
-                        <p>Publish your graduation project and team so juniors and recruiters can discover what your class built.</p>
+                        <p>Publish your graduation project and team, with its thesis book, so the next cohort and recruiters can discover what you built — from any department.</p>
                     </article>
 
                 </div>
@@ -242,7 +244,7 @@
                 <h2 class="home-section-title">How it works</h2>
                 <div class="home-step-row">
                     <div class="home-step"><span class="home-step-n">1</span><p>Sign in with your Google account.</p></div>
-                    <div class="home-step"><span class="home-step-n">2</span><p>Create your profile &amp; submit your data.</p></div>
+                    <div class="home-step"><span class="home-step-n">2</span><p>Create your profile — or claim the one already there, if your class has been added.</p></div>
                     <div class="home-step"><span class="home-step-n">3</span><p>An admin approves it once — then you're live.</p></div>
                     <div class="home-step"><span class="home-step-n">4</span><p>Edit anytime; changes appear instantly.</p></div>
                 </div>
@@ -258,9 +260,9 @@
                         <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
                         <circle cx="12" cy="13" r="4"/>
                     </svg>
-                    Class of 2026
+                    Yearbook
                 </h2>
-                <p class="yearbook-subtitle">Electronics &amp; Communication · Faculty of Engineering · Al-Azhar University</p>
+                <p class="yearbook-subtitle">Faculty of Engineering · Al-Azhar University</p>
 
                 <!-- Search row: text search + a Filter button on the far right.
                      The button opens a popover where you choose what to filter on
@@ -364,9 +366,9 @@
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="title-projects-icon">
                         <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>
                     </svg>
-                    GP Projects
+                    Graduation projects
                 </h2>
-                <p class="projects-subtitle">Electronics &amp; Communication · Faculty of Engineering · Al-Azhar University · Class of 2026</p>
+                <p class="projects-subtitle">Built by the students and graduates of Al-Azhar Engineering.</p>
 
                 <!-- Search + Filter row (same UX as the Yearbook). Search matches
                      project name, any team member's name, the team name and the
@@ -784,7 +786,7 @@
             <div id="adminPanel" style="display: none;">
                 <div class="admin-toolbar">
                     <button id="adminAddBtn" type="button" class="btn-primary admin-add">➕ Add a student directly</button>
-                    <button id="adminAddProjBtn" type="button" class="btn-primary admin-add">➕ Add a GP project</button>
+                    <button id="adminAddProjBtn" type="button" class="btn-primary admin-add">➕ Add a graduation project</button>
                     <button id="adminRefreshBtn" type="button" class="btn-secondary admin-refresh">↻ Refresh</button>
                 </div>
                 <!-- Books & proposals awaiting approval. Hidden until there is
@@ -799,7 +801,9 @@
 
     <!-- Footer -->
     <footer class="footer">
-        <p>Made by Abdallah Shehawey</p>
+        <p class="footer-brand">Azhar Engineers — the people and projects of Al-Azhar Engineering.</p>
+        <p class="footer-sub">Faculty of Engineering, Al-Azhar University · Cairo</p>
+        <p class="footer-legal">Not an official university publication. Built and maintained by students — Abdallah Shehawey.</p>
         <div class="footer-actions">
             <button class="footer-btn footer-btn-share" onclick="shareSite()" aria-label="Share this website">
                 <span aria-hidden="true">🔗</span> <span>Share</span>

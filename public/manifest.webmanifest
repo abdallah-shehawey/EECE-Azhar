@@ -1,7 +1,7 @@
 {
-  "name": "EECE 2026",
-  "short_name": "EECE 2026",
-  "description": "Class of 2026 — Electronics & Communication Engineering, Faculty of Engineering, Al-Azhar University. Digital class yearbook and graduation projects.",
+  "name": "Azhar Engineers",
+  "short_name": "Azhar Eng.",
+  "description": "A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built.",
   "start_url": "./?source=pwa",
   "scope": "./",
   "id": "/",

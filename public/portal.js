@@ -2816,7 +2816,7 @@ function openAdminProjectPicker() {
   overlay.innerHTML = `
     <div class="admin-picker glass-panel" role="dialog" aria-modal="true" aria-label="Pick a project to edit">
       <div class="admin-picker-head">
-        <h3>Edit a GP project</h3>
+        <h3>Edit a graduation project</h3>
         <button type="button" class="admin-picker-close" aria-label="Close">&times;</button>
       </div>
       <input type="search" class="field-input admin-picker-search" placeholder="Search by project name…" autocomplete="off" />
@@ -2914,11 +2914,14 @@ function openProjectEditor(project, opts = {}) {
   let team = (Array.isArray(project.team) ? project.team : Object.values(project.team || {}))
     .map((m) => ({ name: m.name, leader: !!m.leader, key: m.key || "", uid: m.uid || "" }));
 
-  // Defaults for the hierarchy fields (everyone here is Al-Azhar ECE 2026).
+  // Defaults for the hierarchy fields — everyone here is Al-Azhar Engineering,
+  // but department and class year are never assumed: a blank value leaves the
+  // select on its "Select…" placeholder so a new project across ANY department
+  // has to be picked explicitly, not silently defaulted to one.
   const dUni = project.university || "Al-Azhar University";
   const dFac = project.faculty || "Faculty of Engineering";
-  const dDep = project.department || "Electronics and Communication Engineering";
-  const dYear = project.classYear || "2026";
+  const dDep = project.department || "";
+  const dYear = project.classYear || "";
   // The project's own tracks (primary first), NOT the union of members' tracks.
   // Prefer the explicit field; fall back to the legacy category→tracks mapping so
   // editing an old record pre-fills sensibly. A project may have several tracks:
@@ -2964,7 +2967,7 @@ function openProjectEditor(project, opts = {}) {
   overlay.innerHTML = `
     <div class="admin-picker glass-panel proj-editor" role="dialog" aria-modal="true" aria-label="${isNew ? "Add" : "Edit"} graduation project">
       <div class="admin-picker-head">
-        <h3>${isNew ? "Add GP Project" : "Edit GP Project"}</h3>
+        <h3>${isNew ? "Add Graduation Project" : "Edit Graduation Project"}</h3>
         <button type="button" class="admin-picker-close" aria-label="Close">&times;</button>
       </div>
       <div class="proj-editor-body">

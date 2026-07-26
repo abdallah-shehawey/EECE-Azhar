@@ -4054,6 +4054,31 @@ body.portal-active .footer { display: none !important; }
 }
 .home-cta-secondary:hover { background: rgba(255, 255, 255, 0.06); transform: translateY(-2px); }
 
+/* Signed-out claim line — the one sentence that tells an already-graduated
+   visitor this site is for them too, not just this year's class. Hidden by
+   default and while auth is still resolving, so it never flashes for a
+   signed-in user on refresh; shown only once we know for sure they're signed
+   out (body.auth-ready without body.is-authed — see script.js/portal.js). */
+.home-signedout-line {
+    display: none;
+    margin: 1rem auto 0;
+    max-width: 520px;
+    font-size: 0.92rem;
+    color: var(--text-muted);
+}
+body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
+.home-signedout-signin {
+    background: none;
+    border: none;
+    padding: 0;
+    font: inherit;
+    font-weight: 700;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
 /* Stats panel — one professional card holding headline numbers + tracks */
 .home-stats-panel {
     max-width: 1400px;

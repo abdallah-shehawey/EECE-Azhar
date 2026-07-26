@@ -1507,9 +1507,9 @@ function _renderFullProfileSync(student, opts = {}) {
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">🚀</div>
-          <h4 class="fp-proj-empty-title">No GP Project Added Yet</h4>
+          <h4 class="fp-proj-empty-title">No Graduation Project Added Yet</h4>
           <p class="fp-proj-empty-sub">Create this student's graduation project and add their team.</p>
-          <button type="button" class="btn-primary fp-add-proj">+ Add GP Project</button>
+          <button type="button" class="btn-primary fp-add-proj">+ Add Graduation Project</button>
         </div>`;
       const addBtn = projPanel.querySelector(".fp-add-proj");
       if (addBtn) addBtn.addEventListener("click", () => {
@@ -1526,7 +1526,7 @@ function _renderFullProfileSync(student, opts = {}) {
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">🚀</div>
-          <h4 class="fp-proj-empty-title">No GP Project Yet</h4>
+          <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
           <p class="fp-proj-empty-sub">Graduation projects are added by the admin. Want yours added? Send the project's name, track, and your name (as shown here) via Contact Developer — once it's added, you'll be able to edit it yourself.</p>
           <button type="button" class="btn-primary fp-request-proj">✉️ Contact Developer</button>
         </div>`;
@@ -2343,7 +2343,17 @@ function _sortFilterValues(key, values) {
       return nb - na;
     });
   }
-  return [...values].sort((a, b) => a.localeCompare(b));
+  const label = (v) => _filterValueLabel({ key }, v);
+  return [...values].sort((a, b) => label(a).localeCompare(label(b)));
+}
+
+// Filter values are stored and matched by their raw field value (e.g. a
+// department's id, "ece") so matching stays correct across the whole app —
+// but a department id is never something to show a visitor. This is the one
+// place that turns a stored value into what the filter option/chip/heading
+// actually displays.
+function _filterValueLabel(dim, v) {
+  return dim.key === "department" ? (deptDisplayName(v) || v) : v;
 }
 
 // Build / refresh the filter popover. Only renders an option when at least one
@@ -2378,7 +2388,7 @@ function buildFilterPanel() {
       return `<button type="button" class="filter-opt${isOn ? " is-on" : ""}" role="checkbox" aria-checked="${isOn}"
         data-dim="${dim.key}" data-val="${esc(v)}">
         <span class="filter-opt-check" aria-hidden="true"></span>
-        <span class="filter-opt-label">${esc(v)}</span>
+        <span class="filter-opt-label">${esc(_filterValueLabel(dim, v))}</span>
         <span class="filter-opt-count">${n}</span>
       </button>`;
     }).join("");
@@ -2419,7 +2429,7 @@ function renderActiveFilterChips() {
     yearbookFilter[dim.key].forEach((v) => {
       const esc = (x) => String(x).replace(/"/g, "&quot;");
       chips.push(`<button type="button" class="active-filter-chip" data-dim="${dim.key}" data-val="${esc(v)}">
-        ${esc(v)} <span class="active-filter-x" aria-hidden="true">×</span>
+        ${esc(_filterValueLabel(dim, v))} <span class="active-filter-x" aria-hidden="true">×</span>
       </button>`);
     });
   });
@@ -2588,7 +2598,7 @@ function updateYearbookHeading() {
   const pick = (key, fallback, singular) => {
     const set = yearbookFilter[key];
     if (!set || set.size === 0) return fallback;
-    if (set.size === 1) return [...set][0];
+    if (set.size === 1) return _filterValueLabel({ key }, [...set][0]);
     return `${set.size} ${singular}`;
   };
   if (titleEl) {
@@ -2603,13 +2613,41 @@ function updateYearbookHeading() {
     else titleEl.appendChild(document.createTextNode(" " + label));
   }
   if (subEl) {
+    // "Nothing selected" must read as the whole faculty, not silently default to
+    // one department — that's exactly the EECE-only framing this site moved past.
     const parts = [
-      pick("university", DEFAULT_UNIVERSITY, "universities"),
-      pick("faculty", DEFAULT_FACULTY, "faculties"),
-      pick("department", DEFAULT_DEPARTMENT, "departments"),
+      pick("university", "Al-Azhar University", "universities"),
+      pick("faculty", "Faculty of Engineering", "faculties"),
+      pick("department", "All departments", "departments"),
     ];
     subEl.textContent = parts.join(" · ");
   }
+}
+
+// Reflect the active scope in the Projects heading — same idea as
+// updateYearbookHeading(), but the subtitle stays fixed (content-plan.md
+// §4.6): only the title names a department/class, and only when the user
+// actually picked one.
+function updateProjectsHeading() {
+  const titleEl = document.querySelector("#mode-projects .projects-title");
+  if (!titleEl) return;
+  const pick = (key, singular) => {
+    const set = projectFilter[key];
+    if (!set || set.size === 0) return "";
+    if (set.size === 1) return _filterValueLabel({ key }, [...set][0]);
+    return `${set.size} ${singular}`;
+  };
+  const dept = pick("department", "departments");
+  const year = pick("classYear", "classes");
+  let label;
+  if (dept && year) label = `${dept} graduation projects, ${year}`;
+  else if (dept) label = `${dept} graduation projects`;
+  else if (year) label = `Graduation projects, Class of ${year}`;
+  else label = "Graduation projects";
+
+  let textNode = [...titleEl.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+  if (textNode) textNode.textContent = " " + label;
+  else titleEl.appendChild(document.createTextNode(" " + label));
 }
 
 // ===== Home page live stats =====
@@ -2876,6 +2914,7 @@ function switchProjectCat(cat) {
 function renderProjects(animate = true) {
   const grid = document.getElementById("projectsGrid");
   if (!grid) return;
+  updateProjectsHeading();
   grid.dataset.dbv = String(_dbVersion); // rendered against the current data
   // Returning from a member's card/profile (history replay) must NOT replay the
   // entrance animation — the grid should stay put, like the yearbook.
@@ -3697,7 +3736,7 @@ function buildProjectFilterPanel() {
       return `<button type="button" class="filter-opt${isOn ? " is-on" : ""}" role="checkbox" aria-checked="${isOn}"
         data-dim="${dim.key}" data-val="${esc(v)}">
         <span class="filter-opt-check" aria-hidden="true"></span>
-        <span class="filter-opt-label">${esc(v)}</span>
+        <span class="filter-opt-label">${esc(_filterValueLabel(dim, v))}</span>
         <span class="filter-opt-count">${n}</span>
       </button>`;
     }).join("");
@@ -3732,7 +3771,7 @@ function _renderProjActiveChips() {
     projectFilter[dim.key].forEach((v) => {
       const esc = (x) => String(x).replace(/"/g, "&quot;");
       chips.push(`<button type="button" class="active-filter-chip" data-dim="${dim.key}" data-val="${esc(v)}">
-        ${esc(v)} <span class="active-filter-x" aria-hidden="true">×</span>
+        ${esc(_filterValueLabel(dim, v))} <span class="active-filter-x" aria-hidden="true">×</span>
       </button>`);
     });
   });
@@ -4734,8 +4773,8 @@ function shareSite() {
     document.querySelector('link[rel="canonical"]')?.href ||
     location.origin + location.pathname;
   const shareData = {
-    title: "EECE — Class of 2026",
-    text: "EECE Class of 2026 — class yearbook & graduation projects 🎓",
+    title: "Azhar Engineers",
+    text: "Azhar Engineers — the people and projects of Al-Azhar Engineering 🎓",
     url: canonical,
   };
 
