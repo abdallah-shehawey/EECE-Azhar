@@ -2986,6 +2986,19 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 }
 .pd-hist-btn-icon { font-size: 0.85rem; line-height: 1; }
 
+/* Delete sits in the same button row but must never read as one more neutral
+   action — it's the one click on this card that can't be undone. */
+.pd-del-btn {
+    border-color: rgba(239, 68, 68, 0.4);
+    background: rgba(239, 68, 68, 0.1);
+    color: #fca5a5;
+}
+.pd-del-btn:hover {
+    background: rgba(239, 68, 68, 0.22);
+    border-color: rgba(239, 68, 68, 0.65);
+}
+.pd-del-btn:disabled { opacity: 0.55; cursor: default; }
+
 /* Slides over the whole card rather than joining the flex column: growing the
    pinned footer would shove the panel into its scroll safety valve. */
 .pd-hist-pane {

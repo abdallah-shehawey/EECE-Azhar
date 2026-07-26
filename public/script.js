@@ -3793,6 +3793,13 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   const editBtnHtml = canEditProject
     ? `<button type="button" class="pd-hist-btn pd-edit-btn">✎ Edit project</button>`
     : "";
+  // Delete: admin only — deliberately NOT offered to a team member, who may
+  // edit their project but not make it disappear. Same boundary firestore.rules
+  // draws (`allow delete: if isAdmin()`), and the same one the yearbook card's
+  // delete button draws for a student.
+  const deleteBtnHtml = window.__isAdmin
+    ? `<button type="button" class="pd-hist-btn pd-del-btn">🗑 Delete</button>`
+    : "";
   // Needs canEditProject: the team sees the empty Book / Proposal rows as an
   // invitation to upload, a visitor sees only what is actually published.
   const detailsHtml = projectDetailsHtml(project, { canEdit: canEditProject });
@@ -3845,7 +3852,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
         <div class="pd-team-section">
           <div class="pd-team-head">
             <h4 class="pd-team-title">Team</h4>
-            <span class="pd-head-btns">${editBtnHtml}${historyBtnHtml}</span>
+            <span class="pd-head-btns">${editBtnHtml}${historyBtnHtml}${deleteBtnHtml}</span>
           </div>
           <div class="pd-member-grid">${membersHtml}</div>
         </div>
@@ -4004,6 +4011,19 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     if (typeof window.openProjectEditor === "function") window.openProjectEditor(project);
   });
 
+  // Delete project (admin). The portal module owns the write, the confirm and
+  // the republish; this card only has to take itself off the screen afterwards.
+  // close() — not _teardown() — because /project/<key> now addresses a project
+  // that no longer exists, and close() is the path that pops it off history.
+  const pdDelBtn = overlay.querySelector(".pd-del-btn");
+  if (pdDelBtn) pdDelBtn.addEventListener("click", async () => {
+    if (typeof window.adminDeleteProject !== "function") return;
+    pdDelBtn.disabled = true;
+    const deleted = await window.adminDeleteProject(project);
+    if (deleted) close();
+    else pdDelBtn.disabled = false;
+  });
+
   // "Add the project book" / "Add the proposal" — the same editor, opened with
   // that document's section scrolled into view. The upload lives in one place;
   // this row is a shortcut to it, not a second way of doing it.
@@ -4018,11 +4038,12 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // Admin-only edit history: slides over the card, closed by its ×, Escape, or
   // the toggle itself. Contents come from the append-only audit node, fetched
   // once on first open.
-  // Both header buttons share .pd-hist-btn for styling and the edit button is
-  // rendered FIRST, so a bare ".pd-hist-btn" selector grabbed the edit button —
-  // wiring the history toggle onto "Edit project" and leaving "Edit history"
-  // dead. Exclude the edit button so this targets the real history toggle.
-  const histBtn = overlay.querySelector(".pd-hist-btn:not(.pd-edit-btn)");
+  // All three header buttons share .pd-hist-btn for styling and the edit button
+  // is rendered FIRST, so a bare ".pd-hist-btn" selector grabbed the edit button
+  // — wiring the history toggle onto "Edit project" and leaving "Edit history"
+  // dead. Name the other two explicitly rather than relying on render order:
+  // that is what made this break the first time.
+  const histBtn = overlay.querySelector(".pd-hist-btn:not(.pd-edit-btn):not(.pd-del-btn)");
   const histPane = overlay.querySelector(".pd-hist-pane");
   let histLoaded = false;
   function closeHistory() {

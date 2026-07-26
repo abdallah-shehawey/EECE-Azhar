@@ -22,11 +22,24 @@ export async function requireUser(req: Request): Promise<AuthedUser> {
   const header = req.headers.get("authorization") ?? "";
   const idToken = header.startsWith("Bearer ") ? header.slice(7) : "";
   if (!idToken) throw new AuthError(401, "Missing bearer token");
+
+  // Two very different failures used to collapse into one bare 401: a token the
+  // caller really can't use, and the Auth SDK failing to load at all. The second
+  // one makes every signed-in admin look signed-out — the whole admin panel goes
+  // quietly read-only — so keep them apart, in the message and in the logs.
+  let auth: Awaited<ReturnType<typeof getAdminAuth>>;
   try {
-    const auth = await getAdminAuth();
+    auth = await getAdminAuth();
+  } catch (err) {
+    console.error("[auth] firebase-admin/auth failed to load:", err);
+    throw new AuthError(401, "Auth unavailable");
+  }
+
+  try {
     const decoded = await auth.verifyIdToken(idToken);
     return { uid: decoded.uid, email: decoded.email };
-  } catch {
+  } catch (err) {
+    console.warn("[auth] token rejected:", (err as Error)?.message);
     throw new AuthError(401, "Invalid or expired token");
   }
 }

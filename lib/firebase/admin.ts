@@ -46,16 +46,19 @@ if (!appExistedAlready) {
 }
 
 // `firebase-admin/auth` is deliberately NOT a static import here. Its
-// dependency chain (jwks-rsa -> jose) hits a real CJS/ESM interop bug on
-// Vercel's runtime (ERR_REQUIRE_ESM — jwks-rsa@4.1.0's `require('jose')`
-// resolves jose@6's ESM-only webapi build) — confirmed by hand: it crashed
-// every route that merely IMPORTED this file, including ones that never
-// call any Auth function, because a static top-level import loads the
-// module eagerly regardless of use. A dynamic import at least confines the
-// crash to routes that actually call getAdminAuth() — which as of phase 3
-// is nothing yet. TODO(phase 5): fix jose/jwks-rsa for real (an npm
-// `overrides` pin to a pre-ESM-only jose major is the likely fix) before
-// wiring up real ID-token verification.
+// dependency chain (jwks-rsa -> jose) hit a CJS/ESM interop bug on Vercel's
+// runtime (ERR_REQUIRE_ESM — jwks-rsa@4.1.0's `require('jose')` resolving
+// jose@6's ESM-only webapi build). A static top-level import loads the module
+// eagerly, so it crashed every route that merely IMPORTED this file, even ones
+// that never call an Auth function; the dynamic import confines the blast
+// radius to callers of getAdminAuth().
+//
+// The interop bug itself is FIXED — package.json overrides jwks-rsa's jose to
+// 5.x, which ships a CJS build (see that entry's note). Keep the dynamic import
+// anyway: it kept the failure survivable once and it keeps Auth's cold-start
+// cost off the routes that don't need it. Anything that breaks this import
+// again takes down every signed-in write on the site, so requireUser() reports
+// it as its own distinct failure rather than a plain "invalid token".
 let cachedAuth: import("firebase-admin/auth").Auth | undefined;
 export async function getAdminAuth(): Promise<import("firebase-admin/auth").Auth> {
   if (!cachedAuth) {

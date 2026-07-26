@@ -2733,6 +2733,63 @@ async function adminDeleteStudent(student) {
 }
 window.adminDeleteStudent = adminDeleteStudent;
 
+/*
+ * Admin-only: permanently remove a graduation project.
+ * firestore.rules draw the line here (`allow delete: if isAdmin()`) — a team
+ * member may edit their own project but not make it disappear — so this is the
+ * only delete path, called from the project card's 🗑 button.
+ *
+ * The cohort comes off the stored document, not off the card: the card is
+ * rendered from an R2 shard whose path already encodes gender/year/department,
+ * so those fields aren't guaranteed to be repeated inside the record, and
+ * publishing the wrong scope would leave the deleted project on the grid.
+ *
+ * Uploaded documents (book/proposal on Zenodo or the Internet Archive) are NOT
+ * withdrawn — those are published, citable deposits with their own lifecycle.
+ * Only the site's record of the project goes away.
+ */
+async function adminDeleteProject(project) {
+  if (!isAdmin || !project) return false;
+  const key = project._key;
+  if (!key) return false;
+  if (!confirm(`Permanently delete the project "${project.name || key}"?`)) return false;
+  try {
+    const snap = await getDoc(doc(db, "projects", key));
+    const rec = snap.exists() ? snap.data() : {};
+    const scope = {
+      gender: rec.gender || project.gender,
+      classYear: rec.classYear || project.classYear,
+      department: rec.department || project.department,
+    };
+    // Audit first, while projects/{key} still exists: /projectAudit is
+    // append-only and outlives the project, so the trail keeps who removed it.
+    try {
+      await addDoc(collection(db, "projectAudit", key, "entries"), {
+        at: Date.now(),
+        uid: currentUser ? currentUser.uid : "",
+        action: "delete",
+        to: { changes: [{ field: "Project", from: project.name || key, to: "deleted" }] },
+      });
+    } catch (auditErr) { console.warn("Delete audit log write failed:", auditErr.message); }
+
+    await deleteDoc(doc(db, "projects", key));
+    await markDirtyScope(scope);
+    // Same reasoning as the student delete: a project still on the grid after
+    // you deleted it reads as "the delete didn't work".
+    const published = await publishNowScope(scope);
+    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
+    notify(published
+      ? "Project deleted."
+      : "Project deleted. It comes off the site once the next publish runs.");
+    return true;
+  } catch (err) {
+    console.error("Project delete failed:", err);
+    notify("Delete failed: " + err.message);
+    return false;
+  }
+}
+window.adminDeleteProject = adminDeleteProject;
+
 /**
  * Admin-only: a searchable picker (photo + name + department) to choose which
  * student's profile to edit. Built on the fly so it needs no extra HTML.

@@ -27,6 +27,12 @@
     "react-dom": "19.2.4",
     "server-only": "^0.0.1"
   },
+  "//overrides": "jwks-rsa 4.x does `require('jose')`, and jose 6 is ESM-only — on the deployed runtime that require throws ERR_REQUIRE_ESM, which kills the whole `firebase-admin/auth` import and made EVERY authenticated API route answer 401. jose 5 ships a real CJS build and jwks-rsa only touches importJWK/exportSPKI, which are identical across the two majors. Scoped to jwks-rsa so firebase-tools keeps its own jose 6.",
+  "overrides": {
+    "jwks-rsa": {
+      "jose": "5.10.0"
+    }
+  },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.1",
     "@tailwindcss/postcss": "^4",
