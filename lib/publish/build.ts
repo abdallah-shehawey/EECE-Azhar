@@ -18,10 +18,11 @@ import {
   type CohortScope,
   type Manifest,
   type ProjectCard,
+  type PublicDocument,
   type SearchEntry,
   type StudentCard,
 } from "../manifest";
-import type { Department, Gender, Project, SocialLinks, Student } from "../schema";
+import type { Department, Gender, Project, ProjectDocument, SocialLinks, Student } from "../schema";
 import { COLLECTIONS } from "../schema";
 
 export interface PublishDeps {
@@ -63,7 +64,29 @@ function toStudentCard(id: string, s: Student): StudentCard {
   };
 }
 
+/** Only the fields a reader needs to open or cite a document — never the
+ * server-side bookkeeping (r2Key, uploadedByUid, error). A document that
+ * isn't live yet has nothing for the public card to say, so it isn't
+ * mirrored at all: the team's editor reads the live Firestore doc for that. */
+function toPublicDocument(d: ProjectDocument | undefined): PublicDocument | undefined {
+  if (!d || (d.status !== "published" && d.status !== "partial")) return undefined;
+  const out: PublicDocument = { status: d.status };
+  if (d.doi) out.doi = d.doi;
+  if (d.zenodoUrl) out.zenodoUrl = d.zenodoUrl;
+  if (d.archiveUrl) out.archiveUrl = d.archiveUrl;
+  if (d.archiveDownloadUrl) out.archiveDownloadUrl = d.archiveDownloadUrl;
+  if (d.downloadUrl) out.downloadUrl = d.downloadUrl;
+  if (d.fileName) out.fileName = d.fileName;
+  if (d.sizeBytes) out.sizeBytes = d.sizeBytes;
+  return out;
+}
+
 function toProjectCard(id: string, p: Project, photoByStudentId: Map<string, string | undefined>): ProjectCard {
+  const docs: NonNullable<ProjectCard["docs"]> = {};
+  for (const kind of ["thesis", "proposal", "presentation"] as const) {
+    const pub = toPublicDocument(p[kind]);
+    if (pub) docs[kind] = pub;
+  }
   return {
     id,
     name: p.name,
@@ -82,6 +105,9 @@ function toProjectCard(id: string, p: Project, photoByStudentId: Map<string, str
     hasThesis: p.thesis?.status === "published" || p.thesis?.status === "partial",
     memberUids: p.memberUids ?? {},
     description: p.description || undefined,
+    supervisor: p.supervisor || undefined,
+    repo: p.repo || undefined,
+    docs: Object.keys(docs).length ? docs : undefined,
   };
 }
 

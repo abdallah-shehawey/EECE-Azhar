@@ -3,6 +3,7 @@ import { AuthError, requireAdmin } from "@/lib/auth/require-admin.server";
 import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { syncTeamDenormalization, resolveMemberUids } from "@/lib/projects/team-sync.server";
+import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
 import type { Gender, Project, ProjectTeamMember } from "@/lib/schema";
 
 // Admin-only — mirrors the old portal.js behaviour ("isNew is admin-only").
@@ -76,11 +77,13 @@ export async function POST(request: Request) {
 
   await markDirty({ gender: project.gender, classYear: project.classYear, department: project.department });
 
-  await adminDb
-    .collection("projectAudit")
-    .doc(ref.id)
-    .collection("entries")
-    .add({ at: now, uid: admin.uid, action: "create", to: { name: project.name } });
+  // Only an admin can reach this route, so the actor's role is settled.
+  await appendProjectAudit({
+    projectId: ref.id,
+    actor: await resolveActor(admin, true),
+    action: "create",
+    changes: [{ field: "Name", from: "", to: project.name }],
+  });
 
   return NextResponse.json({ success: true, projectId: ref.id });
 }

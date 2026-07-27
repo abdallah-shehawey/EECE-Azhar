@@ -17,6 +17,8 @@ import {
   connectAuthEmulator,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut,
   onAuthStateChanged,
   setPersistence,
@@ -549,16 +551,80 @@ function notify(msg) {
 /* ════════════════════════════════════════════
    § 2 — AUTH (Google sign-in / out)
 ════════════════════════════════════════════ */
+/* A popup is the nicer sign-in — it keeps the page and its scroll position —
+ * but it is also the one that quietly does not work for a large share of this
+ * site's audience. Facebook's and Instagram's in-app browsers, and several
+ * Android WebViews, either block `window.open` outright or open the popup and
+ * close it again; iOS Safari blocks it whenever the click has been through an
+ * `await`. Firebase surfaces all of that as `auth/popup-closed-by-user` —
+ * which this function used to swallow WITHOUT TELLING ANYONE, because that
+ * code normally means "the user changed their mind".
+ *
+ * The visible result: tapping "Sign in" appeared to do nothing at all. People
+ * tapped it again, and again, and concluded the site had lost their account —
+ * while Firebase Auth never created a user for them, so their yearbook card
+ * stayed unclaimed and "Edit project" never appeared.
+ *
+ * So: try the popup, and on ANY environment failure fall back to a redirect,
+ * which works everywhere. Only a genuine, deliberate cancel stays silent.
+ */
+const POPUP_UNAVAILABLE = new Set([
+  "auth/popup-blocked",
+  "auth/popup-closed-by-user",
+  "auth/cancelled-popup-request",
+  "auth/operation-not-supported-in-this-environment",
+  "auth/web-storage-unsupported",
+  "auth/internal-error",
+]);
+
+// In-app browsers don't reliably support popups at all — don't make them fail
+// once before we do the thing that works.
+function popupIsHopeless() {
+  const ua = navigator.userAgent || "";
+  return /FBAN|FBAV|Instagram|Line\/|Twitter|WebView|; wv\)/i.test(ua);
+}
+
 async function login() {
+  if (popupIsHopeless()) {
+    try {
+      await signInWithRedirect(auth, provider);
+    } catch (err) {
+      console.error("Sign-in redirect failed:", err);
+      notify("Sign-in failed: " + (err.message || err.code));
+    }
+    return;
+  }
   try {
     await signInWithPopup(auth, provider);
   } catch (err) {
     console.error("Sign-in failed:", err);
-    if (err.code !== "auth/popup-closed-by-user" && err.code !== "auth/cancelled-popup-request") {
-      notify("Sign-in failed: " + (err.message || err.code));
+    if (POPUP_UNAVAILABLE.has(err.code)) {
+      // Might have been a real cancel, might have been a blocked popup — the
+      // codes are indistinguishable. The redirect costs a page load and works
+      // either way, which beats leaving someone stuck on a button that does
+      // nothing.
+      try {
+        await signInWithRedirect(auth, provider);
+        return;
+      } catch (redirectErr) {
+        console.error("Sign-in redirect failed:", redirectErr);
+        notify("Sign-in failed: " + (redirectErr.message || redirectErr.code));
+        return;
+      }
     }
+    notify("Sign-in failed: " + (err.message || err.code));
   }
 }
+
+// Collect the result when the redirect above brings the browser back, so a
+// failure there is reported instead of looking like another no-op. The session
+// itself is picked up by onAuthStateChanged regardless.
+getRedirectResult(auth).catch((err) => {
+  if (err && err.code !== "auth/no-auth-event") {
+    console.error("Sign-in (redirect) failed:", err);
+    notify("Sign-in failed: " + (err.message || err.code));
+  }
+});
 
 function logout() {
   signOut(auth).catch((e) => console.error("Sign-out failed:", e));
@@ -627,8 +693,17 @@ onAuthStateChanged(auth, async (user) => {
     // is just {uid, studentId, isAdmin?} — the rich record lives on
     // students/{studentId} (see lib/schema.ts's Student doc comment: the old
     // /students + /profiles merge now happens once, at migration time).
+    // Whether profiles/{uid} already exists decides how the self-claim below
+    // is allowed to write it: firestore.rules lets this account CREATE its own
+    // profile with any fields, but an UPDATE only through
+    // onlyChanges(['studentId','updatedAt']). Sending createdAt on a doc that
+    // already exists is a PERMISSION_DENIED, and the claim then silently
+    // unlinks itself (myProfile = null) — which looks exactly like "the site
+    // forgot my account".
+    let profileExists = false;
     try {
       const psnap = await getDoc(doc(db, "profiles", user.uid));
+      profileExists = psnap.exists();
       if (psnap.exists()) {
         const pointer = psnap.data();
         if (pointer.isAdmin) { isAdmin = true; window.__isAdmin = true; }
@@ -682,12 +757,13 @@ onAuthStateChanged(auth, async (user) => {
           }
           myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid, claimKey: cardDoc.id };
           try {
-            await setDoc(doc(db, "profiles", user.uid), {
-              uid: user.uid,
-              studentId: cardDoc.id,
-              createdAt: now,
-              updatedAt: now,
-            });
+            await setDoc(
+              doc(db, "profiles", user.uid),
+              profileExists
+                ? { studentId: cardDoc.id, updatedAt: now }
+                : { uid: user.uid, studentId: cardDoc.id, createdAt: now, updatedAt: now },
+              { merge: true }
+            );
             if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
           } catch (e) {
             console.warn("Auto-link card failed:", e.message);
@@ -995,6 +1071,14 @@ function profileToStudent(p) {
   };
 }
 
+/** script.js owns the avatar palette (one definition, so a person's colour is
+ * the same on their card, in the team strip and here). It loads first, but
+ * keep a neutral fallback rather than throwing if that ever stops being true. */
+function avatarColorOf(record) {
+  if (typeof window.avatarColor === "function") return window.avatarColor(record);
+  return (record && record.color) || "var(--gradient-2)";
+}
+
 /** Render the read-only profile view card (photo → name → meta → tracks → skills → links). */
 function renderProfileView() {
   const p = myProfile;
@@ -1008,7 +1092,10 @@ function renderProfileView() {
       av.style.background = `center/cover no-repeat url("${url}")`;
       av.textContent = "";
     } else {
-      av.style.background = p.color || "var(--gradient-2)";
+      // Same deterministic palette the yearbook cards use (script.js
+      // avatarColor) — a photo-less profile shouldn't be a bare ring, and it
+      // shouldn't be a different colour here than it is on its own card.
+      av.style.background = avatarColorOf(p);
       av.textContent = initials;
     }
   }
@@ -1190,7 +1277,14 @@ let formState = {
   photoPath: "",
   coverFile: null,      // pending cover-photo upload (edit-page header)
   coverPath: "",        // R2 path of the current/new cover photo
-  selectedColor: "linear-gradient(135deg, #ef4444, #b91c1c)",
+  // No colour is stamped on a profile any more. This used to be a hardcoded
+  // gradient that every save wrote to students/{id}.color — and since no
+  // colour picker was ever built, nothing could change it, so every account
+  // created through this form got the SAME red. (15 of the 27 live records
+  // still carry it.) An avatar colour that is identical for everyone is not an
+  // avatar colour. The palette is derived from the record's own id instead —
+  // script.js avatarColor() — which needs no storage and is distinct per
+  // account. `color` stays in the schema for a real picker to write later.
   isUploading: false,
 };
 
@@ -1331,11 +1425,20 @@ function initSubmissionForm() {
   function setEditAvatarImage(src) {
     if (!editAvatar) return;
     if (src) {
+      // Clear the colour first — it and backgroundImage are the same shorthand,
+      // so a leftover gradient would paint over the photo.
+      editAvatar.style.background = "";
       editAvatar.style.backgroundImage = `url("${src}")`;
       editAvatar.classList.add("has-photo");
       if (editAvatarInitials) editAvatarInitials.textContent = "";
     } else {
       editAvatar.style.backgroundImage = "";
+      // Colour the empty avatar the same way the live card will, so the editor
+      // previews the result rather than showing a grey stand-in. Keyed off the
+      // account, which exists before the student record does.
+      editAvatar.style.background = avatarColorOf(
+        myProfile || (currentUser && currentUser.uid) || ""
+      );
       editAvatar.classList.remove("has-photo");
       if (editAvatarInitials) editAvatarInitials.textContent = currentInitials();
     }
@@ -1822,7 +1925,10 @@ function initSubmissionForm() {
       cover: data.cover || "",
       tracks: data.tracks || [],
       skills: data.skills || [],
-      color: data.color || formState.selectedColor,
+      // Whatever the record already carries, or nothing — never a stamped
+      // default. An unset colour is derived per-account at render time
+      // (script.js avatarColor), which is what makes them differ at all.
+      color: data.color || "",
       university: data.university,
       faculty: data.faculty,
       department: data.department,
@@ -2087,7 +2193,8 @@ function initSubmissionForm() {
         // Canonicalise tracks against the known pool so case/space variants merge.
         tracks: canonTracks(getSelectedTracks()),
         skills: getSelectedSkills(),
-        color: formState.selectedColor,
+        // Preserve an existing colour; never invent one (see formState).
+        color: (existing && existing.color) || "",
         // No canonValue/knownValues here: department is now a fixed id from
         // fillDepartmentSelect (window.DEPARTMENTS_MAP), not free text.
         department: readSelectWithOther("inputDepartment"),

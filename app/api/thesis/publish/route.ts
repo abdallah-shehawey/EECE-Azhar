@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
-import { AuthError, requireProjectMember } from "@/lib/auth/require-admin.server";
+import { AuthError, isAdmin, requireProjectMember } from "@/lib/auth/require-admin.server";
 import { del, getObjectStream, isStagingKey } from "@/lib/thesis/r2-staging.server";
-import { patchProjectDoc, appendProjectAudit, getProject as getProjectDoc } from "@/lib/thesis/project-doc.server";
+import { patchProjectDoc, getProject as getProjectDoc } from "@/lib/thesis/project-doc.server";
+import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
 import { publishToZenodo } from "@/lib/thesis/zenodo.server";
 import { publishToArchive } from "@/lib/thesis/archive.server";
 import { asKind, KIND_LABEL } from "@/lib/thesis/constants";
@@ -107,10 +108,17 @@ export async function POST(request: Request) {
       await patchProjectDoc(projectId, kind, { r2Key: "" });
     }
 
-    await appendProjectAudit(projectId, {
-      uid: auth.user.uid,
+    await appendProjectAudit({
+      projectId,
+      actor: await resolveActor(auth.user, await isAdmin(auth.user)),
       action: `${kind}-publish`,
-      to: { target },
+      changes: [
+        {
+          field: `${label[0].toUpperCase()}${label.slice(1)}`,
+          from: "",
+          to: target === "zenodo" ? "published to Zenodo" : "mirrored on archive.org",
+        },
+      ],
     });
 
     // Card badges (content-plan.md §4.6) and the manifest's book state are

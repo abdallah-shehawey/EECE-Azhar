@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { AuthError, requireProjectMember } from "@/lib/auth/require-admin.server";
+import { AuthError, isAdmin, requireProjectMember } from "@/lib/auth/require-admin.server";
 import { del, isStagingKey } from "@/lib/thesis/r2-staging.server";
-import { getProject, deleteProjectDoc, appendProjectAudit } from "@/lib/thesis/project-doc.server";
-import { asKind } from "@/lib/thesis/constants";
+import { getProject, deleteProjectDoc } from "@/lib/thesis/project-doc.server";
+import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
+import { asKind, KIND_LABEL } from "@/lib/thesis/constants";
 import { markDirty } from "@/lib/publish-queue.server";
 import type { Project, ProjectDocument } from "@/lib/schema";
 
@@ -54,10 +55,17 @@ export async function POST(request: Request) {
     }
   }
 
-  await appendProjectAudit(projectId, {
-    uid: auth.user.uid,
+  await appendProjectAudit({
+    projectId,
+    actor: await resolveActor(auth.user, await isAdmin(auth.user)),
     action: `${kind}-remove`,
-    from: { fileName: doc.fileName ?? "", status: doc.status ?? "", doi: doc.doi ?? "" },
+    changes: [
+      {
+        field: `${KIND_LABEL[kind][0].toUpperCase()}${KIND_LABEL[kind].slice(1)}`,
+        from: doc.fileName ?? "",
+        to: "",
+      },
+    ],
   });
 
   // The grid card's book chip is a derived R2 projection — a removed book has

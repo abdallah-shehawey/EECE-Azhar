@@ -3,7 +3,7 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 
 import { adminDb } from "@/lib/firebase/admin";
-import type { Project, ProjectAuditAction, ProjectDocument } from "@/lib/schema";
+import type { Project, ProjectDocument } from "@/lib/schema";
 import type { ThesisKind } from "./constants";
 
 export async function getProject(projectId: string): Promise<(Project & { id: string }) | null> {
@@ -45,19 +45,6 @@ export async function deleteProjectDoc(projectId: string, kind: ThesisKind): Pro
     .update({ [kind]: FieldValue.delete(), updatedAt: Date.now() });
 }
 
-/** Failures here must never fail the caller's operation — the work is
- * already done and the log is secondary. */
-export async function appendProjectAudit(
-  projectId: string,
-  entry: { uid: string; action: ProjectAuditAction; from?: Record<string, unknown>; to?: Record<string, unknown> }
-): Promise<void> {
-  try {
-    await adminDb
-      .collection("projectAudit")
-      .doc(projectId)
-      .collection("entries")
-      .add({ at: Date.now(), ...entry });
-  } catch (e) {
-    console.warn("Audit write failed:", e instanceof Error ? e.message : e);
-  }
-}
+// Document actions land in the SAME trail as project edits, written by the
+// same helper — see lib/projects/audit.server.ts. There is no separate
+// document log: the history pane renders one list.

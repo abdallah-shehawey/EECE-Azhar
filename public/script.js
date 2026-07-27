@@ -659,7 +659,13 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
         studentsData[card.id] = { ...card, gender, classYear, _key: card.id };
       });
       projects.forEach((card) => {
-        projectsData[card.id] = { ...card, gender, classYear, _key: card.id };
+        // The shard nests the published documents under `docs` (lib/manifest.ts)
+        // to keep the public projection separate from the Firestore document
+        // shape. Everything downstream — thesis-upload.js's docOf(), the card's
+        // detail rows — reads project.thesis / .proposal / .presentation, so
+        // flatten once here rather than teaching every reader both shapes.
+        const { docs, ...rest } = card;
+        projectsData[card.id] = { ...rest, ...(docs || {}), gender, classYear, _key: card.id };
       });
     });
 
@@ -824,14 +830,76 @@ function prefetchStudentPhotos() {
 }
 
 // ===== Yearbook =====
+// First letter of the first two words — "Tasneem Muhammad" → "TM". Arabic
+// names go through the same path (the script has no case, so toUpperCase is a
+// no-op on them), and a one-word name yields a single letter rather than a
+// stray undefined. Empty input has no initial to show; callers fall back to
+// the person icon rather than printing a placeholder character.
 function getInitials(name) {
-  return name
-    .split(" ")
+  return String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
     .slice(0, 2)
     .map((w) => w[0])
     .join("")
     .toUpperCase();
 }
+
+/* ── Avatar colours ──────────────────────────────────────────────────────
+ * Most accounts never set `color` — it is written by the profile editor and
+ * nothing fills it in at signup — so every photo-less card fell back to an
+ * empty background and drew as a bare ring with initials floating in it. All
+ * of them looked identical, which is the opposite of what an avatar is for.
+ *
+ * So: derive one deterministically from the record's own id. Same person,
+ * same colour, on every device and every visit — no storage, no migration,
+ * and an account that later sets a real `color` still wins. Hashing the id
+ * (not the name) keeps two people called Ahmed apart.
+ *
+ * The palette is picked to sit on the site's near-black panels: mid-weight,
+ * saturated, all carrying white initials at AA contrast. No greys — a grey
+ * avatar reads as "disabled".
+ */
+const AVATAR_GRADIENTS = [
+  "linear-gradient(135deg,#0ea5e9,#2563eb)", // sky → blue
+  "linear-gradient(135deg,#06b6d4,#0d9488)", // cyan → teal
+  "linear-gradient(135deg,#8b5cf6,#6366f1)", // violet → indigo
+  "linear-gradient(135deg,#ec4899,#a855f7)", // pink → purple
+  "linear-gradient(135deg,#f97316,#e11d48)", // orange → rose
+  "linear-gradient(135deg,#10b981,#059669)", // emerald
+  "linear-gradient(135deg,#f59e0b,#d97706)", // amber
+  "linear-gradient(135deg,#3b82f6,#1e40af)", // blue → deep blue
+  "linear-gradient(135deg,#14b8a6,#0891b2)", // teal → cyan
+  "linear-gradient(135deg,#a855f7,#7c3aed)", // purple
+  "linear-gradient(135deg,#ef4444,#b91c1c)", // red
+  "linear-gradient(135deg,#22c55e,#15803d)", // green
+];
+
+// FNV-1a — small, stable, and (unlike a sum of char codes) it doesn't hand
+// anagrams or near-identical ids the same bucket.
+function avatarHash(seed) {
+  let h = 0x811c9dc5;
+  const s = String(seed || "");
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** The background for a record's initials avatar: whatever the account chose,
+ * otherwise its own stable colour. Accepts a student/member/project record or
+ * a bare id string. */
+function avatarColor(record) {
+  if (record && typeof record === "object") {
+    const chosen = String(record.color || "").trim();
+    if (chosen) return chosen;
+    return AVATAR_GRADIENTS[avatarHash(record._key || record.id || record.studentId || record.name) % AVATAR_GRADIENTS.length];
+  }
+  return AVATAR_GRADIENTS[avatarHash(record) % AVATAR_GRADIENTS.length];
+}
+window.avatarColor = avatarColor;
 
 // Social values are author input stored in the DB and rendered into hrefs for
 // every visitor, so they must come out as real http(s) URLs or not at all —
@@ -1053,7 +1121,7 @@ function openPhotoModal(student) {
   // Build the photo element with retry logic if needed
   let photoHtml;
   const initialsEsc = esc(getInitials(student.name));
-  const colorEsc = safeColor(student.color);
+  const colorEsc = safeColor(avatarColor(student));
   if (isAvatar) {
     photoHtml = `<div class="photo-modal-avatar" style="background: ${colorEsc}">${initialsEsc}</div>`;
   } else {
@@ -1423,7 +1491,7 @@ function _renderFullProfileSync(student, opts = {}) {
       av.style.background = `center/cover no-repeat url("${url}")`;
       av.textContent = "";
     } else {
-      av.style.background = student.color || "var(--gradient-2)";
+      av.style.background = avatarColor(student);
       av.textContent = initials;
     }
   }
@@ -2272,7 +2340,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
       // Avatar placeholder shown immediately; real photo loads only when card enters viewport
       const av = document.createElement("div");
       av.className = "student-avatar";
-      av.style.background = student.color;
+      av.style.background = avatarColor(student);
       av.textContent = getInitials(student.name);
       photoWrap.appendChild(av);
 
@@ -2325,7 +2393,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
     } else {
       const av = document.createElement("div");
       av.className = "student-avatar";
-      av.style.background = student.color;
+      av.style.background = avatarColor(student);
       av.textContent = getInitials(student.name);
       photoWrap.appendChild(av);
     }
@@ -3387,7 +3455,7 @@ function renderProjects(animate = true) {
       if (student && student.photo) {
         const fb = document.createElement("span");
         fb.className = "member-avatar-sm-initials";
-        fb.style.background = student.color;
+        fb.style.background = avatarColor(student);
         fb.textContent = getInitials(member.name);
         pill.appendChild(fb);
 
@@ -3440,9 +3508,9 @@ function renderProjects(animate = true) {
       } else {
         const av = document.createElement("span");
         av.className = "member-avatar-sm-initials";
-        av.style.background = student
-          ? student.color
-          : "linear-gradient(135deg,#22d3ee,#3b82f6)";
+        // An unresolved member still gets a stable colour, keyed off whatever
+        // identity the team entry carries.
+        av.style.background = avatarColor(student || memberStudentId(member) || member.name);
         av.textContent = getInitials(member.name);
         pill.appendChild(av);
       }
@@ -3665,17 +3733,48 @@ function projectHistoryHtml(log) {
       </span>
     </div>`;
   };
+  // What the entry says happened. The server writes schema actions
+  // (lib/schema.ts ProjectAuditAction) — "create", "edit", "thesis-upload",
+  // "proposal-publish"… — so this maps them to a phrase rather than testing
+  // for one and calling everything else "edited". "created"/"updated" are the
+  // pre-rewrite RTDB spellings; entries written then are still in the trail.
+  const ACTION_TEXT = {
+    create: "created the project",
+    created: "created the project",
+    edit: "edited",
+    updated: "edited",
+    approve: "approved",
+    "member-add": "added a member",
+    "member-remove": "removed a member",
+  };
+  const actionText = (a) => {
+    if (!a) return "edited";
+    if (ACTION_TEXT[a]) return ACTION_TEXT[a];
+    // "<kind>-<verb>" — thesis-upload, presentation-remove, proposal-publish…
+    const m = /^(thesis|proposal|presentation)-(upload|publish|reject|remove)$/.exec(a);
+    if (m) {
+      const noun = m[1] === "thesis" ? "the book" : "the " + m[1];
+      return { upload: "uploaded", publish: "published", reject: "rejected", remove: "removed" }[m[2]] + " " + noun;
+    }
+    return String(a).replace(/-/g, " ");
+  };
+
   return `<ol class="pd-hist-list">${log.map((e, i) => {
-    const who = e.name || e.email || "Unknown";
+    // An entry always carries a uid (the server takes it from the verified
+    // token). Falling all the way through to "Unknown" now means a record
+    // predating attribution, not a normal edit — so say that instead of
+    // labelling a real person "Unknown".
+    const who = e.name || e.email || (e.uid ? "Account " + String(e.uid).slice(0, 6) : "Unknown");
     const stamp = e.at ? new Date(e.at).toLocaleString() : "";
     const changes = Array.isArray(e.changes) ? e.changes : [];
+    const isAdminEntry = e.role === "admin";
     return `<li class="pd-hist-item">
       <span class="pd-hist-num">#${total - i}</span>
       <div class="pd-hist-body">
         <div class="pd-hist-line">
           <span class="pd-hist-who">${esc(who)}</span>
-          <span class="pd-hist-role pd-hist-role-${e.role === "admin" ? "admin" : "member"}">${e.role === "admin" ? "Admin" : "Member"}</span>
-          <span class="pd-hist-action">${e.action === "created" ? "created" : "edited"}</span>
+          ${e.role ? `<span class="pd-hist-role pd-hist-role-${isAdminEntry ? "admin" : "member"}">${isAdminEntry ? "Admin" : "Member"}</span>` : ""}
+          <span class="pd-hist-action">${esc(actionText(e.action))}</span>
         </div>
         ${e.email && e.email !== who ? `<div class="pd-hist-email">${esc(e.email)}</div>` : ""}
         ${e.via ? `<div class="pd-hist-email">${esc(e.via)}</div>` : ""}
@@ -3691,13 +3790,28 @@ function projectHistoryHtml(log) {
 // info in a scrollable overlay: name, category, tracks, full description,
 // supervisor, GitHub repo, and clickable team members.
 //
-// The grid's ProjectCard shard (script.js:fetchFirebaseData) already carries
-// team/tracks/category, but not description/supervisor/repo/documents —
-// those are only worth a Firestore read when someone actually opens a
-// project, same reasoning as openFullProfile's enrichment wrapper.
+// The grid's ProjectCard shard (script.js:fetchFirebaseData) carries
+// everything this card RENDERS — team, tracks, category, description,
+// supervisor, repo, and the published documents (lib/manifest.ts ProjectCard).
+// So the card is complete on first paint, off data the grid already had in
+// memory, and opening one costs no network at all.
+//
+// It did not always: supervisor/repo/documents used to be left to an on-open
+// client Firestore read, so every card opened reading "Not assigned yet /
+// Not linked yet / Add the project book" and rewrote itself a beat later.
+// That is the same content flashing through a wrong state, and on a slow
+// connection it reads as data that has gone missing.
+//
+// The live Firestore doc is still fetched, but only for someone who can EDIT
+// this project: the editor needs the fields the public shard deliberately
+// omits (a failed upload's `error`, the staging r2Key, licence) and it needs
+// them fresher than the publish pipeline's debounce. A visitor spends no read.
 function openProjectDetailModal(project, sortedTeam, opts = {}) {
   _renderProjectDetailSync(project, sortedTeam, opts);
-  if (!project._enriched && typeof window.fetchProjectDoc === "function" && project._key) {
+
+  const canEdit = !!window.__isAdmin ||
+    !!(window.__myUid && project.memberUids && project.memberUids[window.__myUid]);
+  if (canEdit && !project._enriched && typeof window.fetchProjectDoc === "function" && project._key) {
     window.fetchProjectDoc(project._key).then((full) => {
       if (!full) return;
       Object.assign(project, full, { _key: project._key, _enriched: true });
@@ -3774,9 +3888,9 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     const isLeader = m.leader;
     let avatarHtml;
     if (student && student.photo) {
-      avatarHtml = `<img class="pd-member-av" src="${esc(r2PhotoUrl(student.photo))}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span class="pd-member-av pd-member-initials" style="display:none;background:${student.color || "var(--gradient-2)"}">${initials}</span>`;
+      avatarHtml = `<img class="pd-member-av" src="${esc(r2PhotoUrl(student.photo))}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span class="pd-member-av pd-member-initials" style="display:none;background:${esc(avatarColor(student))}">${initials}</span>`;
     } else {
-      avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${student ? student.color : "linear-gradient(135deg,#22d3ee,#3b82f6)"}">${initials}</span>`;
+      avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${esc(avatarColor(student || memberStudentId(m) || m.name))}">${initials}</span>`;
     }
     const label = esc(m.name) + (isLeader ? " — Team leader" : "");
     return `<button type="button" class="pd-member${isLeader ? " is-leader" : ""}${student ? "" : " pd-member-static"}" data-name="${esc(m.name)}" data-sid="${esc(memberStudentId(m))}" data-uid="${esc(m.uid || "")}" title="${label}" aria-label="${label}">

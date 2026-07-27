@@ -177,10 +177,23 @@ export type ProjectAuditAction =
   | "presentation-reject"
   | "presentation-remove";
 
+// One row of the tamper-evident trail (projectAudit/{projectId}/entries).
+// Identity is recorded three ways on purpose — uid is the tamper-evident one
+// (the server takes it from the verified token, never the request body), name
+// is what the history pane shows, and email keeps the entry attributable if
+// the student record is later renamed or deleted. `changes` carries the
+// values, not just which fields moved, so the admin sees WHAT was rewritten.
 export interface ProjectAuditEntry {
   at: number;
   uid: string;
+  email?: string;
+  name?: string;
+  role?: "admin" | "member";
   action: ProjectAuditAction;
+  changes?: { field: string; from: string; to: string }[];
+  via?: string;
+  // Pre-2026-07 entries used opaque from/to maps and carried no identity
+  // beyond uid; the reader still renders them, just without a diff.
   from?: Record<string, unknown>;
   to?: Record<string, unknown>;
 }

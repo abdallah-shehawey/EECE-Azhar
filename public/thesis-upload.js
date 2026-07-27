@@ -343,13 +343,27 @@
       const chip = status === "published"
         ? '<span class="th-chip th-ok">Published</span>'
         : '<span class="th-chip th-warn">Live — mirror pending</span>';
-      const links = [];
-      if (doc.doi) links.push(`<a href="https://doi.org/${esc(doc.doi)}" target="_blank" rel="noopener noreferrer">DOI ${esc(doc.doi)}</a>`);
-      if (doc.zenodoUrl) links.push(`<a href="${esc(doc.zenodoUrl)}" target="_blank" rel="noopener noreferrer">Zenodo</a>`);
-      if (doc.archiveUrl) links.push(`<a href="${esc(doc.archiveUrl)}" target="_blank" rel="noopener noreferrer">archive.org</a>`);
+      // Where it lives, in a sentence — not a row of identifiers. The person in
+      // this editor uploaded a PDF and wants to know it landed safely; a raw
+      // DOI is an answer to a question they never asked, and it made the
+      // heaviest-looking line on the whole form. Same call the public card
+      // already makes in detailRows(): the DOI travels as the link's title,
+      // where a citation can still be copied from without spending a chip on it.
+      const where = [];
+      if (doc.zenodoUrl || doc.doi) {
+        const href = doc.zenodoUrl || `https://doi.org/${doc.doi}`;
+        const cite = doc.doi ? ` title="DOI ${esc(doc.doi)}"` : "";
+        where.push(`<a href="${esc(href)}" target="_blank" rel="noopener noreferrer"${cite}>Zenodo</a>`);
+      }
+      if (doc.archiveUrl) {
+        where.push(`<a href="${esc(doc.archiveUrl)}" target="_blank" rel="noopener noreferrer">archive.org</a>`);
+      }
+      const savedTo = where.length
+        ? `<p class="th-saved-to">Saved to ${where.join(" and ")}.</p>`
+        : "";
       return `<div class="th-box th-done">
           ${fileLine(chip)}
-          ${links.length ? `<div class="th-links">${links.join("")}</div>` : ""}
+          ${savedTo}
           <div class="th-actions">
             ${status === "partial" ? '<button type="button" class="th-btn th-retry-ia">↻ Retry the archive.org mirror</button>' : ""}
             ${MANAGE_BTNS}

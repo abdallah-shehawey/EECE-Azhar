@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { AuthError, requireProjectMember } from "@/lib/auth/require-admin.server";
+import { AuthError, isAdmin, requireProjectMember } from "@/lib/auth/require-admin.server";
 import { del, head, isStagingKey, looksLikePdf, readHeadBytes } from "@/lib/thesis/r2-staging.server";
-import { setProjectDoc, appendProjectAudit } from "@/lib/thesis/project-doc.server";
-import { asKind, safeDisplayName, MAX_BYTES, MIN_BYTES, LICENSES } from "@/lib/thesis/constants";
+import { setProjectDoc } from "@/lib/thesis/project-doc.server";
+import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
+import { asKind, safeDisplayName, KIND_LABEL, KIND_NOUN, MAX_BYTES, MIN_BYTES, LICENSES } from "@/lib/thesis/constants";
 import { notifyAdmin } from "@/lib/notify.server";
 import type { ProjectDocument } from "@/lib/schema";
 
@@ -98,15 +99,30 @@ export async function POST(request: Request) {
       }
     }
 
-    await appendProjectAudit(projectId, {
-      uid: auth.user.uid,
+    const actor = await resolveActor(auth.user, await isAdmin(auth.user));
+    await appendProjectAudit({
+      projectId,
+      actor,
       action: `${kind}-upload`,
-      to: { fileName: doc.fileName, sizeBytes: doc.sizeBytes },
+      changes: [
+        {
+          field: `${KIND_LABEL[kind][0].toUpperCase()}${KIND_LABEL[kind].slice(1)}`,
+          from: (auth.project[kind] as ProjectDocument | undefined)?.fileName ?? "",
+          to: doc.fileName ?? "",
+        },
+      ],
     });
 
     // A courtesy notice, not a request for approval — the browser starts
-    // publishing the moment this response lands.
-    await notifyAdmin({ type: "document", name: auth.user.email, kind });
+    // publishing the moment this response lands. Names the person and the
+    // project, not a raw uid and a collection key: the admin reading this on a
+    // phone shouldn't have to look either of them up.
+    await notifyAdmin({
+      type: "document",
+      name: actor.name || actor.email,
+      kind: KIND_NOUN[kind],
+      project: (auth.project.name as string | undefined) ?? undefined,
+    });
 
     return NextResponse.json({ success: true, kind, doc });
   } catch (e) {

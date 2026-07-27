@@ -80,6 +80,31 @@ export interface ProjectCard {
   // someone opens the card once (which only ever primed one in-memory
   // object, not the shard everyone else's first load reads).
   description?: string;
+  // The rest of what the detail card renders. These used to be left to an
+  // on-open client Firestore read, which meant every card opened showing
+  // "Not assigned yet" / "Not linked yet" / "Add the project book" and then
+  // rewrote itself a beat later once the read landed — indistinguishable, to
+  // the person looking at it, from a project whose data had been lost. The
+  // detail card is the whole point of the grid; its contents belong in the
+  // shard that the grid already fetched.
+  supervisor?: string;
+  repo?: string;
+  // Public projection of Project.thesis/proposal/presentation — only the
+  // fields a reader needs to open or cite the document. Server-only bookkeeping
+  // (r2Key, uploadedByUid, approvedByUid, error) is deliberately not mirrored
+  // here: it is what the team's editor fetches the live doc for.
+  docs?: Partial<Record<"thesis" | "proposal" | "presentation", PublicDocument>>;
+}
+
+export interface PublicDocument {
+  status: string;
+  doi?: string;
+  zenodoUrl?: string;
+  archiveUrl?: string;
+  archiveDownloadUrl?: string;
+  downloadUrl?: string;
+  fileName?: string;
+  sizeBytes?: number;
 }
 
 // search/{gender}.json — lazy-loaded on first search keystroke, never on page load.

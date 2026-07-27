@@ -61,6 +61,16 @@ export const KIND_LABEL = {
   presentation: KIND_META.presentation.label,
 } as const;
 
+/* The same three documents, named for a reader who has no context — an admin
+ * notification saying "a book was uploaded" doesn't say a book of what. Used
+ * in emails; KIND_LABEL stays the in-app short form, where the surrounding
+ * project card supplies the context this spells out. */
+export const KIND_NOUN = {
+  thesis: "project book",
+  proposal: "project proposal",
+  presentation: "project presentation",
+} as const;
+
 export function asKind(k: unknown): ThesisKind {
   return k === "proposal" || k === "presentation" ? k : "thesis";
 }

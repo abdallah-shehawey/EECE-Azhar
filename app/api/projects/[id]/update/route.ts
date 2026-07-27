@@ -3,6 +3,7 @@ import { AuthError, isAdmin, requireProjectMember } from "@/lib/auth/require-adm
 import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { syncTeamDenormalization, resolveMemberUids } from "@/lib/projects/team-sync.server";
+import { appendProjectAudit, diffProject, resolveActor } from "@/lib/projects/audit.server";
 import type { Gender, Project, ProjectTeamMember } from "@/lib/schema";
 
 // Any team member OR the admin may call this — requireProjectMember is the
@@ -91,17 +92,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     await markDirty({ gender: existing.gender, classYear: existing.classYear, department: existing.department });
   }
 
-  await adminDb
-    .collection("projectAudit")
-    .doc(projectId)
-    .collection("entries")
-    .add({
-      at: Date.now(),
-      uid: auth.user.uid,
+  // The trail records WHAT changed and WHO changed it — a bare "edit" by a
+  // bare uid is what made the history pane unreadable. A save that changed
+  // nothing appends nothing, so the log doesn't fill up with no-op entries.
+  const changes = diffProject(existing, updates);
+  if (changes.length) {
+    await appendProjectAudit({
+      projectId,
+      actor: await resolveActor(auth.user, callerIsAdmin),
       action: "edit",
-      from: { team: (existing.team ?? []).map((m) => m.studentId) },
-      to: { team: nextTeam.map((m) => m.studentId) },
+      changes,
     });
+  }
 
   return NextResponse.json({ success: true });
 }

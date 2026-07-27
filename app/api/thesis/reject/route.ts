@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireAdmin } from "@/lib/auth/require-admin.server";
 import { del, isStagingKey } from "@/lib/thesis/r2-staging.server";
-import { getProject, setProjectDoc, appendProjectAudit } from "@/lib/thesis/project-doc.server";
+import { getProject, setProjectDoc } from "@/lib/thesis/project-doc.server";
+import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
 import { asKind, KIND_LABEL } from "@/lib/thesis/constants";
 import type { ProjectDocument } from "@/lib/schema";
 
@@ -66,10 +67,18 @@ export async function POST(request: Request) {
     error: String(reason || "Rejected by the admin.").slice(0, 300),
   });
 
-  await appendProjectAudit(projectId, {
-    uid: user.uid,
+  // requireAdmin gated this route, so the actor's role is settled.
+  await appendProjectAudit({
+    projectId,
+    actor: await resolveActor(user, true),
     action: `${kind}-reject`,
-    to: { reason: String(reason || "rejected").slice(0, 200) },
+    changes: [
+      {
+        field: `${KIND_LABEL[kind][0].toUpperCase()}${KIND_LABEL[kind].slice(1)}`,
+        from: doc.fileName ?? "",
+        to: `rejected — ${String(reason || "no reason given").slice(0, 160)}`,
+      },
+    ],
   });
 
   return NextResponse.json({ success: true });

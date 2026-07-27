@@ -6439,6 +6439,22 @@ button.fp-edit {
 }
 .th-links a:hover { background: rgba(34, 211, 238, 0.2); border-color: rgba(34, 211, 238, 0.45); }
 
+/* "Saved to Zenodo and archive.org." — a sentence, not a row of chips. The
+   team just wants to know the upload landed somewhere permanent; the DOI is
+   on the link's title for whoever actually needs to cite it. */
+.th-saved-to {
+    margin: 0.5rem 0 0;
+    font-size: 0.78rem;
+    line-height: 1.5;
+    color: var(--text-muted, #94a3b8);
+}
+.th-saved-to a {
+    color: var(--accent-light, #a5f3fc);
+    text-decoration: none;
+    border-bottom: 1px solid rgba(34, 211, 238, 0.35);
+}
+.th-saved-to a:hover { border-bottom-color: rgba(34, 211, 238, 0.8); }
+
 .th-actions {
     display: flex;
     flex-wrap: wrap;
