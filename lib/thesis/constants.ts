@@ -6,11 +6,63 @@ export const PREVIEW_URL_TTL = 900; // 15 minutes
 
 export const LICENSES = new Set(["CC BY 4.0", "CC BY-NC 4.0", "CC BY-SA 4.0", "All rights reserved"]);
 
-export const KIND_LABEL = { thesis: "book", proposal: "proposal" } as const;
-export type ThesisKind = keyof typeof KIND_LABEL;
+/* The documents a project can carry, one entry each. `thesis` (the book) is
+ * the one the feature was built for; `proposal` and `presentation` are the
+ * extras a team chooses between when it adds a second document — the choice
+ * is offered in the editor (public/thesis-upload.js), and a project that adds
+ * both simply ends up with all three.
+ *
+ * Everything the two archives need in order to describe a kind lives here, so
+ * a fourth document is one entry rather than a hunt through the publishers.
+ * `iaTitleSuffix` is separate because x-archive-meta-* headers must be plain
+ * ASCII — an em dash there gets the whole title dropped
+ * (lib/thesis/archive.server.ts:metaHeader).
+ */
+export const KIND_META = {
+  thesis: {
+    label: "book",
+    titleSuffix: "",
+    iaTitleSuffix: "",
+    descPrefix: "",
+    keyword: "thesis",
+    iaSuffix: "",
+    zenodo: { upload_type: "publication", publication_type: "thesis" },
+  },
+  proposal: {
+    label: "proposal",
+    titleSuffix: " — Project proposal",
+    iaTitleSuffix: " - Project proposal",
+    descPrefix: "Project proposal. ",
+    keyword: "proposal",
+    iaSuffix: "-proposal",
+    zenodo: { upload_type: "publication", publication_type: "proposal" },
+  },
+  presentation: {
+    label: "presentation",
+    titleSuffix: " — Project presentation",
+    iaTitleSuffix: " - Project presentation",
+    descPrefix: "Project presentation. ",
+    keyword: "presentation",
+    iaSuffix: "-presentation",
+    // Zenodo has no "presentation" publication_type — presentation is an
+    // upload_type of its own, and sending publication_type alongside it is
+    // rejected outright.
+    zenodo: { upload_type: "presentation" },
+  },
+} as const;
+
+export type ThesisKind = keyof typeof KIND_META;
+
+export const KIND_LIST = Object.keys(KIND_META) as ThesisKind[];
+
+export const KIND_LABEL = {
+  thesis: KIND_META.thesis.label,
+  proposal: KIND_META.proposal.label,
+  presentation: KIND_META.presentation.label,
+} as const;
 
 export function asKind(k: unknown): ThesisKind {
-  return k === "proposal" ? "proposal" : "thesis";
+  return k === "proposal" || k === "presentation" ? k : "thesis";
 }
 
 // Keeps a readable display name but strips anything that could cause trouble

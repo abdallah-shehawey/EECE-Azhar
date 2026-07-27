@@ -123,8 +123,13 @@ export interface Project {
   // graduation project this student is on" (no uid required yet, unlike
   // memberUids, so it works even for an unclaimed student record).
   memberStudentIds: string[];
+  // The book, plus the two extras a team can choose to add beside it
+  // (lib/thesis/constants.ts KIND_META). All three are optional and are
+  // written exclusively by the server — firestore.rules pins them across a
+  // client-side project edit.
   thesis?: ProjectDocument;
   proposal?: ProjectDocument;
+  presentation?: ProjectDocument;
   createdAt: number;
   updatedAt: number;
 }
@@ -162,9 +167,15 @@ export type ProjectAuditAction =
   | "thesis-upload"
   | "thesis-publish"
   | "thesis-reject"
+  | "thesis-remove"
   | "proposal-upload"
   | "proposal-publish"
-  | "proposal-reject";
+  | "proposal-reject"
+  | "proposal-remove"
+  | "presentation-upload"
+  | "presentation-publish"
+  | "presentation-reject"
+  | "presentation-remove";
 
 export interface ProjectAuditEntry {
   at: number;

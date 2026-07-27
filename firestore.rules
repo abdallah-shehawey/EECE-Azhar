@@ -82,10 +82,12 @@ service cloud.firestore {
       allow update: if isAdmin() || (
         signedIn() &&
         request.auth.uid in resource.data.memberUids &&
-        // thesis/proposal are world-readable but written exclusively by the
-        // server (Admin SDK) — a team member's update must leave them alone.
+        // The project's documents (book / proposal / presentation) are
+        // world-readable but written exclusively by the server (Admin SDK) —
+        // a team member's update must leave them alone.
         request.resource.data.get('thesis', null) == resource.data.get('thesis', null) &&
         request.resource.data.get('proposal', null) == resource.data.get('proposal', null) &&
+        request.resource.data.get('presentation', null) == resource.data.get('presentation', null) &&
         // Structural fields stay admin-only, same reasoning as students.
         onlyChanges([
           'name', 'category', 'icon', 'description', 'repo', 'supervisor',

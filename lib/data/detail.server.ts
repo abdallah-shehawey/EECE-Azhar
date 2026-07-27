@@ -101,6 +101,7 @@ export interface ProjectPageData {
   memberUids: Record<string, true>;
   thesis?: Project["thesis"];
   proposal?: Project["proposal"];
+  presentation?: Project["presentation"];
 }
 
 /** One Firestore read total — the project doc already carries everything the
@@ -124,5 +125,6 @@ export async function loadProjectPageData(id: string): Promise<ProjectPageData |
     memberUids: project.memberUids ?? {},
     thesis: project.thesis,
     proposal: project.proposal,
+    presentation: project.presentation,
   };
 }

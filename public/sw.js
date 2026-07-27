@@ -20,7 +20,10 @@
 // leaving it out meant an offline visitor got a page whose script 404s — the
 // callers degrade quietly (no book rows at all), which is the worst kind of
 // missing: it looks like the feature was never there.
-const CACHE_VERSION = "eece-v6";
+// v7: the documents rows became book + proposal/presentation. A cached v6
+// thesis-upload.js next to a fresh style.css draws the old two rows with the
+// new chooser's CSS and no way to reach it.
+const CACHE_VERSION = "eece-v7";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.

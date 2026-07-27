@@ -109,7 +109,7 @@ export async function POST(request: Request) {
 
     await appendProjectAudit(projectId, {
       uid: auth.user.uid,
-      action: kind === "thesis" ? "thesis-publish" : "proposal-publish",
+      action: `${kind}-publish`,
       to: { target },
     });
 

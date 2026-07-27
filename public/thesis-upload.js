@@ -1,12 +1,21 @@
 /*
  * thesis-upload.js — client side of the project-document uploads.
  *
- * Two documents, one pipeline: the project BOOK (the final report — the thing
- * the whole feature exists for) and the PROPOSAL (optional, uploaded whenever
- * the team feels like it, or never). They differ only in which child of the
- * project record they live under and how the archives label them; sign →
- * upload → commit → Zenodo → archive.org is identical, and runs end to end
- * without anyone approving anything.
+ * Three documents, one pipeline: the project BOOK (the final report — the
+ * thing the whole feature exists for) and the two extras a team picks from
+ * when it adds anything beside it, the PROPOSAL and the PRESENTATION. They
+ * differ only in which child of the project record they live under and how the
+ * archives label them; sign → upload → commit → Zenodo → archive.org is
+ * identical for all three, and runs end to end without anyone approving
+ * anything.
+ *
+ * The extras share ONE slot until they are used. A project that has neither is
+ * offered a single "Proposal or presentation" row where the kind is chosen at
+ * upload time; once one is uploaded it becomes a row of its own under its own
+ * name, and the slot stays behind offering whichever kind is still free. Add
+ * both and the project simply ends up with three rows. That shape exists so a
+ * card never shows two empty prompts for documents most teams will never
+ * upload, while still naming exactly what is there once something is.
  *
  * Loaded as a plain script alongside portal.js, matching the rest of the site.
  * Everything hangs off window.Thesis so portal.js and script.js can both reach
@@ -25,12 +34,14 @@
 
   const LICENSES = ["CC BY 4.0", "CC BY-NC 4.0", "CC BY-SA 4.0", "All rights reserved"];
 
-  // Everything that differs between the two documents, in one place.
+  // Everything that differs between the documents, in one place. Mirrors
+  // lib/thesis/constants.ts KIND_META — the server owns the archive metadata,
+  // this owns the words.
   //
-  // NEITHER is mandatory. A project card exists long before its book does, and
+  // NONE is mandatory. A project card exists long before its book does, and
   // someone opening the editor to fix a typo in the supervisor's name must be
   // able to save and leave without ever touching this. `nudge` is the only
-  // asymmetry left: the book gets one dismissible reminder, the proposal is
+  // asymmetry left: the book gets one dismissible reminder, the extras are
   // offered and never asked for. Nothing here blocks a save.
   const KINDS = {
     thesis: {
@@ -49,8 +60,20 @@
       hint: "The initial proposal of the project.",
       nudge: false,
     },
+    presentation: {
+      key: "presentation",
+      noun: "presentation",
+      title: "Presentation",
+      short: "Presentation",
+      hint: "The slides the project was presented with.",
+      nudge: false,
+    },
   };
-  const KIND_LIST = ["thesis", "proposal"];
+  const KIND_LIST = ["thesis", "proposal", "presentation"];
+  // The two that share a slot. The book is not one of them: it is the document
+  // the feature is about and always gets its own block.
+  const EXTRA_KINDS = ["proposal", "presentation"];
+  const EXTRAS_TITLE = "Proposal or presentation";
 
   /* ── Icons ────────────────────────────────────────────────────────────
    * Stroked 24×24 line icons, the same family as the Supervisor / GitHub
@@ -60,6 +83,10 @@
   const ICON = {
     thesis: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z"/></svg>',
     proposal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><path d="M9 13h6M9 17h4"/></svg>',
+    presentation: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h20"/><path d="M4 3v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3"/><path d="m9 21 3-4 3 4"/></svg>',
+    // The empty shared slot, before a kind has been chosen — deliberately
+    // neither of the two icons, so nothing suggests a choice has been made.
+    extras: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H9a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V7Z"/><polyline points="15 2 15 7 20 7"/><path d="M4 8v12a2 2 0 0 0 2 2h9"/></svg>',
     plus: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
     upload: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><path d="M12 3v13"/></svg>',
     open: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>',
@@ -86,6 +113,12 @@
   const docOf = (project, kind) => (project && project[kind]) || { status: "none" };
   const statusOf = (project, kind) => docOf(project, kind).status || "none";
   const isLive = (d) => !!d && (d.status === "published" || d.status === "partial");
+
+  // Is there a document here at all? A rejected or removed one leaves an empty
+  // record behind (status "", sometimes with the reason in `error`), and that
+  // has to read as "nothing uploaded" — otherwise the shared slot would never
+  // offer that kind again.
+  const hasDoc = (d) => !!d && !!d.status && d.status !== "none";
 
   // Where "Open" goes: archive.org first, because its details page reads the PDF
   // in the browser — one click and the book is on screen. A DOI or a Zenodo
@@ -248,12 +281,53 @@
 
   /* ── Editor section ───────────────────────────────────────────────────
    * Rendered by portal.js inside openProjectEditor, between "GitHub repo" and
-   * "Team". One block per kind; each block owns its own state and re-renders
-   * itself in place after an upload, a replace, or a retry — the editor around
-   * it holds unsaved form fields and must never be rebuilt from under them.
+   * "Team". The book gets a fixed block; the extras share one host that is
+   * redrawn whole whenever a document is added or removed, because adding one
+   * changes what the shared slot is still offering. Each block re-renders
+   * itself in place — the editor around it holds unsaved form fields and must
+   * never be rebuilt from under them.
    */
 
-  function sectionInner(doc, kind, isAdmin) {
+  // The drop zone, for a known kind. `locked` renders it inert: the shared slot
+  // shows one before a kind has been picked, because an empty frame is a
+  // clearer "not yet" than a zone that opens a file dialog and then refuses.
+  function dropHtml(kind, locked) {
+    const meta = KINDS[kind];
+    if (locked) {
+      return `<div class="th-drop is-locked" tabindex="0" role="button" aria-label="Pick proposal or presentation first">
+          <span class="th-drop-icon">${ICON.extras}</span>
+          <p class="th-drop-title">Which one are you adding?</p>
+          <p class="th-drop-hint">Pick Proposal or Presentation above, then choose the PDF.</p>
+          <span class="th-browse">${ICON.upload}<span>Choose a file</span></span>
+          <input type="file" class="th-file" accept="application/pdf,.pdf" hidden />
+        </div>`;
+    }
+    return `<div class="th-drop" tabindex="0" role="button" aria-label="Upload the ${esc(meta.noun)} (PDF)">
+        <span class="th-drop-icon">${ICON[kind]}</span>
+        <p class="th-drop-title">Upload the ${esc(meta.noun)}</p>
+        <p class="th-drop-hint">PDF · up to 100 MB</p>
+        <span class="th-browse">${ICON.upload}<span>Choose a file</span></span>
+        <input type="file" class="th-file" accept="application/pdf,.pdf" hidden />
+      </div>`;
+  }
+
+  const progressHtml = `<div class="th-progress" hidden>
+        <div class="th-bar"><div class="th-bar-fill"></div></div>
+        <div class="th-progress-row">
+          <span class="th-pct">0%</span>
+          <button type="button" class="th-btn th-cancel">Cancel</button>
+        </div>
+      </div>
+      <p class="th-status" hidden></p>`;
+
+  // Replace and Remove are open to whoever can open this editor — the team, not
+  // just the admin. A team owns its own documents; making them mail someone to
+  // undo a wrong upload is how a wrong file stays up.
+  const MANAGE_BTNS =
+    `<button type="button" class="th-btn th-replace">Replace</button>
+     <button type="button" class="th-btn th-q-danger th-remove">Remove</button>`;
+
+  function sectionInner(doc, kind) {
     const meta = KINDS[kind];
     const status = (doc && doc.status) || "none";
 
@@ -278,7 +352,7 @@
           ${links.length ? `<div class="th-links">${links.join("")}</div>` : ""}
           <div class="th-actions">
             ${status === "partial" ? '<button type="button" class="th-btn th-retry-ia">↻ Retry the archive.org mirror</button>' : ""}
-            ${isAdmin ? '<button type="button" class="th-btn th-replace">Replace</button>' : ""}
+            ${MANAGE_BTNS}
           </div>
         </div>`;
     }
@@ -293,7 +367,7 @@
           ${fileLine(chip)}
           ${status === "pending" ? `<div class="th-actions">
             <button type="button" class="th-btn th-retry">Publish now</button>
-            <button type="button" class="th-btn th-replace">Replace</button>
+            ${MANAGE_BTNS}
           </div>` : ""}
         </div>`;
     }
@@ -307,7 +381,7 @@
           ${doc.error ? `<p class="th-error">${esc(doc.error)}</p>` : ""}
           <div class="th-actions">
             <button type="button" class="th-btn th-retry">↻ Retry publishing</button>
-            <button type="button" class="th-btn th-replace">Upload a different file</button>
+            ${MANAGE_BTNS}
           </div>
         </div>`;
     }
@@ -316,76 +390,159 @@
     // behind in `error`; showing it here is the only place the students ever
     // find out why their book came back.
     return `${doc.error ? `<p class="th-error">Previous attempt: ${esc(doc.error)}</p>` : ""}
-      <div class="th-drop" tabindex="0" role="button" aria-label="Upload the ${esc(meta.noun)} (PDF)">
-        <span class="th-drop-icon">${ICON[kind]}</span>
-        <p class="th-drop-title">Upload the ${esc(meta.noun)}</p>
-        <p class="th-drop-hint">PDF · up to 100 MB</p>
-        <span class="th-browse">${ICON.upload}<span>Choose a file</span></span>
-        <input type="file" class="th-file" accept="application/pdf,.pdf" hidden />
-      </div>
-      <div class="th-progress" hidden>
-        <div class="th-bar"><div class="th-bar-fill"></div></div>
-        <div class="th-progress-row">
-          <span class="th-pct">0%</span>
-          <button type="button" class="th-btn th-cancel">Cancel</button>
-        </div>
-      </div>
-      <p class="th-status" hidden></p>`;
+      ${dropHtml(kind, false)}
+      ${progressHtml}`;
   }
 
-  function sectionHtml(project, kind, isAdmin) {
+  // Replacing an existing document: the same drop zone, plus a way back. The
+  // record is NOT cleared here — the swap happens server-side in /commit once a
+  // new file has actually landed and passed validation, so backing out has to
+  // leave exactly what was there before.
+  function replaceInner(doc, kind) {
+    return `<p class="th-replace-note">Uploading a new file replaces <strong>${esc(doc.fileName || KINDS[kind].title)}</strong>.</p>
+      ${dropHtml(kind, false)}
+      ${progressHtml}
+      <div class="th-actions"><button type="button" class="th-btn th-keep">Keep the current one</button></div>`;
+  }
+
+  function sectionHtml(doc, kind, replacing) {
     const meta = KINDS[kind];
-    const doc = docOf(project, kind);
     return `<div class="th-sec" data-kind="${kind}">
         <div class="th-sec-head">
           <span class="th-sec-title">${esc(meta.title)}</span>
           <span class="th-sec-opt">optional</span>
         </div>
-        <div class="th-sec-body">${sectionInner(doc, kind, isAdmin)}</div>
+        <div class="th-sec-body">${replacing ? replaceInner(doc, kind) : sectionInner(doc, kind)}</div>
       </div>`;
   }
 
-  // Both blocks, in order. portal.js drops this straight into the editor.
-  function renderSection(project, opts) {
-    const isAdmin = !!(opts && opts.isAdmin);
+  /* The shared slot. `free` is whichever extras are still unused, in order;
+   * with one left there is nothing to choose, so it renders as that kind's own
+   * block and the chooser disappears rather than presenting a single option. */
+  function addSlotHtml(docs, free, pick) {
+    const single = free.length === 1;
+    const title = single ? KINDS[free[0]].title : EXTRAS_TITLE;
+    const chooser = single
+      ? ""
+      : `<div class="th-pick" role="radiogroup" aria-label="Which document is this?">
+          ${free.map((k) => `<button type="button" class="th-pick-btn${pick === k ? " is-on" : ""}" data-pick="${k}" role="radio" aria-checked="${pick === k ? "true" : "false"}">
+              <span class="th-pick-icon">${ICON[k]}</span><span>${esc(KINDS[k].short)}</span>
+            </button>`).join("")}
+        </div>`;
+    return `<div class="th-sec th-sec-add" data-add-slot="1">
+        <div class="th-sec-head">
+          <span class="th-sec-title">${esc(title)}</span>
+          <span class="th-sec-opt">optional</span>
+        </div>
+        ${chooser}
+        <div class="th-sec-body">${addSlotInner(docs, free, single ? free[0] : pick)}</div>
+      </div>`;
+  }
+
+  function addSlotInner(docs, free, pick) {
+    // A rejection reason belongs to one specific kind, and in a shared slot it
+    // has to say which — "Previous attempt" alone would look like it was about
+    // whatever the reader is uploading now.
+    const errors = free
+      .filter((k) => (docs[k] || {}).error)
+      .map((k) => `<p class="th-error">Previous ${esc(KINDS[k].noun)} attempt: ${esc(docs[k].error)}</p>`)
+      .join("");
+    return `${errors}${dropHtml(pick || free[0], !pick)}${progressHtml}`;
+  }
+
+  // Every extra: the used ones as their own blocks, then the shared slot for
+  // whatever is left. Nothing at all once both are uploaded.
+  function extrasHtml(docs, pick, replacing) {
+    const isFree = (k) => !hasDoc(docs[k]) && !(replacing && replacing.has(k));
+    const used = EXTRA_KINDS.filter((k) => !isFree(k));
+    const free = EXTRA_KINDS.filter(isFree);
+    return (
+      used.map((k) => sectionHtml(docs[k], k, replacing && replacing.has(k))).join("") +
+      (free.length ? addSlotHtml(docs, free, free.indexOf(pick) >= 0 ? pick : "") : "")
+    );
+  }
+
+  // The book block plus the extras host. portal.js drops this straight into the
+  // editor.
+  function renderSection(project) {
+    const docs = {};
+    KIND_LIST.forEach((k) => { docs[k] = docOf(project || {}, k); });
     return `<label class="field-label" style="margin-top:0.6rem;">Documents</label>
-      <div class="th-sections">${KIND_LIST.map((k) => sectionHtml(project, k, isAdmin)).join("")}</div>`;
+      <div class="th-sections">
+        ${sectionHtml(docs.thesis, "thesis", false)}
+        <div class="th-extras">${extrasHtml(docs, "")}</div>
+      </div>`;
   }
 
   /*
    * Wire the rendered sections up. Call once, right after injecting the HTML.
-   * `ctx` carries { projectKey, project, isAdmin, onSaved }.
+   * `ctx` carries { projectKey, project, isAdmin, focus, onSaved }.
    */
   function bindSection(root, ctx) {
-    if (!root) return;
-    const isAdmin = !!(ctx && ctx.isAdmin);
-    // Live copy of both documents. Every action updates this rather than
+    if (!root || !root.querySelector(".th-sections")) return;
+    // Live copy of every document. Each action updates this rather than
     // re-reading the project, so a re-render never resurrects a stale state.
     const docs = {};
-    KIND_LIST.forEach((k) => { docs[k] = Object.assign({}, docOf(ctx.project || {}, k)); });
+    KIND_LIST.forEach((k) => { docs[k] = Object.assign({}, docOf((ctx && ctx.project) || {}, k)); });
     const handles = {};
+    // Kinds whose block is showing a drop zone over a document that still
+    // exists. Not folded into `docs`, precisely so backing out costs nothing.
+    const replacing = new Set();
+    let pick = "";
 
-    const sections = {};
-    root.querySelectorAll(".th-sec").forEach((sec) => { sections[sec.dataset.kind] = sec; });
+    const extrasHost = root.querySelector(".th-extras");
+    const secOf = (kind) => root.querySelector('.th-sec[data-kind="' + kind + '"]');
 
-    function bindOne(kind) {
-      const sec = sections[kind];
+    function renderBook() {
+      const sec = secOf("thesis");
       if (!sec) return;
-      const body = sec.querySelector(".th-sec-body");
+      sec.querySelector(".th-sec-body").innerHTML = replacing.has("thesis")
+        ? replaceInner(docs.thesis, "thesis")
+        : sectionInner(docs.thesis, "thesis");
+      bindZone(sec, () => "thesis", renderBook);
+    }
+
+    // Redrawn whole rather than per block: uploading a proposal turns the
+    // shared slot into a Presentation-only one, and removing it turns it back.
+    function renderExtras() {
+      if (!extrasHost) return;
+      extrasHost.innerHTML = extrasHtml(docs, pick, replacing);
+      extrasHost.querySelectorAll(".th-sec[data-kind]").forEach((sec) => {
+        bindZone(sec, () => sec.dataset.kind, renderExtras);
+      });
+      const slot = extrasHost.querySelector(".th-sec-add");
+      if (slot) bindAddSlot(slot);
+    }
+
+    function bindAddSlot(slot) {
+      const free = EXTRA_KINDS.filter((k) => !hasDoc(docs[k]) && !replacing.has(k));
+      if (free.length === 1) pick = free[0];
+      slot.querySelectorAll(".th-pick-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          pick = btn.dataset.pick;
+          renderExtras();
+          // Keep the eye where the click was: the body underneath just changed
+          // from "which one?" to a live drop zone.
+          const again = extrasHost.querySelector('.th-pick-btn[data-pick="' + pick + '"]');
+          if (again) again.focus();
+        });
+      });
+      bindZone(slot, () => pick, renderExtras);
+    }
+
+    /* One block's worth of wiring — the book, an extra, or the shared slot.
+     * `getKind` is a function because the slot's kind is whatever is currently
+     * picked, which changes without the element being replaced. */
+    function bindZone(sec, getKind, rerender) {
+      const isSlot = !!sec.dataset.addSlot;
       const drop = sec.querySelector(".th-drop");
       const input = sec.querySelector(".th-file");
       const browse = sec.querySelector(".th-browse");
       const progress = sec.querySelector(".th-progress");
       const fill = sec.querySelector(".th-bar-fill");
-      const pct = sec.querySelector(".th-pct");
+      const pctEl = sec.querySelector(".th-pct");
       const cancelBtn = sec.querySelector(".th-cancel");
       const statusEl = sec.querySelector(".th-status");
-      const handle = handles[kind] || (handles[kind] = {});
-
-      const rerender = () => {
-        body.innerHTML = sectionInner(docs[kind], kind, isAdmin);
-        bindOne(kind);
-      };
 
       function say(msg, tone) {
         if (!statusEl) return;
@@ -394,8 +551,25 @@
         statusEl.className = "th-status" + (tone ? " th-status-" + tone : "");
       }
 
+      // The slot before a kind is picked. Rather than opening a file dialog and
+      // then refusing the file, it says what is missing and points at it.
+      function needsPick() {
+        if (!isSlot || getKind()) return false;
+        say("Pick proposal or presentation first.", "warn");
+        const chooser = sec.querySelector(".th-pick");
+        if (chooser) {
+          chooser.classList.remove("is-flash");
+          // Reflow, or re-adding the class in the same frame animates nothing.
+          void chooser.offsetWidth;
+          chooser.classList.add("is-flash");
+        }
+        return true;
+      }
+
       function start(file) {
-        if (!file) return;
+        const kind = getKind();
+        if (!file || !kind) return;
+        const handle = handles[kind] || (handles[kind] = {});
         if (file.size > WARN_BYTES && file.size <= MAX_BYTES) {
           say(`الملف كبير شوية (${fmtSize(file.size)}) — لو تقدر تضغطه هيبقى أسهل على زمايلك يحمّلوه.`, "warn");
         }
@@ -422,10 +596,12 @@
           onProgress: (ratio) => {
             const p = Math.round(ratio * 100);
             if (fill) fill.style.width = p + "%";
-            if (pct) pct.textContent = p + "%";
+            if (pctEl) pctEl.textContent = p + "%";
           },
         }).then((res) => {
           docs[kind] = res.doc || docs[kind];
+          replacing.delete(kind);
+          if (isSlot) pick = "";
           rerender();
           if (ctx.onSaved) ctx.onSaved(kind, docs[kind]);
         }).catch((err) => {
@@ -436,14 +612,23 @@
         });
       }
 
-      if (browse && input) browse.addEventListener("click", (e) => { e.stopPropagation(); input.click(); });
+      if (browse && input) browse.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (needsPick()) return;
+        input.click();
+      });
       if (drop && input) {
         drop.addEventListener("click", (e) => {
           if (e.target.closest("button")) return;
+          if (needsPick()) return;
           input.click();
         });
         drop.addEventListener("keydown", (e) => {
-          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); input.click(); }
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            if (needsPick()) return;
+            input.click();
+          }
         });
         // Drag-and-drop over the whole block, not just the picker. dragover must
         // preventDefault or the browser navigates to the dropped file and the
@@ -454,19 +639,58 @@
           drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("is-over"); }));
         drop.addEventListener("drop", (e) => {
           const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
-          if (f) start(f);
+          if (!f) return;
+          if (needsPick()) return;
+          start(f);
         });
       }
       if (input) input.addEventListener("change", () => start(input.files[0]));
-      if (cancelBtn) cancelBtn.addEventListener("click", () => { if (handle.abort) handle.abort(); });
+      if (cancelBtn) cancelBtn.addEventListener("click", () => {
+        const h = handles[getKind()];
+        if (h && h.abort) h.abort();
+      });
 
-      // Replace: drop back to the empty drop-zone without touching the record.
-      // Nothing is destroyed here — the swap happens server-side in /commit once
-      // a new file has actually landed and passed validation.
+      // Replace / keep — a pair. Nothing is destroyed by either: the record
+      // stays exactly as it is until a new file has landed and been validated.
       const replaceBtn = sec.querySelector(".th-replace");
       if (replaceBtn) replaceBtn.addEventListener("click", () => {
-        docs[kind] = { status: "none", error: "" };
+        replacing.add(getKind());
         rerender();
+      });
+      const keepBtn = sec.querySelector(".th-keep");
+      if (keepBtn) keepBtn.addEventListener("click", () => {
+        replacing.delete(getKind());
+        rerender();
+      });
+
+      // Remove — the team's own delete, not just the admin's. What is already
+      // on the public archives stays there and the confirm says so; this takes
+      // the document off the project and frees the stored file.
+      const removeBtn = sec.querySelector(".th-remove");
+      if (removeBtn) removeBtn.addEventListener("click", () => {
+        const kind = getKind();
+        const doc = docs[kind] || {};
+        const published = isLive(doc);
+        const warn = `Remove the ${KINDS[kind].noun} from this project?` +
+          (published
+            ? "\n\nThe copies already published to the public archives stay there — they cannot be deleted. This only takes it off the project."
+            : "\n\nThe uploaded file will be deleted.");
+        if (!window.confirm(warn)) return;
+        removeBtn.disabled = true;
+        const original = removeBtn.textContent;
+        removeBtn.textContent = "Removing…";
+        post("/api/thesis/remove", { projectId: ctx.projectKey, kind })
+          .then(() => {
+            docs[kind] = { status: "none" };
+            replacing.delete(kind);
+            rerender();
+            if (ctx.onSaved) ctx.onSaved(kind, docs[kind]);
+          })
+          .catch((err) => {
+            removeBtn.disabled = false;
+            removeBtn.textContent = original;
+            say(err.message || "Could not remove it.", "err");
+          });
       });
 
       // Retries. `failed`/`pending` restart at Zenodo (nothing published yet);
@@ -477,6 +701,7 @@
       // a fresh upload does — stopping at "partial" would ask the user to press
       // a second button for a step they never asked to split.
       const retry = (target, btn) => {
+        const kind = getKind();
         btn.disabled = true;
         const original = btn.textContent;
         btn.textContent = "Publishing…";
@@ -519,8 +744,8 @@
       // Once per document per page load. Without that guard the rerender this
       // very call triggers would start the upload again, and a mirror that keeps
       // failing would re-send the whole file on every redraw.
-      if (retryIaBtn && docs[kind].status === "partial") {
-        const stamp = (ctx.projectKey || "") + "/" + kind;
+      if (retryIaBtn && (docs[getKind()] || {}).status === "partial") {
+        const stamp = (ctx.projectKey || "") + "/" + getKind();
         if (!autoMirrored.has(stamp)) {
           autoMirrored.add(stamp);
           retry("ia", retryIaBtn);
@@ -528,7 +753,8 @@
       }
     }
 
-    KIND_LIST.forEach(bindOne);
+    renderBook();
+    renderExtras();
 
     // If the editor closes mid-upload, abort — otherwise the XHR keeps running
     // against a dead UI and leaves a staged object nobody will ever claim.
@@ -536,14 +762,24 @@
       KIND_LIST.forEach((k) => { if (handles[k] && handles[k].abort) handles[k].abort(); });
     };
 
-    // Opened from "Add the project book" in the detail card: put that section
-    // on screen instead of making them hunt for it.
-    if (ctx.focus && sections[ctx.focus]) {
-      requestAnimationFrame(() => {
-        sections[ctx.focus].scrollIntoView({ behavior: "smooth", block: "center" });
-        sections[ctx.focus].classList.add("is-flash");
-        setTimeout(() => sections[ctx.focus].classList.remove("is-flash"), 1600);
-      });
+    // Opened from "Add the project book" / "Add a proposal or presentation" in
+    // the detail card: put that block on screen instead of making them hunt for
+    // it. A kind that has no block of its own yet lives in the shared slot, so
+    // focusing it means preselecting it there.
+    if (ctx.focus) {
+      let target = secOf(ctx.focus);
+      if (!target && EXTRA_KINDS.indexOf(ctx.focus) >= 0) {
+        pick = ctx.focus;
+        renderExtras();
+      }
+      if (!target) target = root.querySelector(".th-sec-add");
+      if (target) {
+        requestAnimationFrame(() => {
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+          target.classList.add("is-flash");
+          setTimeout(() => target.classList.remove("is-flash"), 1600);
+        });
+      }
     }
   }
 
@@ -558,7 +794,8 @@
       if (!isLive(d)) return "";
       const href = publicHref(d);
       if (!href) return "";
-      return `<a class="project-book-chip${kind === "proposal" ? " is-proposal" : ""}" href="${esc(href)}"
+      const tone = kind === "thesis" ? "" : ` is-${kind}`;
+      return `<a class="project-book-chip${tone}" href="${esc(href)}"
          target="_blank" rel="noopener noreferrer" data-book="1"
          title="Open the ${esc(KINDS[kind].noun)}">${ICON[kind]}<span>${esc(KINDS[kind].short)}</span></a>`;
     }).join("");
@@ -568,11 +805,16 @@
   // those rows so the block reads as one list, not as a bolted-on section.
   //
   // A stranger sees a row only once there is something to open. Members and the
-  // admin always see both rows: the empty one is the call to action, and for
-  // the proposal it is also the only hint that uploading one is even possible.
+  // admin also see the empty prompts — the Book row, and ONE row for the extras
+  // that names both of them ("Proposal or presentation") until one exists. That
+  // shared row is the only hint that uploading either is even possible, and
+  // keeping it as one row is what stops the card growing two permanent
+  // placeholders for documents most teams never add.
   function detailRows(project, viewer) {
     const canEdit = !!(viewer && viewer.canEdit);
-    return KIND_LIST.map((kind) => {
+    const rows = [];
+
+    const rowFor = (kind) => {
       const d = docOf(project, kind);
       const meta = KINDS[kind];
       const label = `<span class="pd-detail-icon">${ICON[kind]}</span>
@@ -639,7 +881,30 @@
             ${ICON.plus}<span>Add the ${esc(meta.noun)}</span>
           </button>
         </div>`;
-    }).join("");
+    };
+
+    rows.push(rowFor("thesis"));
+
+    // The extras: a row each for what exists, then at most one prompt. With
+    // both still free the prompt names both and the choice is made in the
+    // editor; with one left it names that one, because offering "proposal or
+    // presentation" for a slot that can only take a presentation is a lie.
+    const free = EXTRA_KINDS.filter((k) => !hasDoc(docOf(project, k)));
+    EXTRA_KINDS.filter((k) => free.indexOf(k) === -1).forEach((k) => rows.push(rowFor(k)));
+
+    if (canEdit && free.length === 1) {
+      rows.push(rowFor(free[0]));
+    } else if (canEdit && free.length > 1) {
+      rows.push(`<div class="pd-detail pd-detail-doc">
+          <span class="pd-detail-icon">${ICON.extras}</span>
+          <span class="pd-detail-label">${esc(EXTRAS_TITLE)}</span>
+          <button type="button" class="pd-doc-btn" data-add-doc="extras">
+            ${ICON.plus}<span>Add a proposal or a presentation</span>
+          </button>
+        </div>`);
+    }
+
+    return rows.join("");
   }
 
   // The nudge banner — the book only. Nobody needs to be chased for an optional
@@ -745,7 +1010,7 @@
     }
     host.hidden = false;
     host.innerHTML = `<div class="th-q-head-row">
-        <h3 class="th-q-title">Books &amp; proposals that need attention <span class="pending-badge">${items.length}</span></h3>
+        <h3 class="th-q-title">Project documents that need attention <span class="pending-badge">${items.length}</span></h3>
         <p class="th-q-note">Teams publish their own documents now. These are the ones that stopped on the way out — publishing is permanent once it goes through.</p>
       </div>
       <div class="th-q-list">${items.map(queueCardHtml).join("")}</div>`;
@@ -830,7 +1095,7 @@
   }
 
   window.Thesis = {
-    MAX_BYTES, WARN_BYTES, LICENSES, KINDS: KIND_LIST,
+    MAX_BYTES, WARN_BYTES, LICENSES, KINDS: KIND_LIST, EXTRA_KINDS,
     uploadDoc,
     renderSection, bindSection,
     cardBadge, detailRows,

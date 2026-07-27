@@ -2406,7 +2406,7 @@ function buildLiveRecord(data, submittedByUid) {
   };
 }
 
-// Books and proposals waiting on the admin. Read straight from /projects rather
+// Project documents waiting on the admin. Read straight from /projects rather
 // than from window.GRADUATION_PROJECTS: that cache is hydrated for the public
 // grid and can be minutes old, and this is the one screen where acting on a
 // stale status means publishing something twice or approving a rejected file.
@@ -3112,7 +3112,7 @@ function openProjectEditor(project, opts = {}) {
     </div>`;
   document.body.appendChild(overlay);
 
-  // ── Book / proposal upload sections ───────────────────────────────────
+  // ── Document upload sections (book + proposal/presentation) ───────────
   // `project` is the snapshot the editor opened with, which is what the
   // sections render from; after that they keep their own state, because a
   // refetch mid-edit would rebuild the form under whatever is half-typed in it.

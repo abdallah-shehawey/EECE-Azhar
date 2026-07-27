@@ -3557,7 +3557,7 @@ function repoLabel(repo) {
 // repo always render: a missing value is a muted placeholder, not a hole in the
 // layout.
 //
-// The book and the proposal are rows here rather than a section of their own
+// The project's documents are rows here rather than a section of their own
 // because they're the same kind of fact about the project as who supervised it
 // and where the code lives — and a row that matches its neighbours gets read,
 // while a panel bolted on underneath gets skipped.
@@ -3684,7 +3684,7 @@ function projectHistoryHtml(log) {
 // supervisor, GitHub repo, and clickable team members.
 //
 // The grid's ProjectCard shard (script.js:fetchFirebaseData) already carries
-// team/tracks/category, but not description/supervisor/repo/thesis/proposal —
+// team/tracks/category, but not description/supervisor/repo/documents —
 // those are only worth a Firestore read when someone actually opens a
 // project, same reasoning as openFullProfile's enrichment wrapper.
 function openProjectDetailModal(project, sortedTeam, opts = {}) {
@@ -4024,9 +4024,11 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     else pdDelBtn.disabled = false;
   });
 
-  // "Add the project book" / "Add the proposal" — the same editor, opened with
-  // that document's section scrolled into view. The upload lives in one place;
-  // this row is a shortcut to it, not a second way of doing it.
+  // "Add the project book" / "Add a proposal or a presentation" — the same
+  // editor, opened with that document's section scrolled into view ("extras"
+  // for the shared proposal-or-presentation slot, where the kind is chosen).
+  // The upload lives in one place; this row is a shortcut to it, not a second
+  // way of doing it.
   overlay.querySelectorAll("[data-add-doc]").forEach((btn) => {
     btn.addEventListener("click", () => {
       if (typeof window.openProjectEditor === "function") {

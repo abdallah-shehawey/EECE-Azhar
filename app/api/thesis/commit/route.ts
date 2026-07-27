@@ -100,7 +100,7 @@ export async function POST(request: Request) {
 
     await appendProjectAudit(projectId, {
       uid: auth.user.uid,
-      action: kind === "thesis" ? "thesis-upload" : "proposal-upload",
+      action: `${kind}-upload`,
       to: { fileName: doc.fileName, sizeBytes: doc.sizeBytes },
     });
 

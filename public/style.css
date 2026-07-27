@@ -6224,6 +6224,47 @@ button.fp-edit {
     padding: 0.12rem 0.45rem;
 }
 
+/* ── "Proposal or presentation": choosing which one is being uploaded ──
+   Two chips, nothing preselected. The kind is not a detail of the upload —
+   it IS the upload, and a default here would quietly file half the
+   presentations as proposals. */
+.th-pick {
+    display: flex;
+    gap: 0.4rem;
+    margin-bottom: 0.55rem;
+    flex-wrap: wrap;
+}
+.th-pick-btn {
+    font: inherit;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    padding: 0.36rem 0.8rem;
+    border-radius: 999px;
+    color: var(--text-secondary);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    cursor: pointer;
+    transition: background 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.th-pick-btn:hover { background: rgba(255, 255, 255, 0.09); color: var(--text-primary); }
+.th-pick-btn.is-on {
+    color: var(--accent-light, #a5f3fc);
+    background: rgba(34, 211, 238, 0.14);
+    border-color: rgba(34, 211, 238, 0.5);
+}
+.th-pick-btn svg { width: 14px; height: 14px; display: block; }
+.th-pick-icon { display: inline-flex; }
+/* Clicking the locked drop zone points back up here. */
+.th-pick.is-flash { animation: thPickFlash 0.9s ease; }
+@keyframes thPickFlash {
+    0%, 100% { transform: none; }
+    20%, 60% { transform: translateX(-3px); }
+    40%, 80% { transform: translateX(3px); }
+}
+
 /* ── Drop zone ──────────────────────────────────────────────────────── */
 .th-drop {
     border: 1.5px dashed rgba(34, 211, 238, 0.3);
@@ -6245,6 +6286,27 @@ button.fp-edit {
     background: rgba(34, 211, 238, 0.12);
 }
 .th-drop.is-busy { pointer-events: none; opacity: 0.55; }
+/* Waiting on a kind. Still clickable — the click is what explains why nothing
+   opened — but it stops reading as an invitation. */
+.th-drop.is-locked {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.02);
+}
+.th-drop.is-locked .th-drop-icon { color: var(--text-muted); }
+.th-drop.is-locked .th-browse {
+    color: var(--text-muted);
+    background: rgba(255, 255, 255, 0.06);
+    box-shadow: none;
+}
+.th-drop.is-locked:hover { border-color: rgba(255, 255, 255, 0.22); background: rgba(255, 255, 255, 0.04); }
+.th-drop.is-locked:hover .th-browse { transform: none; box-shadow: none; }
+
+.th-replace-note {
+    margin: 0 0 0.5rem;
+    font-size: 0.76rem;
+    color: var(--text-muted);
+}
+.th-replace-note strong { color: var(--text-secondary); font-weight: 600; }
 .th-drop-icon {
     display: inline-flex;
     color: var(--accent, #22d3ee);
@@ -6475,13 +6537,15 @@ button.fp-edit {
     border-color: rgba(34, 211, 238, 0.55);
     transform: translateY(-1px);
 }
-/* The proposal is the quieter of the two — it should never out-shout the book. */
-.project-book-chip.is-proposal {
+/* The extras are the quieter ones — they should never out-shout the book. */
+.project-book-chip.is-proposal,
+.project-book-chip.is-presentation {
     color: #cbd5f5;
     background: rgba(148, 163, 184, 0.12);
     border-color: rgba(148, 163, 184, 0.3);
 }
-.project-book-chip.is-proposal:hover {
+.project-book-chip.is-proposal:hover,
+.project-book-chip.is-presentation:hover {
     background: rgba(148, 163, 184, 0.22);
     border-color: rgba(148, 163, 184, 0.5);
 }

@@ -127,6 +127,55 @@ describe("projects", () => {
       })
     );
   });
+
+  // proposal and presentation ride the same pipeline as the book and need the
+  // same guard. The presentation one is the newer field, and the case that
+  // matters most is a member ADDING one where the project has none: the rule
+  // compares against a missing key, not an existing map.
+  it("projects/{id}/proposal and /presentation reject a client write from a team member", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), {
+        ...projectFixture,
+        proposal: { status: "published", doi: "10.5281/zenodo.3" },
+        presentation: { status: "published", doi: "10.5281/zenodo.4" },
+      });
+    });
+    const member = testEnv.authenticatedContext("member-uid");
+    await assertFails(
+      updateDoc(doc(member.firestore(), "projects/v2x"), {
+        proposal: { status: "published", doi: "10.5281/zenodo.HIJACKED" },
+      })
+    );
+    await assertFails(
+      updateDoc(doc(member.firestore(), "projects/v2x"), {
+        presentation: { status: "published", doi: "10.5281/zenodo.HIJACKED" },
+      })
+    );
+  });
+
+  it("a team member cannot invent a presentation on a project that has none", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), projectFixture);
+    });
+    const member = testEnv.authenticatedContext("member-uid");
+    await assertFails(
+      updateDoc(doc(member.firestore(), "projects/v2x"), {
+        presentation: { status: "published", doi: "10.5281/zenodo.FORGED" },
+      })
+    );
+  });
+
+  it("the admin may write presentation", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), projectFixture);
+    });
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertSucceeds(
+      updateDoc(doc(admin.firestore(), "projects/v2x"), {
+        presentation: { status: "published", doi: "10.5281/zenodo.5" },
+      })
+    );
+  });
 });
 
 describe("students — self-claim", () => {

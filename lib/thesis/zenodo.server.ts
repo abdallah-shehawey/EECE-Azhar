@@ -10,6 +10,7 @@ import "server-only";
 // added. env.zenodo.sandbox routes to sandbox.zenodo.org while testing;
 // flipping it to production is permanent for anything published after.
 import { env } from "@/lib/env.server";
+import { KIND_META, type ThesisKind } from "./constants";
 import type { Project, ProjectDocument } from "@/lib/schema";
 
 function site(): string {
@@ -59,9 +60,8 @@ const LICENSE_ID: Record<string, string> = {
   "All rights reserved": "other-closed",
 };
 
-const PUBLICATION_TYPE: Record<string, string> = { thesis: "thesis", proposal: "proposal" };
-
-function buildMetadata(project: Project, doc: ProjectDocument, kind: "thesis" | "proposal") {
+function buildMetadata(project: Project, doc: ProjectDocument, kind: ThesisKind) {
+  const meta = KIND_META[kind];
   const creators = project.team
     .map((m) => m.name.trim())
     .filter(Boolean)
@@ -75,15 +75,16 @@ function buildMetadata(project: Project, doc: ProjectDocument, kind: "thesis" | 
 
   return {
     metadata: {
-      upload_type: "publication",
-      publication_type: PUBLICATION_TYPE[kind] ?? "thesis",
-      title: kind === "proposal" ? `${project.name} — Project proposal` : project.name,
+      // Spread rather than two fixed keys: a presentation carries no
+      // publication_type at all, and sending an undefined one is an error.
+      ...meta.zenodo,
+      title: `${project.name}${meta.titleSuffix}`,
       description: (
-        (kind === "proposal" ? "Project proposal. " : "") +
+        meta.descPrefix +
         (project.description || "Final year project, Faculty of Engineering, Al-Azhar University.")
       ).slice(0, 4000),
       creators,
-      keywords: ["final year project", "graduation project", kind === "proposal" ? "proposal" : "thesis", project.department, ...(project.tracks ?? [])].filter(Boolean),
+      keywords: ["final year project", "graduation project", meta.keyword, project.department, ...(project.tracks ?? [])].filter(Boolean),
       // "closed" would make the file unreadable, defeating archival; the
       // licence governs reuse, not visibility, so even "all rights reserved" ships open-access.
       access_right: "open",
@@ -108,7 +109,7 @@ export interface ZenodoPublishResult {
 export async function publishToZenodo(params: {
   project: Project;
   doc: ProjectDocument;
-  kind: "thesis" | "proposal";
+  kind: ThesisKind;
   stream: ReadableStream;
   size: number;
 }): Promise<ZenodoPublishResult> {

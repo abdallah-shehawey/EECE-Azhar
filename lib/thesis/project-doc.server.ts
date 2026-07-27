@@ -1,5 +1,7 @@
 import "server-only";
 
+import { FieldValue } from "firebase-admin/firestore";
+
 import { adminDb } from "@/lib/firebase/admin";
 import type { Project, ProjectAuditAction, ProjectDocument } from "@/lib/schema";
 import type { ThesisKind } from "./constants";
@@ -30,6 +32,17 @@ export async function setProjectDoc(projectId: string, kind: ThesisKind, doc: Pr
     .collection("projects")
     .doc(projectId)
     .update({ [kind]: doc, updatedAt: Date.now() });
+}
+
+/** Drop the {kind} map entirely — the project goes back to never having had
+ * that document. Deleting the field rather than blanking it is what lets the
+ * "Proposal or presentation" slot offer that kind again: an empty map with a
+ * leftover `error` still reads as a document the team once had. */
+export async function deleteProjectDoc(projectId: string, kind: ThesisKind): Promise<void> {
+  await adminDb
+    .collection("projects")
+    .doc(projectId)
+    .update({ [kind]: FieldValue.delete(), updatedAt: Date.now() });
 }
 
 /** Failures here must never fail the caller's operation — the work is

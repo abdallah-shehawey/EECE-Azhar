@@ -12,6 +12,7 @@ import "server-only";
 // — there is no signed-URL equivalent, which is exactly why this call can
 // never be made from a browser.
 import { env } from "@/lib/env.server";
+import { KIND_META, type ThesisKind } from "./constants";
 import type { Project, ProjectDocument } from "@/lib/schema";
 
 const IA_S3 = "https://s3.us.archive.org";
@@ -45,11 +46,11 @@ async function identifierExists(id: string): Promise<boolean> {
   }
 }
 
-async function buildIdentifier(project: Project, projectId: string, kind: "thesis" | "proposal"): Promise<string> {
-  // The proposal gets its own identifier suffix — IA identifiers are
-  // permanent and unique, so without it a proposal would collide with the
-  // book's item and land as a second file inside it.
-  const suffix = kind === "proposal" ? "-proposal" : "";
+async function buildIdentifier(project: Project, projectId: string, kind: ThesisKind): Promise<string> {
+  // Every document but the book gets its own identifier suffix — IA
+  // identifiers are permanent and unique, so without it a proposal would
+  // collide with the book's item and land as a second file inside it.
+  const suffix = KIND_META[kind].iaSuffix;
   const base =
     `azhar-eece-${slugify(project.classYear || "2026")}-${slugify(project.name || projectId)}`
       .slice(0, 80 - suffix.length)
@@ -88,11 +89,12 @@ export async function publishToArchive(params: {
   project: Project;
   projectId: string;
   doc: ProjectDocument;
-  kind: "thesis" | "proposal";
+  kind: ThesisKind;
   stream: ReadableStream;
   size: number;
 }): Promise<ArchivePublishResult> {
   const { project, projectId, doc, kind, stream, size } = params;
+  const meta = KIND_META[kind];
   const identifier = await buildIdentifier(project, projectId, kind);
   const fileName = (doc.fileName ?? "thesis.pdf").replace(/[^\w.\- ]+/g, "_").replace(/\s+/g, "_");
   const creators = project.team.map((m) => m.name.trim()).filter(Boolean);
@@ -112,11 +114,11 @@ export async function publishToArchive(params: {
     const v = metaHeader(value);
     if (v) headers[name] = v;
   };
-  put("x-archive-meta-title", kind === "proposal" ? `${project.name} - Project proposal` : project.name);
+  put("x-archive-meta-title", `${project.name}${meta.iaTitleSuffix}`);
   put("x-archive-meta-description", (project.description ?? "").slice(0, 900));
   put(
     "x-archive-meta-subject",
-    ["graduation project", kind === "proposal" ? "proposal" : "thesis", project.department, ...(project.tracks ?? [])]
+    ["graduation project", meta.keyword, project.department, ...(project.tracks ?? [])]
       .filter(Boolean)
       .join(";")
   );

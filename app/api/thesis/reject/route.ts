@@ -68,7 +68,7 @@ export async function POST(request: Request) {
 
   await appendProjectAudit(projectId, {
     uid: user.uid,
-    action: kind === "thesis" ? "thesis-reject" : "proposal-reject",
+    action: `${kind}-reject`,
     to: { reason: String(reason || "rejected").slice(0, 200) },
   });
 
