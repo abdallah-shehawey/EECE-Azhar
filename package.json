@@ -11,6 +11,7 @@
     "seed": "tsx scripts/seed.ts",
     "seed:scale": "tsx scripts/seed.ts --scale=5000",
     "rules:test": "firebase emulators:exec --only firestore \"vitest run rules\"",
+    "rules:publish": "tsx scripts/publish-rules.ts",
     "migrate:rtdb-to-firestore": "tsx scripts/migrate-rtdb-to-firestore.ts",
     "deploy:indexes": "tsx scripts/deploy-indexes.ts",
     "publish:all": "tsx scripts/publish.ts --scope=all",
