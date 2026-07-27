@@ -1465,7 +1465,12 @@ function _renderFullProfileSync(student, opts = {}) {
   // Names are never a membership signal: they aren't unique, and matching on
   // one would show another team's project on the wrong person's profile.
   const viewerUid = student.ownerUid || "";
-  const viewerKey = student._key || "";
+  // The student-card id, whatever shape the record arrived in: `_key`/`id` on a
+  // shard card or an enriched record, `claimKey` on the signed-in user's own
+  // /profiles-derived copy (portal.js profileToStudent). Reading only `_key`
+  // meant the owner's own "My profile" view had no id to match on, so their
+  // project was invisible to them alone.
+  const viewerKey = student._key || student.id || student.claimKey || "";
   const projects = (GRADUATION_PROJECTS || []).filter((p) => {
     // Truthy, not === true: a self-stamped membership briefly holds the team
     // entry key (portal.js ensureProjectMembership) before becoming true.

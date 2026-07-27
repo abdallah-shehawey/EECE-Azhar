@@ -934,16 +934,20 @@ function renderMyProjects() {
   // entry carrying this account's uid / this user's linked card key. Names
   // are never a membership signal (they aren't unique).
   const myUid = currentUser ? currentUser.uid : "";
-  const myKey = (myProfile && myProfile.claimKey) || "";
+  const myKey = (myProfile && (myProfile.claimKey || myProfile._key || myProfile.id)) || "";
+  // Team entries carry the card id as `studentId` now; `key` is the RTDB-era
+  // name for the same thing (window.memberStudentId reads either).
+  const teamKeyOf = window.memberStudentId || ((m) => (m && (m.studentId || m.key)) || "");
   const projects = Array.isArray(window.GRADUATION_PROJECTS) ? window.GRADUATION_PROJECTS : [];
   const found = projects.filter((p) => {
     // Truthy, not === true: a self-stamped membership briefly holds the team
     // entry key (see ensureProjectMembership) before it's normalised to true.
     if (myUid && p.memberUids && p.memberUids[myUid]) return true;
+    if (myKey && Array.isArray(p.memberStudentIds) && p.memberStudentIds.includes(myKey)) return true;
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
     return team.some((m) =>
       (m.uid && myUid && m.uid === myUid) ||
-      (m.key && myKey && m.key === myKey));
+      (teamKeyOf(m) && myKey && teamKeyOf(m) === myKey));
   });
   if (!found.length) { wrap.style.display = "none"; return; }
   wrap.style.display = "";
@@ -965,8 +969,25 @@ function renderMyProjects() {
  */
 function profileToStudent(p) {
   if (!p) return null;
+  // Prefer the record the rest of the app already shares (same object identity
+  // as the yearbook grid's), so "My profile" and /profile/<id> render from ONE
+  // shape. myProfile is a standalone copy of the Firestore doc: it carries the
+  // student-card id as `claimKey`, not as `_key`/`id`, and script.js keys the
+  // graduation-project membership test on the card id (project team[].studentId)
+  // — so a keyless copy made the owner's own profile look project-less while
+  // everyone else's view of that same profile showed the project.
+  const cardId = p._key || p.id || p.claimKey || "";
+  // Overlay onto the shared yearbook record when there is one: it may already
+  // be enriched (skips a Firestore read) and carries the fields the shard adds
+  // (slug/gender/classYear). myProfile's own values still win — it IS the doc.
+  const shared = cardId && Array.isArray(window.STUDENTS)
+    ? window.STUDENTS.find((s) => s && (s._key === cardId || s.id === cardId))
+    : null;
   return {
+    ...(shared || {}),
     ...p,
+    _key: cardId,
+    id: cardId,
     tracks: p.tracks || [],
     skills: p.skills || [],
     social: p.social || {},
