@@ -1684,18 +1684,51 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 
     .students-grid {
         grid-template-columns: repeat(2, 1fr);
-        gap: 12px;
+        gap: 10px;
+    }
+
+    /* ── Compact cards on phones ── */
+    .student-card {
+        padding: 18px 12px 16px;
+        gap: 8px;
+        border-radius: 16px;
+        contain-intrinsic-size: 0 280px;
     }
 
     .student-photo,
     .student-avatar,
     .student-photo-wrap {
-        width: 85px;
-        height: 85px;
+        width: 70px;
+        height: 70px;
     }
 
     .student-avatar {
-        font-size: 1.8rem;
+        font-size: 1.5rem;
+    }
+
+    .student-name {
+        font-size: 13px;
+        line-height: 1.25;
+    }
+
+    .student-uni {
+        font-size: 0.68rem;
+        margin-top: -4px;
+    }
+
+    /* Smaller track badges on phone */
+    .student-track {
+        font-size: 10px;
+        padding: 2px 8px;
+        line-height: 1.5;
+    }
+
+    .student-card .student-track-container {
+        --track-row-h: 21px;
+        /* 3 rows on mobile — the card is tall (grid-auto-rows:1fr), so use the
+           space for badges instead of leaving empty air + "+N more". */
+        max-height: calc(var(--track-row-h) * 3 + 4px * 2);
+        gap: 4px;
     }
 
     .yearbook-title {

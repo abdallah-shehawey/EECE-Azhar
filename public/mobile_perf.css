@@ -192,10 +192,10 @@ html {
 
 /* ── 14. Student card — social icons always in one row ── */
 .social-btn {
-    width: 30px;
-    height: 30px;
-    min-width: 30px;
-    min-height: 30px;
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
 }
 
 .student-card .social-links {
@@ -204,8 +204,17 @@ html {
 }
 
 .student-card .social-icon {
-    width: 15px;
-    height: 15px;
+    width: 14px;
+    height: 14px;
+}
+
+/* Scale gender badge down for the smaller mobile photo */
+.student-gender-badge {
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+    bottom: 2px;
+    right: 2px;
 }
 
 /* ── 15. Project tabs — always scrollable, no text wrap ── */

@@ -2412,7 +2412,10 @@ function renderYearbook(list = campusStudents(), animate = true) {
 // may override the font). Cards are content-visibility:auto, so an off-screen
 // card's badges have no layout to read — the measuring happens in one shared
 // off-screen probe that carries the same classes and the same width instead.
-const TRACK_ROWS = 2;
+/** On phone cards (≤ 480 px) the card is taller than its content because of
+ *  grid-auto-rows:1fr — allow 3 rows of badges so the tracks fill the space
+ *  instead of hiding behind "+N more" with empty air below. */
+function getTrackRows() { return window.innerWidth <= 480 ? 3 : 2; }
 let _trackProbe = null;
 
 function trackProbeEl(width) {
@@ -2442,7 +2445,7 @@ function trackBadgesFit(probe, shown, hiddenCount) {
   // IS the number of rows the flex container wrapped them into.
   const rows = new Set();
   for (const el of probe.children) rows.add(el.offsetTop);
-  return rows.size <= TRACK_ROWS;
+  return rows.size <= getTrackRows();
 }
 
 /** Fill one card's badge row with as many tracks as fit, then a "+N more" chip. */
