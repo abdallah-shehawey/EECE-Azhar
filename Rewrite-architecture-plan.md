@@ -562,7 +562,7 @@ the address over (§9.1) or just send people the new link.
 | **3** | Public read path: routes, gender scoping, the grid, multi-select filter with counts from the manifest, client-side search, lazy `search/{gender}.json`. Zero Firestore reads — enforced by phase 2's check. |
 | **4** | Detail pages: `/profile/[id]` and `/project/[id]` on ISR, per-page OG tags and titles, deep links, back-navigation behaviour. |
 | **5** | Auth, the submission portal, `pending`, admin approvals, the image pipeline (§5.3). Approvals trigger republish. |
-| **6** | Project editor, gender/department/year-scoped member picker with the two admin override toggles, `projectAudit`. |
+| **6** | Project editor, gender/department/year-scoped member picker (all three hard-locked, no override toggles), `projectAudit`. |
 | **7** | Thesis upload — folds in `THESIS_UPLOAD_SPEC.md` unchanged: presigned PUT to R2 staging, `commit`, admin approval, Zenodo, IA mirror. |
 | **8** | Copy rewrite and branding per §8 of the scope spec, sitemap, SEO. **`seed:scale` to 5,000 records, budget re-verified against it, and a real load test:** 500 concurrent cold loads of the yearbook, plus a simulated batch of 1,000 approvals with the Firestore read count measured before and after. Numbers on paper do not count. |
 | **9** | Cutover (§9.1). |

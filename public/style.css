@@ -6118,12 +6118,6 @@ button.fp-edit {
     font-weight: 600;
 }
 
-.pe-overrides { display: flex; flex-wrap: wrap; gap: 0.9rem; margin: 0 0 0.5rem; }
-.pe-override {
-    display: inline-flex; align-items: center; gap: 0.35rem;
-    font-size: 0.78rem; color: var(--text-secondary); cursor: pointer;
-}
-
 /* A member the scope no longer covers is flagged, never dropped — deleting
    someone from a team as a side effect of an edit is data loss. */
 .pe-member.is-off-scope { border-color: rgba(251, 191, 36, 0.45); }

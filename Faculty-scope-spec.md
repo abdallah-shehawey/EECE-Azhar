@@ -220,19 +220,19 @@ It must now be scoped.
 | Dimension | Behaviour |
 |---|---|
 | `gender` | **Hard lock.** Never overridable, no toggle, not even for the admin. Boys and girls are separate faculties; a mixed team is not a real thing. |
-| `classYear` | Filtered by default, with an admin-only **"Show all years"** toggle. |
-| `department` | Filtered by default, with an admin-only **"Show all departments"** toggle. |
+| `classYear` | **Hard lock.** A team is one class year. |
+| `department` | **Hard lock.** A team is one department. |
 
-The two toggles are not padding. A student who repeated a year, or a genuinely
-cross-department project (common in large civil/architecture work), will otherwise force
-you into the database console by hand the first time it happens. The toggle is off by
-default, it is visible only to the admin, and when it is on the picker shows each
-candidate's department and year on their row so a wrong pick is obvious.
+All three are locked and there is **no override toggle** — the earlier design had
+admin-only "show all class years" / "show all departments" escape hatches, and they were
+removed: a graduation team is by definition one campus, one department, one class year, so
+a picker that can reach outside that cohort only ever offers a wrong pick. A genuine
+exception belongs in the database console, not in a toggle that is one stray click away
+from putting the wrong student on a project.
 
-**Implementation note:** the candidate pool for the default (un-toggled) case is exactly
-one static shard — `index/{project.gender}/{project.classYear}/{project.department}.json`
-(§6). The picker therefore needs **zero database reads**. The "show all" case fetches the
-shards listed under that gender+year in the manifest, in parallel.
+**Implementation note:** the candidate pool is exactly one static shard —
+`index/{project.gender}/{project.classYear}/{project.department}.json` (§6). The picker
+therefore needs **zero database reads**.
 
 ---
 
@@ -400,7 +400,7 @@ baked into the template. That distinction is the entire section.
 | **2** | Gender audit + full migration, dry-run reviewed and committed. Records now carry department ids and project gender. Site reads the new fields. |
 | **3** | Gender as a route scope (`/yearbook/boys`). Forms read the department list from the manifest. `university` / `faculty` gone from the UI. |
 | **4** | Filter rework: multi-select department + class year, gender-scoped options, counts from the manifest, state in the URL. Index shards live; the grid stops touching the database. |
-| **5** | Project `gender` in the create/edit form + member-picker scoping + the two admin override toggles. |
+| **5** | Project `gender` in the create/edit form + member-picker scoping (campus/department/class year all hard-locked, no override toggles). |
 | **6** | Full copy rewrite to faculty-wide positioning (§8), product rename, per-scope titles and OG tags, domain. |
 
 ---

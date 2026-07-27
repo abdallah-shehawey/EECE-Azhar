@@ -3098,15 +3098,9 @@ function openProjectEditor(project, opts = {}) {
 
         <label class="field-label" style="margin-top:0.6rem;">Add a member (from the yearbook)</label>
         <!-- Faculty-scope-spec.md §5: the candidate pool is exactly the project's
-             own cohort — same campus (hard lock), same class year, same
-             department. The two override toggles exist because a repeat year and
-             a genuinely cross-department project are both real; they are
-             admin-only, off by default, and they never relax the campus. -->
+             own cohort — same campus, same class year, same department. All
+             three are a hard lock; there is no override to widen the pool. -->
         <div class="pe-scope-note" hidden></div>
-        <div class="pe-overrides" hidden>
-          <label class="pe-override"><input type="checkbox" class="pe-all-years"> Show all class years</label>
-          <label class="pe-override"><input type="checkbox" class="pe-all-depts"> Show all departments</label>
-        </div>
         <input type="search" class="field-input pe-search" placeholder="Search students by name…" autocomplete="off" />
         <div class="pe-results admin-picker-list"></div>
       </div>
@@ -3136,9 +3130,6 @@ function openProjectEditor(project, opts = {}) {
   const searchEl = overlay.querySelector(".pe-search");
   const resultsEl = overlay.querySelector(".pe-results");
   const scopeNoteEl = overlay.querySelector(".pe-scope-note");
-  const overridesEl = overlay.querySelector(".pe-overrides");
-  const allYearsEl = overlay.querySelector(".pe-all-years");
-  const allDeptsEl = overlay.querySelector(".pe-all-depts");
   const genderEl = overlay.querySelector(".pe-gender");
   const statusEl = overlay.querySelector(".pe-status");
   const trackSelEl = overlay.querySelector(".pe-tracks-selected");
@@ -3221,18 +3212,16 @@ function openProjectEditor(project, opts = {}) {
   });
   const CAMPUS_LABEL = { male: "Boys", female: "Girls" };
 
-  // Faculty-scope-spec.md §5. Gender is a HARD lock — never overridable, not
-  // even for the admin: boys and girls are separate faculties and a mixed team
-  // is not a real thing. Class year and department are filtered by default with
-  // an admin-only override each.
+  // Faculty-scope-spec.md §5. Gender, class year and department are ALL a hard
+  // lock — never overridable, not even for the admin: boys and girls are
+  // separate faculties and a mixed team is not a real thing, and a project's
+  // team is exactly one department and one class year.
   const candidatePool = () => {
     const { gender, department, classYear } = currentScope();
-    const anyYear = !!(isAdmin && allYearsEl && allYearsEl.checked);
-    const anyDept = !!(isAdmin && allDeptsEl && allDeptsEl.checked);
     return getStudents().filter((s) => {
       if (s.gender !== gender) return false;
-      if (!anyYear && String(s.classYear || "") !== String(classYear)) return false;
-      if (!anyDept && String(s.department || "") !== String(department)) return false;
+      if (String(s.classYear || "") !== String(classYear)) return false;
+      if (String(s.department || "") !== String(department)) return false;
       return true;
     });
   };
@@ -3250,7 +3239,6 @@ function openProjectEditor(project, opts = {}) {
   };
 
   const updateScopeNote = () => {
-    if (overridesEl) overridesEl.hidden = !isAdmin;
     const missing = missingScope();
     const { gender, department, classYear } = currentScope();
     if (!scopeNoteEl) return;
@@ -3265,11 +3253,7 @@ function openProjectEditor(project, opts = {}) {
       return;
     }
     if (searchEl) searchEl.disabled = false;
-    const anyYear = !!(isAdmin && allYearsEl && allYearsEl.checked);
-    const anyDept = !!(isAdmin && allDeptsEl && allDeptsEl.checked);
-    const bits = [CAMPUS_LABEL[gender] || gender];
-    bits.push(anyDept ? "any department" : (deptName(department) || department));
-    bits.push(anyYear ? "any class year" : `class of ${classYear}`);
+    const bits = [CAMPUS_LABEL[gender] || gender, deptName(department) || department, `class of ${classYear}`];
     scopeNoteEl.hidden = false;
     scopeNoteEl.className = "pe-scope-note";
     scopeNoteEl.textContent = `Searching ${bits.join(" · ")} — ${candidatePool().length} student${candidatePool().length === 1 ? "" : "s"}.`;
@@ -3306,24 +3290,17 @@ function openProjectEditor(project, opts = {}) {
     const allOnTeam = matches.length > 0 && rows.length === 0;
     const outOfScope = !matches.length &&
       students.filter((s) => s.name && foldName(s.name).includes(nq) && s.gender === currentScope().gender).length;
-    // With an override on, the row shows the candidate's own department + year so
-    // a wrong pick is obvious (§5).
-    const showMeta = !!(isAdmin && ((allYearsEl && allYearsEl.checked) || (allDeptsEl && allDeptsEl.checked)));
     resultsEl.innerHTML = rows.map((s, i) => `<button type="button" class="admin-picker-row" data-i="${i}">
       ${avatarHtml(s, s.name)}
       <span class="admin-picker-meta">
         <span class="admin-picker-name">${esc(s.name)}</span>
-        <span class="admin-picker-dept">${esc(showMeta
-          ? [deptName(s.department) || s.department, s.classYear ? "Class of " + s.classYear : ""].filter(Boolean).join(" · ")
-          : (deptName(s.department) || s.department || ""))}</span>
+        <span class="admin-picker-dept">${esc(deptName(s.department) || s.department || "")}</span>
       </span>
     </button>`).join("")
       || `<p class="admin-picker-empty">${
            !students.length ? "Loading the yearbook…"
            : allOnTeam ? "Already on the team."
-           : outOfScope ? (isAdmin
-               ? "Nobody by that name in this cohort. Tick “show all class years” or “show all departments” if they're from another one."
-               : "Nobody by that name in this project's cohort. Ask an admin if they're from another department or class year.")
+           : outOfScope ? "Nobody by that name in this project's cohort — they're from another department or class year."
            : "No student in this cohort matches that name."
          }</p>`;
     resultsEl.querySelectorAll(".admin-picker-row").forEach((btn) => btn.addEventListener("click", () => {
@@ -3461,8 +3438,6 @@ function openProjectEditor(project, opts = {}) {
     const el = $(id);
     if (el) el.addEventListener(el.tagName === "SELECT" ? "change" : "input", onScopeChange);
   });
-  if (allYearsEl) allYearsEl.addEventListener("change", onScopeChange);
-  if (allDeptsEl) allDeptsEl.addEventListener("change", onScopeChange);
   updateScopeNote();
 
   renderTeam();
