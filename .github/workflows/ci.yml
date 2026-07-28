@@ -39,25 +39,45 @@ jobs:
       - name: Unit tests
         run: npm test
 
-      # firebase-tools starts the Firestore emulator as a Java process.
+      # firebase-tools starts the Firestore emulator as a Java process, and
+      # since v14 it refuses to run on anything below JDK 21 ("firebase-tools no
+      # longer supports Java version before 21"). Pinning 17 here passed
+      # locally — the dev machine has a newer JDK — and failed only on CI.
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: 21
 
       - name: Firestore rules tests
         run: npm run rules:test
 
+      # lib/firebase/admin.ts calls cert() at MODULE scope, and `next build`
+      # imports every route to collect page data — so the build needs a private
+      # key that actually parses, not a placeholder. A hand-written stub
+      # ("-----BEGIN PRIVATE KEY-----\nMIIB\n-----END…") gets as far as OpenSSL
+      # and dies there with `app/invalid-credential`, failing the build.
+      #
+      # Generated per run instead of committed: nothing here is secret (it is
+      # printed into a public log's env and thrown away), and a real-looking PEM
+      # sitting in a tracked workflow file is a trap for the next reader. It is
+      # never authenticated with — cert() only parses it.
+      - name: Generate a throwaway key so the build can initialise firebase-admin
+        run: |
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$RUNNER_TEMP/ci-key.pem"
+          {
+            echo 'FIREBASE_PRIVATE_KEY<<CI_KEY_EOF'
+            cat "$RUNNER_TEMP/ci-key.pem"
+            echo 'CI_KEY_EOF'
+          } >> "$GITHUB_ENV"
+
       # Deliberately last: it is the slowest step, and a failure here is far
       # less likely than one above. Dummy env vars because lib/env.server.ts
-      # throws on any missing key at import time and `next build` imports every
-      # route — these values are never dialled out to, the build only needs
-      # them to exist. FIREBASE_PRIVATE_KEY must still parse as a PEM block.
+      # throws on any missing key at import time — these values are never
+      # dialled out to, the build only needs them to exist.
       - name: Build
         env:
           FIREBASE_PROJECT_ID: ci-placeholder
           FIREBASE_CLIENT_EMAIL: ci@example.invalid
-          FIREBASE_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n"
           CLOUDFLARE_ACCOUNT_ID: ci-placeholder
           R2_ACCESS_KEY_ID: ci-placeholder
           R2_SECRET_ACCESS_KEY: ci-placeholder
