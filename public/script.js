@@ -1589,13 +1589,12 @@ function _renderFullProfileSync(student, opts = {}) {
       const icon = `<span class="fp-proj-icon cat-${catKey}">${categoryIcon(p.category).html}</span>`;
       const catLabel = CAT_LABELS[p.category] || p.category || "Project";
       // Any team member (or admin) may edit the project — shared ownership.
-      // Edit rights mirror the write rules: the caller's uid must be in the
-      // project's memberUids. A name is never enough — display names are
-      // self-chosen, so a name match would offer an Edit button whose save
-      // the rules then reject. The admin sees Edit on EVERY project, from any
-      // profile — members only on their own profile's copy.
-      const viewerIsMember = !!(window.__myUid && p.memberUids && p.memberUids[window.__myUid]);
-      const canEdit = (isOwnerViewing && viewerIsMember) || window.__isAdmin;
+      // viewerCanEditProject mirrors the write rules (uid in memberUids); a
+      // name is never enough, since display names are self-chosen and a name
+      // match would offer an Edit button whose save the rules then reject.
+      // The admin sees Edit on EVERY project, from any profile — members only
+      // on their own profile's copy.
+      const canEdit = window.__isAdmin || (isOwnerViewing && viewerCanEditProject(p));
       const editBtn = canEdit
         ? `<button type="button" class="fp-proj-edit" data-proj-key="${esc(p._key || "")}">✎ Edit project</button>`
         : "";
@@ -3879,8 +3878,7 @@ function projectHistoryHtml(log) {
 function openProjectDetailModal(project, sortedTeam, opts = {}) {
   _renderProjectDetailSync(project, sortedTeam, opts);
 
-  const canEdit = !!window.__isAdmin ||
-    !!(window.__myUid && project.memberUids && project.memberUids[window.__myUid]);
+  const canEdit = viewerCanEditProject(project);
   if (canEdit && !project._enriched && typeof window.fetchProjectDoc === "function" && project._key) {
     window.fetchProjectDoc(project._key).then((full) => {
       if (!full) return;
@@ -3980,8 +3978,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
 
   // Edit button: mirrors the profile GP-tab rights and the write rules — the
   // admin on every project, a member (uid in memberUids) on their own.
-  const canEditProject = !!window.__isAdmin ||
-    !!(window.__myUid && project.memberUids && project.memberUids[window.__myUid]);
+  const canEditProject = viewerCanEditProject(project);
   const editBtnHtml = canEditProject
     ? `<button type="button" class="pd-hist-btn pd-edit-btn">✎ Edit project</button>`
     : "";
@@ -4531,6 +4528,35 @@ function projectSlug(project) {
   return project ? slugify(project.name || project.title || "") : "";
 }
 
+// May the signed-in viewer edit this project? The one answer every surface
+// asks — the grid card, the detail modal, the profile's Graduation Project
+// tab — so they can never drift apart and offer Edit in one place and not
+// another.
+//
+// Cosmetic only. The real boundary is firestore.rules
+// (`request.auth.uid in resource.data.memberUids`) and the API's
+// requireProjectMember; this decides whether to DRAW the button.
+//
+// memberUids arrives on the R2 shard, which is a PUBLISHED PROJECTION rebuilt
+// on a schedule (once a day on Hobby). So a student who claimed their card
+// since the last publish is a member in Firestore — the rules and the API
+// both say yes — while the JSON this page is rendering from still predates
+// them, and they see their own project with no Edit button until the cron
+// happens to run. That is the "I registered and still can't edit" report, and
+// it hits every new student, not one of them.
+//
+// Hence the second clause: __myProjectId is the project their OWN claimed
+// student record points at, read from Firestore this page load (portal.js),
+// and confirmed by /api/projects/sync-membership — never from the shard. A
+// student's rights on their own project therefore never wait on a publish.
+function viewerCanEditProject(project) {
+  if (window.__isAdmin) return true;
+  if (!window.__myUid || !project) return false;
+  if (project.memberUids && project.memberUids[window.__myUid]) return true;
+  const key = project._key || project.id || "";
+  return !!(key && window.__myProjectId && key === window.__myProjectId);
+}
+
 function projectId(project) {
   if (!project) return "";
   const slug = projectSlug(project);
@@ -4999,6 +5025,14 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (_pendingProjectId && openProjectDeepLink(_pendingProjectId)) _pendingProjectId = null;
     });
   }
+
+  // The URL has been resolved to a view and the first history entry is seeded.
+  // Anything that wants to OPEN a different view on load (portal.js's first-run
+  // onboarding) has to wait for this — the routing above runs behind an
+  // `await loadDrivePhotos()`, so an early switchMode would be overwritten by
+  // switchMode(startMode) a moment later.
+  window.__routed = true;
+  window.dispatchEvent(new Event("eece:routed"));
 
   // Fetch fresh data from Firebase in the background — no blocking await.
   // On success it calls loadDrivePhotos + renderStats + re-renders active view.

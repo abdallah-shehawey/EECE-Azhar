@@ -17,7 +17,8 @@
     "publish:all": "tsx scripts/publish.ts --scope=all",
     "budget": "tsx scripts/budget-check.ts",
     "e2e": "tsx scripts/run-e2e.ts",
-    "doctor": "tsx scripts/doctor.ts"
+    "doctor": "tsx scripts/doctor.ts",
+    "no-profile-emails": "tsx scripts/list-no-profile-emails.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1095.0",

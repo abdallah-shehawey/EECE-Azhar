@@ -590,7 +590,25 @@ function popupIsHopeless() {
   return /FBAN|FBAV|Instagram|Line\/|Twitter|WebView|; wv\)/i.test(ua);
 }
 
+/* Remember that THIS auth state change came from someone deliberately pressing
+ * "Sign in" — as opposed to a session Firebase restored on a page load. The
+ * first-run onboarding below reads it to tell "just joined" from "came back".
+ * sessionStorage, not a variable, because the redirect path throws the page
+ * away and rebuilds it before the auth state lands. */
+const SIGNIN_INTENT_KEY = "eece-signin-intent";
+function markSignInIntent() {
+  try { sessionStorage.setItem(SIGNIN_INTENT_KEY, "1"); } catch (_) {}
+}
+function takeSignInIntent() {
+  try {
+    const v = sessionStorage.getItem(SIGNIN_INTENT_KEY);
+    sessionStorage.removeItem(SIGNIN_INTENT_KEY);
+    return v === "1";
+  } catch (_) { return false; }
+}
+
 async function login() {
+  markSignInIntent();
   if (popupIsHopeless()) {
     try {
       await signInWithRedirect(auth, provider);
@@ -675,6 +693,13 @@ onAuthStateChanged(auth, async (user) => {
   isAdmin = !!user && user.email === ADMIN_EMAIL;
   window.__isAdmin = isAdmin; // so script.js can render admin-only controls
   window.__myUid = user ? user.uid : null; // so script.js can show the owner's Edit on the full profile
+  // The one project this account is allowed to edit, taken from FIRESTORE (the
+  // student card's denormalized graduationProject, and/or sync-membership's
+  // answer) — never from the R2 shard. script.js's viewerCanEditProject falls
+  // back to it precisely because the shard's memberUids can be up to a publish
+  // cycle behind a student who just claimed their card. Cleared on every auth
+  // change so it can't leak across a sign-out.
+  window.__myProjectId = null;
   myProfile = null;
 
   // Reveal the resolved auth state IMMEDIATELY — before the (async) profile
@@ -694,6 +719,11 @@ onAuthStateChanged(auth, async (user) => {
   if (typeof window.applyFilters === "function" && document.body.dataset.mode === "yearbook") {
     window.applyFilters(false);
   }
+  // Set by any lookup below that could not answer "does this account have a
+  // card?" — a rules rejection, an offline read, a half-finished claim. The
+  // onboarding nudge treats "don't know" as "has one": pushing an existing
+  // student into a blank create form would have them submit a duplicate.
+  let cardLookupFailed = false;
   if (user) {
     // Load this account's profile pointer. The new schema's profiles/{uid}
     // is just {uid, studentId, isAdmin?} — the rich record lives on
@@ -717,11 +747,13 @@ onAuthStateChanged(auth, async (user) => {
           const ssnap = await getDoc(doc(db, "students", pointer.studentId));
           if (ssnap.exists()) {
             myProfile = { ...ssnap.data(), status: "live", email: user.email, uid: user.uid, claimKey: pointer.studentId };
+            setMyProjectId(ssnap.data());
           }
         }
       }
     } catch (e) {
       console.warn("Could not load profile:", e.message);
+      cardLookupFailed = true;
     }
     // No live profile? Maybe they have a PENDING submission. Load it so the
     // owner still sees their own pending data (form prefilled, "pending"
@@ -741,7 +773,10 @@ onAuthStateChanged(auth, async (user) => {
             myProfile = { ...p.payload, status: "pending", uid: user.uid, _pendingId: pendingDoc.id, createdAt: p.createdAt };
           }
         }
-      } catch (_) { /* pending read is owner/admin only; ignore otherwise */ }
+      } catch (_) {
+        /* pending read is owner/admin only; ignore otherwise */
+        cardLookupFailed = true; // an unreadable queue may already hold their submission
+      }
     }
     // No /profiles entry yet? If an existing yearbook card carries this user's
     // Gmail (assigned by the admin), adopt it SILENTLY as their live profile —
@@ -762,6 +797,7 @@ onAuthStateChanged(auth, async (user) => {
             console.warn("ownerUid stamp failed (are the latest rules published?):", e.message);
           }
           myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid, claimKey: cardDoc.id };
+          setMyProjectId(card);
           try {
             await setDoc(
               doc(db, "profiles", user.uid),
@@ -774,10 +810,12 @@ onAuthStateChanged(auth, async (user) => {
           } catch (e) {
             console.warn("Auto-link card failed:", e.message);
             myProfile = null; // nothing persisted — don't pretend they're linked
+            cardLookupFailed = true; // they DO have a card; only the link failed
           }
         }
       } catch (e) {
         console.warn("Self-claim lookup failed:", e.message);
+        cardLookupFailed = true;
       }
     }
     // Fire-and-forget: make sure this account's uid is stamped into its
@@ -821,7 +859,65 @@ onAuthStateChanged(auth, async (user) => {
   // separate "signed out then in" flash once we gate the UI on this flag.
   document.body.classList.add("auth-ready");
   document.body.classList.toggle("is-authed", !!user);
+
+  // Everything above knows whether this account has a card. If it doesn't,
+  // walk them into making one instead of leaving them on a page that looks
+  // finished. Signing out clears the once-per-session guard so the next
+  // account to sign in on this browser gets its own nudge.
+  const justSignedIn = takeSignInIntent();
+  if (!user) { try { sessionStorage.removeItem(ONBOARD_NUDGE_KEY); } catch (_) {} }
+  else afterInitialRoute(() => maybeOnboardNewAccount(user, { justSignedIn, cardLookupFailed }));
 });
+
+/* — First-run onboarding —
+ *
+ * Fifteen accounts signed in, saw a site that looked complete, and left without
+ * ever making a card: "Create your page" lived behind the account dropdown, so
+ * the one thing a new member has to do was the one thing nothing pointed at.
+ * Sign-in is the moment they're already thinking about themselves — open the
+ * create editor right there rather than hoping they find the menu.
+ *
+ * Deliberately NOT a trap. It is the ordinary create editor: Cancel leaves for
+ * the yearbook, and the guard below keeps it to once per browser session, so
+ * someone who wants to browse first can. A returning account with still no card
+ * gets nudged again next session — which is what pulls the fifteen back in.
+ */
+const ONBOARD_NUDGE_KEY = "eece-onboard-nudged";
+
+/** Run `fn` once the URL has been resolved to a view (see script.js). */
+function afterInitialRoute(fn) {
+  if (window.__routed) fn();
+  else window.addEventListener("eece:routed", fn, { once: true });
+}
+
+function maybeOnboardNewAccount(user, { justSignedIn, cardLookupFailed }) {
+  if (!user || myProfile || cardLookupFailed) return;
+  if (isAdmin) return;                    // the admin runs the site, not a card
+  if (typeof window.openCreateProfileInline !== "function") return;
+  // Don't hijack a shared link — /profile/<id>, /project/<key> and /student are
+  // someone else's page the visitor came here to read. They still get the nudge
+  // on their next visit to a normal view.
+  if (/^\/(profile|project|student)(\/|$)/.test(location.pathname)) return;
+  const mode = document.body.dataset.mode;
+  if (mode === "admin" || mode === "submit") return; // already on a form
+  // A deliberate sign-in always earns the nudge; a session Firebase merely
+  // restored gets one per browser session, so a refresh doesn't reopen it.
+  if (!justSignedIn) {
+    try { if (sessionStorage.getItem(ONBOARD_NUDGE_KEY) === user.uid) return; } catch (_) {}
+  }
+  try { sessionStorage.setItem(ONBOARD_NUDGE_KEY, user.uid); } catch (_) {}
+  window.openCreateProfileInline();
+}
+
+/** Remember which project this account owns a seat on, from a Firestore
+ *  student record. Only ever widens from null → an id: the two callers read
+ *  the same card by different routes (profile pointer vs. self-claim), and a
+ *  card with no denormalized graduationProject must not erase an id that
+ *  sync-membership already established. */
+function setMyProjectId(rec) {
+  const id = rec && rec.graduationProject && rec.graduationProject.id;
+  if (id) window.__myProjectId = id;
+}
 
 /**
  * Link a signed-in account into its graduation project: stamp the uid on the
@@ -841,8 +937,25 @@ async function ensureProjectMembership(user) {
       headers: await apiAuthHeaders(),
     });
     const data = await res.json().catch(() => null);
-    if (data && data.updated && typeof window.fetchFirebaseData === "function") {
-      window.fetchFirebaseData();
+    if (!data) return;
+    // The server just told us, from Firestore, which project this account is a
+    // member of — the most authoritative answer there is, and the one that
+    // covers a card whose graduationProject was never denormalized.
+    if (data.projectId) window.__myProjectId = data.projectId;
+    // `published: true` means the route rebuilt this cohort's shard inline, so
+    // a refetch now returns memberUids WITH this uid. Ask for it `fresh`: the
+    // manifest carries the rev the shard URLs are keyed on, and its 60s
+    // Cache-Control would otherwise hand back the pre-publish rev and refetch
+    // exactly the stale shard we are trying to get away from.
+    if (data.updated && typeof window.fetchFirebaseData === "function") {
+      window.fetchFirebaseData({ fresh: !!data.published });
+    }
+    // Whatever the shard says, the views already on screen were drawn before
+    // __myProjectId existed. Re-run them so the owner's Edit appears now
+    // instead of on their next navigation.
+    if (data.projectId) {
+      if (typeof window.refreshOpenProjectAuth === "function") window.refreshOpenProjectAuth();
+      if (typeof window.refreshOpenProfileAuth === "function") window.refreshOpenProfileAuth();
     }
   } catch (e) {
     console.warn("Project membership self-stamp failed:", e.message);

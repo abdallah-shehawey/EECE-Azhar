@@ -129,7 +129,8 @@ The chain that has to hold, in order:
 5. Their project's `team[]` contains their card's id, and it's in
    `memberStudentIds`.
 6. Their uid is in the project's `memberUids` — `/api/projects/sync-membership`
-   does this on every sign-in.
+   does this on every sign-in, then republishes that cohort's shard on the
+   spot so the button appears the same second (see §5).
 
 Common failures and the fix:
 
@@ -159,9 +160,25 @@ npm run rules:publish   # push firestore.rules — rules are NOT live until this
 npm run deploy:indexes  # push firestore.indexes.json
 ```
 
-An admin's own add/edit publishes its cohort inline, so it appears
-immediately. Everything else waits for the cron (once a day on Hobby) — or for
+Two things publish inline instead of waiting for the cron:
+
+- an admin's own add/edit, so their change appears immediately;
+- a student's **first sign-in that links them to their project**
+  (`/api/projects/sync-membership`). This one is not cosmetic. The public site
+  decides whether to draw "Edit project" from `memberUids` **in the shard**, so
+  a membership stamp that only reached Firestore used to leave the student
+  looking at their own project with no way in until the cron next ran — up to
+  a day. It fires at most once per account.
+
+Everything else waits for the cron (once a day on Hobby) — or for
 `publish:all`.
+
+Even so, a student's rights never *depend* on the shard being current: the
+site also trusts `window.__myProjectId`, which is their own card's project id
+read live from Firestore at sign-in (`portal.js`) and confirmed by
+sync-membership. `script.js`'s `viewerCanEditProject()` accepts either signal.
+The server-side gates (`firestore.rules`, `requireProjectMember`) are
+unchanged and remain the real boundary.
 
 **Run `npm run publish:all` after any change to `lib/publish/build.ts`**, or
 the shards keep the old shape and the site keeps rendering the old fields.
