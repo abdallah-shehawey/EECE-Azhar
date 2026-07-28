@@ -58,3 +58,4 @@ _*.html
 # Local admin tooling — contains student name→email mapping, never publish.
 scripts/set-student-emails.mjs
 scripts/assign-emails.js
+.email-preview/

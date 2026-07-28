@@ -31,112 +31,219 @@ export type NotifyPayload =
 
 /* ── The template ────────────────────────────────────────────────────────
  * Email is not the web: no external stylesheet, no <style> block that
- * survives Gmail, no flexbox, no CSS variables. Everything here is inline
- * styles on nested tables, which is the one layout that renders the same in
- * Gmail, Outlook, and Apple Mail.
+ * survives Gmail, no flexbox, no CSS variables, no web fonts. Everything
+ * here is inline styles on nested tables, which is the one layout that
+ * renders the same in Gmail, Outlook, and Apple Mail.
  *
  * Deliberately light-background: a dark card that inherits Gmail's dark mode
  * ends up dark-on-dark, and there is no media query that reliably fixes it
  * across clients. A white card with the site's cyan as the only accent reads
  * correctly in both modes.
  *
- * Every message is the same three parts — who did what (title), the detail
- * worth reading (body), and the one action that follows (button) — so
- * there's one template rather than three ad-hoc strings.
+ * Every message is the same four parts — how urgent it is (the pill), who did
+ * what (title), the detail worth reading (facts + body), and the one action
+ * that follows (button) — so there's one template rather than three ad-hoc
+ * strings.
+ *
+ * The one thing that varies by type is the accent. A profile waiting on a
+ * decision and a document that files itself are not the same message, and the
+ * admin reads these on a phone: the colour and the pill say which it is before
+ * a word is read.
  */
-const BG = "#f1f5f9";
+const BG = "#eef2f6";
 const CARD = "#ffffff";
-const INK = "#0f172a";
+const INK = "#0b1220";
+const BODY = "#334155";
 const MUTED = "#64748b";
-const LINE = "#e2e8f0";
-const ACCENT = "#0891b2";
+const LINE = "#e6ebf1";
+const SOFT = "#f8fafc";
+const BRAND = "#0891b2";
+
+interface Accent {
+  /** Strong version — button fill, pill text, rule under the header. */
+  solid: string;
+  /** Tint behind the pill. */
+  tint: string;
+  /** The gradient's far end, for the hairline at the top of the card. */
+  far: string;
+}
+
+const ACCENTS: Record<NotifyPayload["type"], Accent> = {
+  // Waiting on a human decision — the only one that is actually a request.
+  submission: { solid: "#b45309", tint: "#fef3c7", far: "#f59e0b" },
+  // Already handled itself; this is a receipt.
+  document: { solid: "#0e7490", tint: "#cffafe", far: "#22d3ee" },
+  // A person is waiting for a reply, from outside the site.
+  contact: { solid: "#4338ca", tint: "#e0e7ff", far: "#6366f1" },
+};
+
+const FONT =
+  "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif";
 
 interface Template {
   subject: string;
   preheader: string; // the grey line inboxes show next to the subject
   eyebrow: string;
   title: string;
-  bodyHtml: string;
+  intro?: string;
+  facts: [string, string][];
+  bodyHtml?: string;
   action?: { label: string; href: string };
   footnote?: string;
+  accent: Accent;
 }
 
-function button(label: string, href: string): string {
-  // A padded <a>, not a styled <button>: Outlook drops button styling but
-  // renders a link with padding correctly.
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:28px 0 4px;">
-    <tr><td style="border-radius:8px;background:${ACCENT};">
-      <a href="${esc(href)}" style="display:inline-block;padding:12px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;line-height:1;color:#ffffff;text-decoration:none;border-radius:8px;">${esc(label)}</a>
+/* A padded <a>, not a styled <button>: Outlook drops button styling. Outlook
+ * also ignores border-radius and padding on the <a> itself, so it gets a VML
+ * rounded rectangle instead and everyone else gets the real one. The width is
+ * estimated from the label because VML cannot size to its content. */
+function button(label: string, href: string, accent: Accent): string {
+  const width = Math.max(190, label.length * 9 + 56);
+  return `
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:26px 0 6px;">
+    <tr><td>
+      <!--[if mso]>
+      <v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word"
+        href="${esc(href)}" style="height:46px;v-text-anchor:middle;width:${width}px;"
+        arcsize="20%" stroke="f" fillcolor="${accent.solid}">
+        <w:anchorlock/>
+        <center style="color:#ffffff;font-family:${FONT};font-size:15px;font-weight:bold;">${esc(label)}</center>
+      </v:roundrect>
+      <![endif]-->
+      <!--[if !mso]><!-- -->
+      <a href="${esc(href)}"
+         style="display:inline-block;padding:14px 28px;font-family:${FONT};font-size:15px;font-weight:600;line-height:1;color:#ffffff;text-decoration:none;background:${accent.solid};border-radius:10px;">${esc(label)}</a>
+      <!--<![endif]-->
+    </td></tr>
+  </table>`;
+}
+
+/** Label/value rows — the facts of the notification, in a panel of their own so
+ * they don't have to be read back out of a paragraph. */
+function facts(rows: [string, string][]): string {
+  if (!rows.length) return "";
+  const cells = rows
+    .map(
+      // width:1% + nowrap is the table idiom for "shrink to the text" — without
+      // it the label column split the panel in half and left the value stranded
+      // an inch away from its own label.
+      ([label, value], i) => `<tr>
+        <td width="1%" style="width:1%;padding:${i === 0 ? "0" : "11px"} 18px 0 0;font-family:${FONT};font-size:12px;line-height:1.5;color:${MUTED};white-space:nowrap;vertical-align:top;">${esc(label)}</td>
+        <td style="padding:${i === 0 ? "0" : "11px"} 0 0 0;font-family:${FONT};font-size:14px;line-height:1.5;color:${INK};font-weight:600;vertical-align:top;">${esc(value)}</td>
+      </tr>`
+    )
+    .join("");
+  return `
+  <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%"
+         style="margin:22px 0 0;background:${SOFT};border:1px solid ${LINE};border-radius:12px;">
+    <tr><td style="padding:18px 20px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%">${cells}</table>
     </td></tr>
   </table>`;
 }
 
 function render(t: Template): string {
+  const a = t.accent;
+  // Gmail crops the preheader out of the body but still shows it in the list —
+  // the padding stops it pulling the next real sentence in after it.
+  const preheaderPad = "&#847;&zwnj;&nbsp;".repeat(60);
+
   return `<!doctype html>
-<html lang="en">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(t.subject)}</title></head>
-<body style="margin:0;padding:0;background:${BG};">
-  <div style="display:none;max-height:0;overflow:hidden;opacity:0;">${esc(t.preheader)}</div>
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BG};padding:32px 16px;">
-    <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;background:${CARD};border:1px solid ${LINE};border-radius:14px;overflow:hidden;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+<html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light">
+<meta name="supported-color-schemes" content="light">
+<title>${esc(t.subject)}</title>
+<!--[if mso]><xml><o:OfficeDocumentSettings><o:PixelsPerInch>96</o:PixelsPerInch></o:OfficeDocumentSettings></xml><![endif]-->
+</head>
+<body style="margin:0;padding:0;background:${BG};-webkit-font-smoothing:antialiased;">
+  <div style="display:none;max-height:0;overflow:hidden;opacity:0;mso-hide:all;">${esc(t.preheader)}${preheaderPad}</div>
 
-        <tr><td style="padding:20px 32px;border-bottom:1px solid ${LINE};">
-          <span style="font-size:15px;font-weight:700;color:${INK};letter-spacing:-0.01em;">${esc(SITE_NAME)}</span>
-          <span style="font-size:13px;color:${MUTED};"> · admin</span>
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${BG};">
+    <tr><td align="center" style="padding:32px 14px;">
+
+      <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"
+             style="width:100%;max-width:600px;background:${CARD};border:1px solid ${LINE};border-radius:16px;overflow:hidden;">
+
+        <!-- accent rule: the colour is the message's category -->
+        <tr><td style="height:4px;line-height:4px;font-size:0;background:${a.solid};background-image:linear-gradient(90deg,${a.solid},${a.far});">&nbsp;</td></tr>
+
+        <!-- brand -->
+        <tr><td style="padding:22px 32px 0;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td style="font-family:${FONT};font-size:15px;font-weight:700;color:${INK};letter-spacing:-0.01em;">
+              ${esc(SITE_NAME)}
+            </td>
+            <td align="right" style="font-family:${FONT};font-size:11px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;color:${MUTED};">
+              Admin
+            </td>
+          </tr></table>
         </td></tr>
 
-        <tr><td style="padding:32px;">
-          <p style="margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:0.07em;text-transform:uppercase;color:${ACCENT};">${esc(t.eyebrow)}</p>
-          <h1 style="margin:0 0 16px;font-size:21px;line-height:1.35;font-weight:700;color:${INK};letter-spacing:-0.02em;">${esc(t.title)}</h1>
-          ${t.bodyHtml}
-          ${t.action ? button(t.action.label, t.action.href) : ""}
-          ${t.footnote ? `<p style="margin:22px 0 0;padding-top:18px;border-top:1px solid ${LINE};font-size:13px;line-height:1.6;color:${MUTED};">${t.footnote}</p>` : ""}
+        <tr><td style="padding:18px 32px 0;">
+          <!-- status pill -->
+          <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
+            <td style="background:${a.tint};border-radius:99px;padding:6px 13px;font-family:${FONT};font-size:11px;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;color:${a.solid};">${esc(t.eyebrow)}</td>
+          </tr></table>
+
+          <h1 style="margin:16px 0 0;font-family:${FONT};font-size:23px;line-height:1.32;font-weight:700;color:${INK};letter-spacing:-0.02em;">${esc(t.title)}</h1>
+          ${t.intro ? `<p style="margin:10px 0 0;font-family:${FONT};font-size:15px;line-height:1.65;color:${BODY};">${t.intro}</p>` : ""}
+          ${facts(t.facts)}
+          ${t.bodyHtml || ""}
+          ${t.action ? button(t.action.label, t.action.href, a) : ""}
         </td></tr>
 
-        <tr><td style="padding:16px 32px 22px;border-top:1px solid ${LINE};font-size:12px;line-height:1.6;color:${MUTED};">
-          Sent automatically by ${esc(SITE_NAME)} because you're listed as an admin.
+        ${
+          t.footnote
+            ? `<tr><td style="padding:20px 32px 0;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr><td style="border-top:1px solid ${LINE};padding-top:16px;font-family:${FONT};font-size:13px;line-height:1.6;color:${MUTED};">${t.footnote}</td></tr>
+          </table>
+        </td></tr>`
+            : ""
+        }
+
+        <tr><td style="padding:22px 32px 26px;">
+          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+            <tr><td style="border-top:1px solid ${LINE};padding-top:16px;font-family:${FONT};font-size:12px;line-height:1.6;color:${MUTED};">
+              Sent automatically by <a href="${esc(SITE_URL)}" style="color:${BRAND};text-decoration:none;font-weight:600;">${esc(SITE_NAME)}</a> because you're listed as an admin.
+            </td></tr>
+          </table>
         </td></tr>
 
       </table>
+
     </td></tr>
   </table>
 </body>
 </html>`;
 }
 
-/** Label/value rows — the facts of the notification, so they don't have to be
- * read out of a paragraph. */
-function facts(rows: [string, string][]): string {
-  return `<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="margin:0 0 4px;">
-    ${rows
-      .map(
-        ([label, value]) => `<tr>
-      <td style="padding:7px 0;font-size:13px;color:${MUTED};width:96px;vertical-align:top;white-space:nowrap;">${esc(label)}</td>
-      <td style="padding:7px 0;font-size:14px;color:${INK};vertical-align:top;font-weight:500;">${esc(value)}</td>
-    </tr>`
-      )
-      .join("")}
-  </table>`;
-}
-
 function build(payload: NotifyPayload): Template & { replyTo?: string } {
   if (payload.type === "contact") {
     const who = payload.name || "A visitor";
+    const accent = ACCENTS.contact;
     return {
+      accent,
       subject: `${who} sent a message — ${SITE_NAME}`,
       preheader: payload.message.replace(/\s+/g, " ").slice(0, 120),
       eyebrow: "Contact form",
       title: `${who} sent a message`,
       replyTo: payload.email,
-      bodyHtml:
-        facts([
-          ["From", payload.name || "—"],
-          ["Email", payload.email || "not given"],
-        ]) +
-        `<div style="margin:18px 0 0;padding:16px 18px;background:${BG};border-left:3px solid ${ACCENT};border-radius:0 8px 8px 0;">
-          <p style="margin:0;font-size:15px;line-height:1.65;color:${INK};white-space:pre-wrap;">${esc(payload.message)}</p>
-        </div>`,
+      facts: [
+        ["From", payload.name || "—"],
+        ["Email", payload.email || "not given"],
+      ],
+      bodyHtml: `
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:18px 0 0;">
+          <tr>
+            <td width="3" style="width:3px;background:${accent.solid};border-radius:3px;font-size:0;line-height:0;">&nbsp;</td>
+            <td style="padding:2px 0 2px 16px;font-family:${FONT};font-size:15px;line-height:1.7;color:${INK};white-space:pre-wrap;">${esc(payload.message)}</td>
+          </tr>
+        </table>`,
       footnote: payload.email
         ? `Replying to this email goes straight to <strong style="color:${INK};">${esc(payload.email)}</strong>.`
         : "They left no email address, so there's no way to reply from here.",
@@ -146,21 +253,19 @@ function build(payload: NotifyPayload): Template & { replyTo?: string } {
   if (payload.type === "document") {
     const who = payload.name || "Someone";
     return {
+      accent: ACCENTS.document,
       subject: payload.project
         ? `${payload.project} — ${payload.kind} uploaded`
         : `${payload.kind} uploaded — ${SITE_NAME}`,
       preheader: `${who} uploaded the ${payload.kind}. It publishes itself — no action needed.`,
       eyebrow: "Project document",
       title: `${who} uploaded the ${payload.kind}`,
-      bodyHtml:
-        facts([
-          ["Uploaded by", who],
-          ["Document", payload.kind],
-          ...(payload.project ? ([["Project", payload.project]] as [string, string][]) : []),
-        ]) +
-        `<p style="margin:18px 0 0;font-size:15px;line-height:1.65;color:${INK};">
-          It publishes itself to Zenodo and archive.org — there is nothing to approve.
-        </p>`,
+      intro: "It publishes itself to Zenodo and archive.org — there is nothing to approve.",
+      facts: [
+        ["Uploaded by", who],
+        ["Document", payload.kind],
+        ...(payload.project ? ([["Project", payload.project]] as [string, string][]) : []),
+      ],
       action: { label: "Open the documents queue", href: ADMIN_URL },
       footnote:
         "This is a notice, not a request. Only open the queue if the upload reports a failure.",
@@ -169,18 +274,16 @@ function build(payload: NotifyPayload): Template & { replyTo?: string } {
 
   const who = payload.name || "Someone";
   return {
+    accent: ACCENTS.submission,
     subject: `${payload.kind} awaiting approval — ${SITE_NAME}`,
     preheader: `${who} submitted a ${payload.kind} and it's waiting for you.`,
     eyebrow: "Needs approval",
     title: `${who} submitted a ${payload.kind}`,
-    bodyHtml:
-      facts([
-        ["Submitted by", who],
-        ["Type", payload.kind],
-      ]) +
-      `<p style="margin:18px 0 0;font-size:15px;line-height:1.65;color:${INK};">
-        It stays off the site until you publish it.
-      </p>`,
+    intro: "It stays off the site until you publish it.",
+    facts: [
+      ["Submitted by", who],
+      ["Type", payload.kind],
+    ],
     action: { label: "Review it", href: ADMIN_URL },
   };
 }
