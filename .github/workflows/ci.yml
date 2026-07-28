@@ -1,0 +1,58 @@
+# The gate that was missing: nothing ran lint, typecheck, or the rules tests
+# on a push, so `firestore.rules` — the only thing standing between a signed-in
+# student and everyone else's records — could regress and reach production
+# with no signal at all. publish-cron.yml was the repo's only workflow.
+#
+# The rules suite needs the Firestore emulator, which needs a JVM; that's the
+# only reason for the Java step. No secrets are used, so this runs on forks.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit
+
+      # firebase-tools starts the Firestore emulator as a Java process.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Firestore rules tests
+        run: npm run rules:test
+
+      # Deliberately last: it is the slowest step, and a failure here is far
+      # less likely than one above. Dummy env vars because lib/env.server.ts
+      # throws on any missing key at import time and `next build` imports every
+      # route — these values are never dialled out to, the build only needs
+      # them to exist. FIREBASE_PRIVATE_KEY must still parse as a PEM block.
+      - name: Build
+        env:
+          FIREBASE_PROJECT_ID: ci-placeholder
+          FIREBASE_CLIENT_EMAIL: ci@example.invalid
+          FIREBASE_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\nMIIB\n-----END PRIVATE KEY-----\n"
+          CLOUDFLARE_ACCOUNT_ID: ci-placeholder
+          R2_ACCESS_KEY_ID: ci-placeholder
+          R2_SECRET_ACCESS_KEY: ci-placeholder
+          R2_BUCKET_NAME: ci-placeholder
+        run: npm run build
