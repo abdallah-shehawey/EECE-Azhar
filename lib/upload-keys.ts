@@ -1,0 +1,45 @@
+// The R2 key namespace for user-uploaded profile photos.
+//
+// Pure string logic, no clients and no `server-only` guard, so the rules that
+// decide which objects a request may touch can be unit-tested directly
+// (tests/unit/upload-keys.test.ts) rather than only through a live route.
+// app/api/upload/route.ts is the sole caller.
+//
+// The reason this is its own module: these predicates ARE the authorization
+// boundary for the bucket. /api/upload used to take the object key straight
+// from the request body, so any signed-in student could overwrite
+// `manifest.json` — the file the entire public site renders itself from — or
+// delete another team's staged thesis PDF. Keeping the rules in one small
+// place with tests around them is what stops that from being reintroduced by
+// a change that "just" adds a new upload shape.
+
+import crypto from "node:crypto";
+
+export type PhotoKind = "photo" | "cover";
+
+/** Every key this route writes lives under one prefix, partitioned by uid. */
+export const OWNED_PREFIX = "u/";
+
+/**
+ * The published R2 projection (Rewrite-architecture-plan.md §5.1) and the
+ * thesis staging area. Written exclusively by the publish pipeline and the
+ * thesis routes; never reachable from a photo upload, admin included.
+ */
+export const RESERVED_PREFIXES = ["manifest.json", "index/", "projects/", "search/", "staging/"];
+
+export function ownedKey(uid: string, kind: PhotoKind): string {
+  return `${OWNED_PREFIX}${uid}/${kind}-${crypto.randomUUID()}.webp`;
+}
+
+/** True only for a key inside the caller's OWN namespace. */
+export function isOwnedKey(uid: string, key: string): boolean {
+  if (!uid || !key) return false;
+  if (key.includes("..")) return false;
+  const prefix = `${OWNED_PREFIX}${uid}/`;
+  // A bare prefix with nothing after it is not an object.
+  return key.startsWith(prefix) && key.length > prefix.length;
+}
+
+export function isReserved(key: string): boolean {
+  return RESERVED_PREFIXES.some((p) => key === p || key.startsWith(p));
+}
