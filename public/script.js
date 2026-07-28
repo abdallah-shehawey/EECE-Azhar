@@ -1873,6 +1873,19 @@ function _knownTrackPoolJS() {
   return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
 }
 
+/** Suggestions for the Skills picker: the curated engineering list portal.js
+ * publishes as window.SKILL_POOL, plus any custom skill already in use on the
+ * site. Unlike tracks, the published shard doesn't carry skills (they belong
+ * to the profile, not the card), so STUDENTS only contributes for records the
+ * session has already enriched — the curated list is what carries this. */
+function _knownSkillPoolJS() {
+  const byKey = new Map();
+  const add = (v) => { const c = String(v || "").replace(/\s+/g, " ").trim(); if (c && !byKey.has(c.toLowerCase())) byKey.set(c.toLowerCase(), c); };
+  (window.SKILL_POOL || []).forEach(add);
+  (STUDENTS || []).forEach((s) => (s.skills || []).forEach(add));
+  return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
+}
+
 // Render the profile's About panel as an INLINE editor (same page, same layout,
 // fields editable in place). Reuses window.saveProfileInline (portal.js) so all
 // canonicalisation / validation / security live in one place.
@@ -1883,6 +1896,14 @@ function _renderProfileEditInline(student) {
 
   // Working copy of the editable fields.
   const tracks0 = Array.isArray(student.tracks) ? [...student.tracks] : [];
+  const skills0 = Array.isArray(student.skills) ? [...student.skills] : [];
+  // Tracks ride on the published shard, so they are always known. Skills do
+  // NOT — they only arrive with the on-open Firestore top-up (fetchStudentDoc).
+  // Editing before that lands would show an empty picker, and saving it would
+  // then overwrite the real skills with []. So only offer to WRITE skills once
+  // we have actually read them; until then the save omits the field entirely
+  // and portal.js keeps whatever is stored.
+  const skillsKnown = Array.isArray(student.skills) || !!student._enriched || !!student._isNewProfile;
   // Only an admin may change a record's SCOPE (campus / department / class
   // year): firestore.rules restrict an owner's own update to
   // ['name','photo','cover','color','skills','social','tracks','updatedAt'],
@@ -1896,6 +1917,7 @@ function _renderProfileEditInline(student) {
     department: student.department || "",
     classYear: student.classYear || "",
     tracks: tracks0,
+    skills: skills0,
     social: Object.assign({ linkedin: "", github: "", whatsapp: "", facebook: "" }, student.social || {}),
   };
 
@@ -1983,6 +2005,27 @@ function _renderProfileEditInline(student) {
         <div class="chip-container" id="fpeTracks" aria-label="Selected tracks"></div>
       </div>
       <div class="fp-section">
+        <h3 class="fp-section-title">Skills</h3>
+        <!-- Same picker as Tracks. This section was missing entirely: the
+             read-only profile rendered a Skills block (fpSkillsWrap) and the
+             Create Profile form collected skills, but once a profile existed
+             there was no way to change them again — the only editor that could
+             reach a live record didn't show the field. -->
+        <div class="track-select" id="fpeSkillSelect">
+          <button type="button" class="track-select-btn" id="fpeSkillBtn" aria-haspopup="true" aria-expanded="false">
+            <span class="track-select-placeholder">Add your skills…</span>
+            <svg class="track-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="track-menu" id="fpeSkillMenu" role="listbox" aria-multiselectable="true">
+            <div class="track-menu-other">
+              <input type="text" id="fpeSkillOther" class="track-other-input" placeholder="Add a custom skill…" />
+              <button type="button" class="track-other-add" id="fpeSkillOtherAdd">Add</button>
+            </div>
+          </div>
+        </div>
+        <div class="chip-container" id="fpeSkills" aria-label="Selected skills"></div>
+      </div>
+      <div class="fp-section">
         <h3 class="fp-section-title">Connect</h3>
         <div class="fp-edit-socials">
           <input type="url" class="field-input" id="fpeLinkedin" placeholder="LinkedIn URL" value="${esc(st.social.linkedin || "")}" />
@@ -2014,83 +2057,107 @@ function _renderProfileEditInline(student) {
     });
   }
 
-  // ── Tracks: dropdown multi-select (mirrors the Create Profile picker) ──────
-  // The user's existing tracks come in pre-selected (st.tracks); the menu lists
-  // every known track with the chosen ones checked, plus a row to add a custom
-  // one. Selected tracks render as removable chips beneath the button.
-  const tracksWrap = document.getElementById("fpeTracks");
-  const trackBtn = document.getElementById("fpeTrackBtn");
-  const trackMenu = document.getElementById("fpeTrackMenu");
-  const trackOtherInput = document.getElementById("fpeTrackOther");
-  const trackOtherAdd = document.getElementById("fpeTrackOtherAdd");
-  const hasTrack = (t) => st.tracks.some((x) => x.toLowerCase() === t.toLowerCase());
+  // ── Tracks & Skills: dropdown multi-select (mirrors the Create Profile
+  // pickers). The user's existing values come in pre-selected; the menu lists
+  // every known value with the chosen ones checked, plus a row to add a custom
+  // one. Selections render as removable chips beneath the button.
+  //
+  // One implementation drives both. Skills used to have no editor at all, and
+  // hand-rolling a second copy of this is how the two would drift.
+  function wireMultiPicker(cfg) {
+    const wrap = document.getElementById(cfg.chipsId);
+    const btn = document.getElementById(cfg.btnId);
+    const menu = document.getElementById(cfg.menuId);
+    const otherInput = document.getElementById(cfg.otherId);
+    const otherAdd = document.getElementById(cfg.otherAddId);
+    if (!wrap || !btn || !menu || !otherInput || !otherAdd) return;
 
-  // Known pool = every track on the site + whatever the user already has.
-  const trackPool = () => {
-    const byKey = new Map();
-    const add = (v) => { const c = String(v || "").replace(/\s+/g, " ").trim(); if (c && !byKey.has(c.toLowerCase())) byKey.set(c.toLowerCase(), c); };
-    _knownTrackPoolJS().forEach(add);
-    st.tracks.forEach(add);
-    return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
-  };
+    const get = () => st[cfg.key];
+    const has = (v) => get().some((x) => x.toLowerCase() === v.toLowerCase());
 
-  const updateTrackBtnLabel = () => {
-    const ph = trackBtn.querySelector(".track-select-placeholder");
-    if (!ph) return;
-    const n = st.tracks.length;
-    ph.textContent = n === 0 ? "Select your track(s)…" : `${n} track${n > 1 ? "s" : ""} selected`;
-    ph.classList.toggle("has-value", n > 0);
-  };
+    // Known pool = every value already on the site + whatever this user has.
+    const pool = () => {
+      const byKey = new Map();
+      const add = (v) => { const c = String(v || "").replace(/\s+/g, " ").trim(); if (c && !byKey.has(c.toLowerCase())) byKey.set(c.toLowerCase(), c); };
+      cfg.pool().forEach(add);
+      get().forEach(add);
+      return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
+    };
 
-  const renderTrackChips = () => {
-    tracksWrap.innerHTML = st.tracks.length
-      ? st.tracks.map((t, i) => `<span class="chip is-editable">${esc(t)}<button type="button" class="chip-x" data-i="${i}" aria-label="Remove">✕</button></span>`).join("")
-      : `<span class="fp-muted">No tracks yet.</span>`;
-    tracksWrap.querySelectorAll(".chip-x").forEach((b) => b.addEventListener("click", () => {
-      st.tracks.splice(+b.dataset.i, 1); renderTrackChips(); renderTrackMenu(); updateTrackBtnLabel();
-    }));
-  };
+    const updateLabel = () => {
+      const ph = btn.querySelector(".track-select-placeholder");
+      if (!ph) return;
+      const n = get().length;
+      ph.textContent = n === 0 ? cfg.emptyLabel : `${n} ${cfg.noun}${n > 1 ? "s" : ""} selected`;
+      ph.classList.toggle("has-value", n > 0);
+    };
 
-  const renderTrackMenu = () => {
-    const otherRow = trackMenu.querySelector(".track-menu-other");
-    trackMenu.querySelectorAll(".track-option").forEach((el) => el.remove());
-    const frag = document.createDocumentFragment();
-    trackPool().forEach((t) => {
-      const row = document.createElement("label");
-      row.className = "track-option";
-      row.innerHTML = `<input type="checkbox" value="${esc(t)}" ${hasTrack(t) ? "checked" : ""}> <span>${esc(t)}</span>`;
-      row.querySelector("input").addEventListener("change", (e) => {
-        if (e.target.checked) { if (!hasTrack(t)) st.tracks.push(t); }
-        else st.tracks = st.tracks.filter((x) => x.toLowerCase() !== t.toLowerCase());
-        renderTrackChips(); updateTrackBtnLabel();
+    const renderChips = () => {
+      wrap.innerHTML = get().length
+        ? get().map((t, i) => `<span class="chip is-editable">${esc(t)}<button type="button" class="chip-x" data-i="${i}" aria-label="Remove">✕</button></span>`).join("")
+        : `<span class="fp-muted">${esc(cfg.emptyChips)}</span>`;
+      wrap.querySelectorAll(".chip-x").forEach((b) => b.addEventListener("click", () => {
+        get().splice(+b.dataset.i, 1); renderChips(); renderMenu(); updateLabel();
+      }));
+    };
+
+    const renderMenu = () => {
+      const otherRow = menu.querySelector(".track-menu-other");
+      menu.querySelectorAll(".track-option").forEach((el) => el.remove());
+      const frag = document.createDocumentFragment();
+      pool().forEach((t) => {
+        const row = document.createElement("label");
+        row.className = "track-option";
+        row.innerHTML = `<input type="checkbox" value="${esc(t)}" ${has(t) ? "checked" : ""}> <span>${esc(t)}</span>`;
+        row.querySelector("input").addEventListener("change", (e) => {
+          if (e.target.checked) { if (!has(t)) get().push(t); }
+          else st[cfg.key] = get().filter((x) => x.toLowerCase() !== t.toLowerCase());
+          renderChips(); updateLabel();
+        });
+        frag.appendChild(row);
       });
-      frag.appendChild(row);
+      menu.insertBefore(frag, otherRow);
+    };
+
+    const addCustom = () => {
+      String(otherInput.value || "")
+        .split(",").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean)
+        .forEach((t) => { if (!has(t)) get().push(t); });
+      otherInput.value = "";
+      renderMenu(); renderChips(); updateLabel();
+    };
+    otherAdd.addEventListener("click", addCustom);
+    otherInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addCustom(); } });
+
+    // Open/close the dropdown (click outside closes).
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const open = menu.classList.toggle("open");
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      if (open) renderMenu();
     });
-    trackMenu.insertBefore(frag, otherRow);
-  };
+    document.addEventListener("click", (e) => {
+      if (!e.target.closest("#" + cfg.selectId)) { menu.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); }
+    });
 
-  const addCustomTrack = () => {
-    const raw = String(trackOtherInput.value || "");
-    raw.split(",").map((s) => s.replace(/\s+/g, " ").trim()).filter(Boolean).forEach((t) => { if (!hasTrack(t)) st.tracks.push(t); });
-    trackOtherInput.value = "";
-    renderTrackMenu(); renderTrackChips(); updateTrackBtnLabel();
-  };
-  trackOtherAdd.addEventListener("click", addCustomTrack);
-  trackOtherInput.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addCustomTrack(); } });
+    renderChips();
+    updateLabel();
+  }
 
-  // Open/close the dropdown (click outside closes).
-  trackBtn.addEventListener("click", (e) => {
-    e.stopPropagation();
-    const open = trackMenu.classList.toggle("open");
-    trackBtn.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) renderTrackMenu();
+  wireMultiPicker({
+    key: "tracks", noun: "track",
+    emptyLabel: "Select your track(s)…", emptyChips: "No tracks yet.",
+    selectId: "fpeTrackSelect", btnId: "fpeTrackBtn", menuId: "fpeTrackMenu",
+    otherId: "fpeTrackOther", otherAddId: "fpeTrackOtherAdd", chipsId: "fpeTracks",
+    pool: _knownTrackPoolJS,
   });
-  document.addEventListener("click", (e) => {
-    if (!e.target.closest("#fpeTrackSelect")) { trackMenu.classList.remove("open"); trackBtn.setAttribute("aria-expanded", "false"); }
+  wireMultiPicker({
+    key: "skills", noun: "skill",
+    emptyLabel: "Add your skills…", emptyChips: "No skills yet.",
+    selectId: "fpeSkillSelect", btnId: "fpeSkillBtn", menuId: "fpeSkillMenu",
+    otherId: "fpeSkillOther", otherAddId: "fpeSkillOtherAdd", chipsId: "fpeSkills",
+    pool: _knownSkillPoolJS,
   });
-
-  renderTrackChips();
-  updateTrackBtnLabel();
 
   const readSel = (selId, otherId) => {
     const sel = document.getElementById(selId);
@@ -2161,6 +2228,7 @@ function _renderProfileEditInline(student) {
       department: canEditScope ? readSel("fpeDepartment", "fpeDepartmentOther") : (student.department || ""),
       classYear: canEditScope ? readSel("fpeClassYear", "fpeClassYearOther") : (student.classYear || ""),
       tracks: st.tracks,
+      ...(skillsKnown ? { skills: st.skills } : {}),
       social: {
         linkedin: document.getElementById("fpeLinkedin").value.trim(),
         github: document.getElementById("fpeGithub").value.trim(),
@@ -3744,6 +3812,7 @@ function projectHistoryHtml(log) {
     edit: "edited",
     updated: "edited",
     approve: "approved",
+    delete: "deleted the project",
     "member-add": "added a member",
     "member-remove": "removed a member",
   };
@@ -3760,10 +3829,11 @@ function projectHistoryHtml(log) {
   };
 
   return `<ol class="pd-hist-list">${log.map((e, i) => {
-    // An entry always carries a uid (the server takes it from the verified
-    // token). Falling all the way through to "Unknown" now means a record
-    // predating attribution, not a normal edit — so say that instead of
-    // labelling a real person "Unknown".
+    // An entry always carries a uid (the rules pin it to the writer's token).
+    // portal.js's fetchProjectAudit has already resolved that uid to a name
+    // through profiles/{uid} → students/{id}, so "Account 0Fqru1" now means
+    // the account genuinely has no card behind it — someone who signed in,
+    // edited, and never claimed a profile — not merely an old entry.
     const who = e.name || e.email || (e.uid ? "Account " + String(e.uid).slice(0, 6) : "Unknown");
     const stamp = e.at ? new Date(e.at).toLocaleString() : "";
     const changes = Array.isArray(e.changes) ? e.changes : [];

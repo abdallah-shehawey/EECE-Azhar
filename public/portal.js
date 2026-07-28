@@ -185,6 +185,12 @@ const SKILL_CATEGORIES = {
   ],
 };
 
+// script.js renders the inline profile editor but is a plain script — it can't
+// import from this module. The skills picker there needs the same suggestion
+// pool the Create Profile form uses, so publish it flat on window rather than
+// letting the two lists drift apart.
+window.SKILL_POOL = Object.values(SKILL_CATEGORIES).flat();
+
 /* ════════════════════════════════════════════
    § 1 — SMALL HELPERS
 ════════════════════════════════════════════ */
@@ -2794,13 +2800,25 @@ async function approve(id, btn) {
     if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Approve failed (${res.status})`);
     delete pendingCache[id];
     renderPending();
-    // Approving marks the cohort dirty; the public grid only changes when a
-    // publisher run rebuilds that R2 shard (Rewrite-architecture-plan.md §5.5).
-    // Say so, or the admin refreshes the public page, sees nothing, and approves
-    // the same person again.
-    notify("Approved. Press “Publish now” to put them on the site straight away.");
-    // Refresh the live site data so the new record shows immediately.
-    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
+
+    // /api/admin/approve writes the student and marks their cohort dirty, but
+    // the public grid reads R2 shards — it does not change until a publisher
+    // run rebuilds them, and on Vercel Hobby the cron is once a DAY. Approving
+    // therefore used to do nothing visible: the admin approved someone, looked
+    // at the yearbook, and the person was not there. (One card sat approved-
+    // but-unpublished for hours that way.) Telling them to go press "Publish
+    // now" was not a fix — every OTHER admin action here (add a student,
+    // delete a student, save a project) already publishes its own cohort
+    // inline, and approval is the one people actually use.
+    const p = entry.payload;
+    const scope = { gender: p.gender, classYear: p.classYear, department: p.department };
+    const published = await publishNowScope(scope);
+    notify(published
+      ? "Approved — they're on the yearbook now."
+      : "Approved. They appear on the yearbook once the next publish runs.");
+    // Refresh the live site data so the new record shows immediately. Past the
+    // manifest cache only when the shard really was rebuilt.
+    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
   } catch (err) {
     console.error("Approve failed:", err);
     notify("Approve failed: " + err.message);
@@ -2840,15 +2858,41 @@ async function adminDeleteStudent(student) {
   if (!isAdmin) return;
   if (!confirm(`Permanently delete "${student.name}" from the yearbook?`)) return;
   try {
-    const ops = [];
-    // The live /profiles pointer (if this person signed in) is keyed by ownerUid.
-    if (student.ownerUid) ops.push(deleteDoc(doc(db, "profiles", student.ownerUid)).catch(() => {}));
     // students/{id} is keyed by the real Firestore doc id, captured as `_key`
     // by the shard/enrichment path — never the name or the uid.
     const studentId = student._key;
+
+    // ownerUid must come from the LIVE doc, not from `student`. The record the
+    // grid hands us is the published R2 shard card (lib/manifest.ts
+    // StudentCard), and that deliberately carries no ownerUid — so reading it
+    // off `student` was undefined for anyone deleted straight from the grid,
+    // the profiles/{uid} pointer survived the delete, and the account was left
+    // pointing at a student doc that no longer exists. (`npm run doctor`
+    // reports exactly that as "points at student …, which no longer exists".)
+    // Falls back to the passed-in value for an already-enriched record.
+    let ownerUid = student.ownerUid || "";
+    let scopeSrc = student;
+    try {
+      const snap = await getDoc(doc(db, "students", studentId));
+      if (snap.exists()) {
+        const live = snap.data() || {};
+        ownerUid = live.ownerUid || ownerUid;
+        // The scope fields DO reach the grid (fetchFirebaseData stamps gender
+        // and classYear onto every shard card, and department is on the card
+        // itself) — prefer the live doc anyway, so the cohort we republish is
+        // the one the record actually belonged to at delete time.
+        scopeSrc = { ...student, ...live };
+      }
+    } catch (e) {
+      console.warn("Could not read the live student doc before delete:", e.message);
+    }
+
+    const ops = [];
+    // The live /profiles pointer (if this person signed in) is keyed by ownerUid.
+    if (ownerUid) ops.push(deleteDoc(doc(db, "profiles", ownerUid)).catch(() => {}));
     ops.push(deleteDoc(doc(db, "students", studentId)));
     await Promise.all(ops);
-    const scope = { gender: student.gender, classYear: student.classYear, department: student.department };
+    const scope = { gender: scopeSrc.gender, classYear: scopeSrc.classYear, department: scopeSrc.department };
     await markDirtyScope(scope);
     // Same reason as the admin add: a deleted student who stays on the grid
     // reads as "the delete didn't work". Publish the cohort before refetching.
@@ -2896,7 +2940,10 @@ async function adminDeleteProject(project) {
         at: Date.now(),
         uid: currentUser ? currentUser.uid : "",
         action: "delete",
-        to: { changes: [{ field: "Project", from: project.name || key, to: "deleted" }] },
+        // Top-level `changes`, the shape the pane reads — this used to nest it
+        // under `to`, where nothing looked for it, so a delete showed up as a
+        // bare row with no indication of WHAT was deleted.
+        changes: [{ field: "Project", from: project.name || key, to: "deleted" }],
       });
     } catch (auditErr) { console.warn("Delete audit log write failed:", auditErr.message); }
 
@@ -3660,57 +3707,19 @@ function openProjectEditor(project, opts = {}) {
     };
 
     // ── Edit trail ──────────────────────────────────────────────────────────
-    // Every save appends one entry to a SEPARATE, append-only node —
-    // projectAudit/$pid — NOT to the project record. That's deliberate: the
-    // project node is rewritten wholesale on each save, so a log stored inside
-    // it could be silently dropped or rewritten by whoever saves next. The
-    // audit node is locked down by database.rules.json instead: any team member
-    // may PUSH a new entry, but no one (member) can edit or delete an existing
-    // one, its `uid` is forced to equal the writer's, and only the admin can
-    // read it. So "who changed the last thing / who broke it" is tamper-evident,
-    // not self-reported. (Publish the rules for this to bite — see the memory.)
-    // Each change is {field, from, to} — the values, not just the field name, so
-    // the admin sees WHAT was rewritten. Long text is clipped so entries stay
-    // small.
-    const VALUE_MAX = 180;
-    const clip = (v) => {
-      const s = String(v == null ? "" : v).replace(/\s+/g, " ").trim();
-      return s.length > VALUE_MAX ? s.slice(0, VALUE_MAX) + "…" : s;
-    };
-    const changedFields = () => {
-      if (isNew) return [];
-      const out = [];
-      const diff = (label, before, after) => {
-        if (String(before || "") === String(after || "")) return;
-        out.push({ field: label, from: clip(before), to: clip(after) });
-      };
-      [
-        ["name", "Name"], ["category", "Category"], ["description", "Description"],
-        ["department", "Department"], ["classYear", "Class year"], ["gender", "Campus"],
-        ["supervisor", "Supervisor"], ["repo", "Repo"],
-      ].forEach(([field, label]) => diff(label, project[field], payload[field]));
-
-      const oldTracks = (window.projectTracks ? window.projectTracks(project) : []);
-      diff("Tracks", oldTracks.join(", "), tracks.join(", "));
-
-      // Team is compared as a set of "Name (leader)" labels, so both a roster
-      // change and a leader hand-over show up.
-      const roster = (members) =>
-        (members || []).map((m) => `${m.name}${m.leader ? " (leader)" : ""}`).sort();
-      const oldTeam = Array.isArray(project.team) ? project.team : Object.values(project.team || {});
-      const before = roster(oldTeam), after = roster(sorted);
-      if (before.join("|") !== after.join("|")) {
-        const added = after.filter((n) => !before.includes(n));
-        const removed = before.filter((n) => !after.includes(n));
-        out.push({
-          field: "Team",
-          from: clip(removed.length ? "removed: " + removed.join(", ") : ""),
-          to: clip(added.length ? "added: " + added.join(", ") : ""),
-        });
-      }
-      return out;
-    };
-    const changes = changedFields();
+    // The entry is appended SERVER-side, by the same route that performs the
+    // save (lib/projects/audit.server.ts, called from /api/projects/create and
+    // /api/projects/[id]/update). It lands in a separate, append-only
+    // collection — projectAudit/{pid}/entries — never inside the project doc,
+    // which is rewritten wholesale on every save and so could silently drop or
+    // rewrite a log stored in it. firestore.rules makes it tamper-evident:
+    // create-only, `uid` pinned to the writer's token, admin-only read.
+    //
+    // The field-level diff used to be computed HERE and pushed as a second,
+    // client-written entry. That is gone: the server computes the same diff
+    // from the before/after it already holds, and it can also record who the
+    // editor IS — name, email, admin-or-member — which a client write can
+    // only claim, not prove.
 
     statusEl.style.display = ""; statusEl.textContent = "Saving…";
     try {
@@ -3726,22 +3735,15 @@ function openProjectEditor(project, opts = {}) {
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Save failed (${res.status})`);
-      const savedKey = json.projectId || project._key;
-
-      // Supplementary rich field-diff entry: the server's own "edit" audit
-      // entry only tracks team composition, not name/description/etc. — this
-      // keeps the detailed "who changed what" trail the old client-side
-      // audit gave. Best-effort: the save already succeeded either way.
-      if (!isNew && changes.length) {
-        try {
-          await addDoc(collection(db, "projectAudit", savedKey, "entries"), {
-            at: Date.now(),
-            uid: currentUser ? currentUser.uid : "",
-            action: "edit",
-            to: { changes },
-          });
-        } catch (auditErr) { console.warn("Detail audit log write failed:", auditErr.message); }
-      }
+      // NOTE: no audit write here. /api/projects/[id]/update runs the same
+      // field-level diff server-side (lib/projects/audit.server.ts
+      // diffProject) and appends ONE entry that also carries the editor's
+      // name, email and role — none of which a client write can be trusted
+      // for. This used to append a second, client-written row per save, so
+      // every edit showed up twice in the pane and the client's copy rendered
+      // as a nameless "Account 0Fqru1 edited" with no diff under it (it wrote
+      // the changes as `to.changes`, which the reader didn't read, and no
+      // identity at all). The server entry is strictly better on both counts.
 
       statusEl.textContent = isNew ? "Created ✓" : "Saved ✓";
       // The API marked the cohort dirty; for an admin, flush it now so the
@@ -3758,22 +3760,135 @@ function openProjectEditor(project, opts = {}) {
 window.openProjectEditor = openProjectEditor;
 window.apiAuthHeaders = apiAuthHeaders;
 
+/**
+ * Turn one stored audit row into the shape the history pane renders, whatever
+ * era wrote it. Three generations of writer are in the trail at once:
+ *
+ *   RTDB (pre-rewrite)  {uid, action:"thesis_uploaded"}          — no diff
+ *   early rewrite       {uid, action:"edit", to:{changes:[…]}}   — diff nested
+ *   server (current)    {uid, name, email, role, changes:[…]}    — complete
+ *
+ * The renderer only ever understood the third, so the first two drew as a bare
+ * "edited" with no diff under them. Normalising on READ is what makes the
+ * entries that are ALREADY in the database readable — nothing can go back and
+ * add a name to a row written weeks ago.
+ */
+function normalizeAuditEntry(e) {
+  const out = { ...e };
+
+  // The diff used to be buried in `to.changes`.
+  if (!Array.isArray(out.changes) && out.to && Array.isArray(out.to.changes)) {
+    out.changes = out.to.changes;
+  }
+
+  // The RTDB era spelled actions "<kind>_<pasttense>"; the schema spells them
+  // "<kind>-<verb>" (lib/schema.ts ProjectAuditAction).
+  const LEGACY_ACTION = {
+    updated: "edit",
+    created: "create",
+    thesis_uploaded: "thesis-upload",
+    thesis_published: "thesis-publish",
+    thesis_rejected: "thesis-reject",
+    thesis_removed: "thesis-remove",
+    proposal_uploaded: "proposal-upload",
+    proposal_published: "proposal-publish",
+    proposal_rejected: "proposal-reject",
+    proposal_removed: "proposal-remove",
+    presentation_uploaded: "presentation-upload",
+    presentation_published: "presentation-publish",
+    presentation_rejected: "presentation-reject",
+    presentation_removed: "presentation-remove",
+  };
+  if (LEGACY_ACTION[out.action]) out.action = LEGACY_ACTION[out.action];
+
+  return out;
+}
+
+/**
+ * Resolve "who is uid X" for the history pane, once per uid per open.
+ *
+ * Only the newest entries carry a name — the server started recording one
+ * after the rewrite. Every entry has ALWAYS carried a uid, though (the rules
+ * pin it to the writer's own token), so the name can be looked up through the
+ * same claim pointer the rest of the site uses: profiles/{uid}.studentId →
+ * students/{id}.name. Both collections are world-readable, so this costs the
+ * admin two reads per distinct editor and nothing for anyone else.
+ *
+ * This is also why a stored name is preferred when present: it is what the
+ * person was called AT THE TIME, and the card may have been renamed or
+ * deleted since.
+ */
+const _auditActorCache = new Map();
+async function resolveAuditActor(uid) {
+  if (!uid) return null;
+  if (_auditActorCache.has(uid)) return _auditActorCache.get(uid);
+
+  const lookup = (async () => {
+    try {
+      const psnap = await getDoc(doc(db, "profiles", uid));
+      if (!psnap.exists()) return null;
+      const pointer = psnap.data() || {};
+      const actor = { isAdmin: pointer.isAdmin === true, name: "", email: "" };
+      if (pointer.studentId) {
+        const ssnap = await getDoc(doc(db, "students", pointer.studentId));
+        if (ssnap.exists()) {
+          const s = ssnap.data() || {};
+          actor.name = s.name || "";
+          actor.email = s.email || "";
+        }
+      }
+      // The owner account is an admin by EMAIL, not by the isAdmin flag —
+      // same dual check firestore.rules' isAdmin() makes. Reading only the
+      // flag would label every edit the site owner has ever made "Member".
+      if (actor.email && actor.email.toLowerCase() === ADMIN_EMAIL) actor.isAdmin = true;
+      return actor;
+    } catch (e) {
+      // A name is a nicety; never let its lookup fail the whole pane.
+      console.warn("Audit actor lookup failed for", uid, e.message);
+      return null;
+    }
+  })();
+
+  _auditActorCache.set(uid, lookup);
+  return lookup;
+}
+
 // Admin-only reader for the tamper-evident audit trail. script.js (not a module,
 // no Firebase handle) calls this when an admin opens a project's Edit history.
 // Returns entries newest-first; resolves to [] for non-admins (the rules deny
 // the read) or on any error, so the pane just shows "no history".
 async function fetchProjectAudit(pid) {
   if (!pid || !isAdmin) return [];
+  let entries;
   try {
     const snap = await getDocs(collection(db, "projectAudit", pid, "entries"));
-    return snap.docs
+    entries = snap.docs
       .map((d) => d.data())
       .filter((e) => e && typeof e === "object")
+      .map(normalizeAuditEntry)
       .sort((a, b) => (b.at || 0) - (a.at || 0));
   } catch (e) {
     console.warn("Audit read failed:", e.message);
     return null; // distinct from [] → the pane can flag a read error
   }
+
+  // Fill in the identity the older writers never recorded. Resolved per
+  // DISTINCT uid, so a project with 40 edits by 3 people costs 6 reads.
+  const uids = [...new Set(entries.filter((e) => !e.name && e.uid).map((e) => e.uid))];
+  const actors = new Map();
+  await Promise.all(
+    uids.map(async (uid) => { actors.set(uid, await resolveAuditActor(uid)); })
+  );
+  for (const e of entries) {
+    const actor = actors.get(e.uid);
+    if (!actor) continue;
+    if (!e.name) e.name = actor.name || "";
+    if (!e.email) e.email = actor.email || "";
+    // `role` is what the writer WAS at the time; only infer it when the entry
+    // never recorded one, and mark it so the pane can say the difference.
+    if (!e.role && actor.isAdmin) { e.role = "admin"; e.roleInferred = true; }
+  }
+  return entries;
 }
 window.fetchProjectAudit = fetchProjectAudit;
 
