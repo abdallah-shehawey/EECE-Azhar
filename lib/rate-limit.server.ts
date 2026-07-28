@@ -7,15 +7,21 @@ import "server-only";
 // and costs one read + one write per call.
 import { adminDb } from "@/lib/firebase/admin";
 import { FieldValue } from "firebase-admin/firestore";
+import { bucketDocId } from "@/lib/rate-limit-key";
 
 export async function rateLimit(bucketKey: string, max: number, windowMs: number): Promise<boolean> {
-  const ref = adminDb.collection("rateLimits").doc(bucketKey);
+  const ref = adminDb.collection("rateLimits").doc(bucketDocId(bucketKey));
   const now = Date.now();
   return adminDb.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const cur = snap.data() as { start: number; count: number } | undefined;
     if (!cur || now - cur.start > windowMs) {
-      tx.set(ref, { start: now, count: 1 });
+      // `expiresAt` exists for a Firestore TTL policy on the `rateLimits`
+      // collection (see README — it has to be enabled once in the console or
+      // via gcloud; the field alone does nothing). Without it this collection
+      // only ever grows: one document per IP that has ever touched the public
+      // contact form, kept forever to enforce a ten-minute window.
+      tx.set(ref, { start: now, count: 1, expiresAt: new Date(now + windowMs * 2) });
       return true;
     }
     if (cur.count >= max) return false;
