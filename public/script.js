@@ -769,15 +769,19 @@ function memberStudentId(m) {
 }
 window.memberStudentId = memberStudentId;
 
-// A project team entry -> the yearbook record it belongs to. Id first (unique),
-// name last (display-only, and not unique: this faculty has three Abdallahs).
+// A project team entry -> the yearbook record it belongs to. Stable
+// identifiers only — studentId, then uid. No name fallback: this faculty has
+// three Abdallahs, and a name match would silently resolve to whichever one
+// STUDENTS happens to list first. A team entry with neither (corrupt/legacy
+// data) resolves to null and the tile renders with initials only, which is
+// the correct degraded state — showing the wrong person's card is worse than
+// showing no card.
 function resolveTeamMemberRecord(m) {
   if (!m) return null;
   const students = STUDENTS || [];
   const sid = memberStudentId(m);
   return (sid && students.find((s) => s._key === sid)) ||
-    (m.uid && students.find((s) => s.ownerUid === m.uid)) ||
-    students.find((s) => s.name === m.name) || null;
+    (m.uid && students.find((s) => s.ownerUid === m.uid)) || null;
 }
 window.resolveTeamMemberRecord = resolveTeamMemberRecord;
 
@@ -1289,16 +1293,20 @@ let _pendingProjectId = null;
 // auth resolution and fresh data rebuild the open card in place.
 let _openProjectDetail = null;
 
-// A stable key for a student so a profile survives a page refresh. Prefer the
-// auth uid (unique); fall back to the normalised name (unique in practice).
+// The identity written into history/session entries so Back and a reload can
+// put the same person's card back. Stable identifiers only — the Firestore
+// doc id, then the owning uid. The old `name:<name>` fallback meant two
+// unclaimed students sharing a name produced the SAME history key, so
+// replaying one entry could restore the other person's card.
 function studentKey(student) {
   if (!student) return "";
+  if (student._key || student.id) return `id:${student._key || student.id}`;
   if (student.ownerUid) return `uid:${student.ownerUid}`;
-  return `name:${String(student.name || "").trim().toLowerCase().replace(/\s+/g, " ")}`;
+  return "";
 }
 function findStudentByKey(key) {
   if (!key) return null;
-  return (STUDENTS || []).find((s) => studentKey(s) === key) || null;
+  return (STUDENTS || []).find((s) => studentKey(s) && studentKey(s) === key) || null;
 }
 
 // ── URL-addressable profiles ──
@@ -1316,42 +1324,45 @@ function slugify(name) {
     .replace(/^-+|-+$/g, "");
 }
 
-// The id we put in the URL for a student. A stable slug; uniquified with the
-// uid tail only when the bare slug would collide with someone else.
+// The id we put in the URL for a student. The record's stored `slug` is
+// computed server-side and checked for uniqueness across `students` at write
+// time (lib/students/identity.server.ts), so it addresses exactly one person
+// — unlike a slugified name, which two students can share. The doc id is the
+// fallback for a record with no slug yet; both are resolvable by
+// findStudentById.
 function profileId(student) {
   if (!student) return "";
-  const base = slugify(student.name) || (student.ownerUid ? student.ownerUid.slice(0, 8) : "student");
-  const sameSlug = (STUDENTS || []).filter((s) => slugify(s.name) === slugify(student.name));
-  if (sameSlug.length > 1 && student.ownerUid) return `${base}-${student.ownerUid.slice(0, 6)}`;
-  return base;
+  return student.slug || student._key || student.id || "";
 }
 
-// Resolve a URL id back to a student record. Matches (in order) the uid tail,
-// the exact slug, then a slug prefix — so both "/profile/abdallah-shehawey" and
-// "/profile/abdallah-shehawey-ab12cd" land on the right person.
+// Resolve a URL id back to a student record — by stable identifier only.
+//
+// The stored `slug` is now guaranteed unique at write time (server-side, in
+// lib/students/identity.server.ts computeUniqueSlug), so it is a safe lookup
+// key. What is NOT safe, and is deliberately gone from here, is matching a
+// slugified NAME: two students sharing a name produce the same slugified
+// name, so those branches silently resolved a shared link to whichever of
+// them STUDENTS happened to list first — and the other one's profile URL was
+// unreachable. An id that matches nothing now returns null (the caller falls
+// back to the yearbook), which is correct: showing the wrong student's
+// profile is worse than showing none.
 function findStudentById(id) {
   if (!id) return null;
   const students = STUDENTS || [];
-  // 0) The opaque Firestore doc id, and the record's own stored `slug`
-  // (lib/schema.ts) — /profile/<docId> is the canonical form the rewrite plan
-  // (§4.2) hands out, and it used to resolve to nobody: the lookup below only
-  // ever compared slugified NAMES, so an id-shaped link silently fell back to
-  // the yearbook.
+  // 1) The opaque Firestore doc id — /profile/<docId> is the canonical form
+  // the rewrite plan (§4.2) hands out.
   const byDocId = students.find((s) => s._key === id || s.id === id);
   if (byDocId) return byDocId;
+  // 2) The record's own stored, uniqueness-checked slug (lib/schema.ts).
   const bySlug = students.find((s) => s.slug && s.slug === id);
   if (bySlug) return bySlug;
-  // 1) "<slug>-<uidPrefix>" — match by the uid tail when present.
+  // 3) "<slug>-<uidPrefix>" — legacy links that carry the uid tail.
   const m = id.match(/-([a-z0-9]{6})$/i);
   if (m) {
     const byUid = students.find((s) => s.ownerUid && s.ownerUid.slice(0, 6) === m[1]);
     if (byUid) return byUid;
   }
-  // 2) Exact slug.
-  const exact = students.find((s) => slugify(s.name) === id);
-  if (exact) return exact;
-  // 3) Slug prefix (handles the "<slug>-<uid>" form when the uid match missed).
-  return students.find((s) => id.startsWith(slugify(s.name))) || null;
+  return null;
 }
 
 // Build the canonical path for a student's profile / edit page.
@@ -1524,7 +1535,6 @@ function _renderFullProfileSync(student, opts = {}) {
   // Graduation project tab (only if this person is on a team)
   const projTabBtn = document.getElementById("fpProjectTabBtn");
   const projPanel = document.getElementById("fpProject");
-  const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
   // Is the signed-in user viewing their OWN profile? (controls project-edit access)
   const isOwnerViewing = !!(window.__myUid && student.ownerUid && window.__myUid === student.ownerUid);
   // Membership is decided ONLY by explicit ids — the viewer's account uid in
@@ -1557,13 +1567,13 @@ function _renderFullProfileSync(student, opts = {}) {
   if (projects.length && projTabBtn && projPanel) {
     projTabBtn.style.display = "";
     // Look up each member's full yearbook record so we can show their photo and
-    // open their card on click — by the member's stored uid/card key first,
-    // name only as a display fallback for legacy entries.
-    const studentByName = new Map((STUDENTS || []).map((s) => [norm(s.name), s]));
+    // open their card on click — by stable identifier only (stored uid, then
+    // card id). No name fallback: names are not unique here, and resolving a
+    // tile to the wrong person's card is worse than rendering initials.
     const resolveMember = (m) =>
       (m.uid && (STUDENTS || []).find((s) => s.ownerUid === m.uid)) ||
       (memberStudentId(m) && (STUDENTS || []).find((s) => s._key === memberStudentId(m))) ||
-      studentByName.get(norm(m.name));
+      null;
     const memberTile = (m) => {
       const rec = resolveMember(m);
       const ini = (m.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();

@@ -93,12 +93,6 @@
     download: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><path d="M12 15V3"/></svg>',
   };
 
-  // Documents whose archive.org mirror has already been retried automatically in
-  // this page load. Module-scoped on purpose: the editor can be closed and
-  // reopened, and re-firing a 60 MB upload each time would be worse than the
-  // missing mirror it is trying to fix.
-  const autoMirrored = new Set();
-
   const esc = (s) =>
     String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
       ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -749,22 +743,20 @@
       const retryIaBtn = sec.querySelector(".th-retry-ia");
       if (retryIaBtn) retryIaBtn.addEventListener("click", () => retry("ia", retryIaBtn));
 
-      // A document left at "partial" finishes itself the next time its editor is
-      // opened. The mirror is the tail of an action the team already asked for,
-      // not a second decision — and it is the one leg that fails on its own
-      // (archive.org rate-limits), so leaving it to a button means documents sit
-      // half-archived forever.
+      // A document left at "partial" is finished SERVER-SIDE, by the scheduled
+      // job (lib/thesis/finish-mirrors.server.ts), not from here.
       //
-      // Once per document per page load. Without that guard the rerender this
-      // very call triggers would start the upload again, and a mirror that keeps
-      // failing would re-send the whole file on every redraw.
-      if (retryIaBtn && (docs[getKind()] || {}).status === "partial") {
-        const stamp = (ctx.projectKey || "") + "/" + getKind();
-        if (!autoMirrored.has(stamp)) {
-          autoMirrored.add(stamp);
-          retry("ia", retryIaBtn);
-        }
-      }
+      // This used to fire an automatic retry whenever anyone opened the editor
+      // of a document sitting at "partial". Two things were wrong with that. A
+      // project nobody opened stayed half-archived indefinitely — the mirror
+      // was waiting on a visitor. And the retry ran as whoever opened the page,
+      // so the edit history credited the mirror to someone who had merely
+      // looked at the project: the site owner kept appearing as the publisher
+      // of other teams' documents they had never touched.
+      //
+      // The manual "Retry the archive.org mirror" button above is still here
+      // for anyone who wants it finished right now, and that one IS a real
+      // action by a real person, so attributing it to them is correct.
     }
 
     renderBook();

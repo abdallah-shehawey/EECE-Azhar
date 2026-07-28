@@ -7,6 +7,7 @@ import { publishToZenodo } from "@/lib/thesis/zenodo.server";
 import { publishToArchive } from "@/lib/thesis/archive.server";
 import { asKind, KIND_LABEL } from "@/lib/thesis/constants";
 import { markDirty } from "@/lib/publish-queue.server";
+import { publishScopeInline } from "@/lib/publish/inline.server";
 import type { Project, ProjectDocument } from "@/lib/schema";
 
 // There is no admin approval gate: a team publishes its own book/proposal,
@@ -123,7 +124,11 @@ export async function POST(request: Request) {
 
     // Card badges (content-plan.md §4.6) and the manifest's book state are
     // derived R2 projections — never published directly from here (§5.5).
-    await markDirty({ gender: project.gender, classYear: project.classYear, department: project.department });
+    // Flushed inline too: a team publishes its own book, so the author is
+    // watching for the badge to appear rather than waiting on the cron.
+    const scope = { gender: project.gender, classYear: project.classYear, department: project.department };
+    await markDirty(scope);
+    await publishScopeInline(scope);
 
     const fresh = await getProjectDoc(projectId);
     return NextResponse.json({ success: true, kind, doc: fresh?.[kind] ?? null });

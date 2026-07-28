@@ -1,0 +1,51 @@
+# The ~5-minute publisher heartbeat.
+#
+# Vercel Hobby only allows DAILY cron schedules, and the app's whole "your
+# change is visible now" story assumes something flushes the publish queue far
+# more often than that (Rewrite-architecture-plan.md §5.5 designs around ~5
+# minutes). vercel.json still registers the daily run as a floor; this is the
+# real cadence.
+#
+# The same run also finishes any archive.org mirror left at "partial", which
+# is why it must not depend on anyone visiting the site.
+#
+# Setup (one time): add a repository secret CRON_SECRET whose value matches
+# the CRON_SECRET environment variable set on the Vercel project, and
+# SITE_URL if the deployment is not at the default below.
+name: publish-cron
+
+on:
+  schedule:
+    # GitHub's shortest supported interval. Runs are best-effort and can be
+    # delayed under load — the daily Vercel cron remains the guaranteed floor.
+    - cron: "*/5 * * * *"
+  workflow_dispatch: # so it can be triggered by hand while debugging
+
+concurrency:
+  # A slow run (a big PDF being mirrored) must not overlap the next tick.
+  group: publish-cron
+  cancel-in-progress: false
+
+jobs:
+  flush:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Flush the publish queue and finish pending mirrors
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://eece57-azhar.vercel.app' }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set — add it as a repository secret." >&2
+            exit 1
+          fi
+          code=$(curl -sS -o /tmp/out.json -w '%{http_code}' \
+            --max-time 300 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$SITE_URL/api/cron/publish")
+          cat /tmp/out.json
+          echo
+          if [ "$code" != "200" ]; then
+            echo "cron endpoint returned $code" >&2
+            exit 1
+          fi

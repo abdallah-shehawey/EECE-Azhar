@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { AuthError, isAdmin, requireProjectMember } from "@/lib/auth/require-admin.server";
 import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
+import { publishScopeInline } from "@/lib/publish/inline.server";
 import { syncTeamDenormalization, resolveMemberUids } from "@/lib/projects/team-sync.server";
 import { appendProjectAudit, diffProject, resolveActor } from "@/lib/projects/audit.server";
 import type { Gender, Project, ProjectTeamMember } from "@/lib/schema";
@@ -77,20 +78,28 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     nextTeam,
   });
 
-  await markDirty({
+  const newScope = {
     gender: updates.gender ?? existing.gender,
     classYear: updates.classYear ?? existing.classYear,
     department: updates.department ?? existing.department,
-  });
+  };
+  await markDirty(newScope);
   // The old scope also needs a recompute if it changed — otherwise its
   // shard keeps advertising a project that just moved out of it.
-  if (
+  const scopeChanged =
     (updates.gender && updates.gender !== existing.gender) ||
     (updates.department && updates.department !== existing.department) ||
-    (updates.classYear && updates.classYear !== existing.classYear)
-  ) {
-    await markDirty({ gender: existing.gender, classYear: existing.classYear, department: existing.department });
-  }
+    (updates.classYear && updates.classYear !== existing.classYear);
+  const oldScope = { gender: existing.gender, classYear: existing.classYear, department: existing.department };
+  if (scopeChanged) await markDirty(oldScope);
+
+  // Publish inline rather than waiting for the cron. A team member editing
+  // their own project is the one case that used to sit behind the debounced
+  // publisher — the admin's own edits already flushed immediately, so the
+  // same edit appeared instantly for the admin and up to a day later for a
+  // student. Best-effort: markDirty above stands if this fails.
+  const published = await publishScopeInline(newScope);
+  if (scopeChanged) await publishScopeInline(oldScope);
 
   // The trail records WHAT changed and WHO changed it — a bare "edit" by a
   // bare uid is what made the history pane unreadable. A save that changed
@@ -105,5 +114,5 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     });
   }
 
-  return NextResponse.json({ success: true });
+  return NextResponse.json({ success: true, published });
 }

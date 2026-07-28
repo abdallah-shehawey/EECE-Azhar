@@ -1,0 +1,113 @@
+import { NextResponse } from "next/server";
+import { AuthError, requireAdmin } from "@/lib/auth/require-admin.server";
+import { adminDb } from "@/lib/firebase/admin";
+import { r2Client, R2_BUCKET } from "@/lib/r2.server";
+import { runPublish } from "@/lib/publish/build";
+import { markDirty } from "@/lib/publish-queue.server";
+import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
+import type { Gender, Student } from "@/lib/schema";
+
+// The admin "add a student card" / "edit a student's card" editor used to
+// write students/{id} directly from the browser (firestore.rules already
+// gives isAdmin() unrestricted access there) — there was no dedicated route
+// for it, unlike every other admin mutation. That meant two things nothing
+// else here has: a `slug` computed from the name with no uniqueness check
+// (two students sharing a name got the identical profile URL, and whichever
+// the client's `.find()` hit first silently won it), and an email stored
+// with no normalization. Both are fixed by moving the write here.
+export async function POST(request: Request) {
+  try {
+    await requireAdmin(request);
+  } catch (err) {
+    if (err instanceof AuthError) return NextResponse.json({ error: err.message }, { status: err.status });
+    throw err;
+  }
+
+  const body = (await request.json().catch(() => ({}))) as {
+    studentId?: string; // present => edit; absent => new card
+    name?: string;
+    gender?: Gender;
+    department?: string;
+    classYear?: string;
+    tracks?: string[];
+    skills?: string[];
+    photo?: string;
+    cover?: string;
+    color?: string;
+    social?: Student["social"];
+    email?: string;
+    ownerUid?: string;
+  };
+
+  const name = String(body.name || "").trim();
+  if (!name) return NextResponse.json({ error: "Name is required" }, { status: 400 });
+  if (!body.gender || !body.department || !body.classYear) {
+    return NextResponse.json({ error: "Campus, department and class year are required" }, { status: 400 });
+  }
+
+  const now = Date.now();
+  const isEdit = !!body.studentId;
+  const ref = isEdit
+    ? adminDb.collection("students").doc(body.studentId!)
+    : adminDb.collection("students").doc();
+
+  let existing: Student | null = null;
+  if (isEdit) {
+    const snap = await ref.get();
+    if (!snap.exists) return NextResponse.json({ error: "Student not found" }, { status: 404 });
+    existing = snap.data() as Student;
+  }
+
+  // Only recompute the slug when the name actually changed (or it's new) —
+  // an unrelated field edit must not silently move someone's profile URL.
+  const slug =
+    existing && existing.name === name && existing.slug
+      ? existing.slug
+      : await computeUniqueSlug(name, isEdit ? ref.id : undefined);
+
+  const ownerUid = body.ownerUid || existing?.ownerUid || "";
+  const email = normalizeEmail(body.email ?? existing?.email ?? "");
+
+  const student: Student = {
+    name,
+    gender: body.gender,
+    classYear: body.classYear,
+    department: body.department,
+    tracks: body.tracks ?? existing?.tracks ?? [],
+    slug,
+    photo: body.photo ?? existing?.photo,
+    cover: body.cover ?? existing?.cover,
+    color: body.color ?? existing?.color,
+    skills: body.skills ?? existing?.skills ?? [],
+    social: body.social ?? existing?.social ?? {},
+    email,
+    ownerUid,
+    claimed: !!ownerUid,
+    sortOrder: existing?.sortOrder ?? now,
+    createdAt: existing?.createdAt ?? now,
+    updatedAt: now,
+    ...(existing?.graduationProject ? { graduationProject: existing.graduationProject } : {}),
+  };
+
+  const batch = adminDb.batch();
+  batch.set(ref, student);
+  if (ownerUid) {
+    batch.set(adminDb.collection("profiles").doc(ownerUid), { uid: ownerUid, studentId: ref.id, updatedAt: now }, { merge: true });
+  }
+  await batch.commit();
+
+  const scope = { gender: student.gender, classYear: student.classYear, department: student.department };
+  await markDirty(scope);
+  // Admin actions publish inline (same reasoning as approve / delete) — an
+  // admin who just added or edited a card expects it on the yearbook the
+  // moment the editor closes, not after the next cron run.
+  let published = false;
+  try {
+    const result = await runPublish({ db: adminDb, r2: r2Client(), bucket: R2_BUCKET }, [scope]);
+    published = result.scopesProcessed.length > 0;
+  } catch (err) {
+    console.error("admin/students/save: inline publish failed, leaving the cohort dirty for the cron", err);
+  }
+
+  return NextResponse.json({ success: true, studentId: ref.id, student, published });
+}

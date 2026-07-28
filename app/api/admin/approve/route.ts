@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { copyObject, deleteObject, headObject, permanentKey, stagingKey } from "@/lib/photo-upload/staging.server";
 import { R2_KEYS } from "@/lib/r2-keys";
+import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
 import type { Department, Gender, Pending, Student } from "@/lib/schema";
 
 // Approves a `pending` submission (Rewrite-architecture-plan.md §5). The
@@ -90,6 +91,9 @@ export async function POST(request: Request) {
   }
 
   const now = Date.now();
+  // The pendingId becomes the students/{id} doc id below, so it's already
+  // known here and can be excluded from its own slug-collision check.
+  const slug = await computeUniqueSlug(payload.name, pendingId);
   const student: Student = {
     name: payload.name,
     gender: payload.gender,
@@ -97,15 +101,12 @@ export async function POST(request: Request) {
     department: payload.department,
     tracks: payload.tracks ?? [],
     sortOrder: now,
-    slug: payload.name
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, ""),
+    slug,
     photo: photoKey ?? payload.photo,
     cover: payload.cover,
     skills: payload.skills ?? [],
     social: payload.social ?? {},
-    email: pending.submittedByEmail,
+    email: normalizeEmail(pending.submittedByEmail),
     ownerUid: pending.submittedByUid,
     claimed: true,
     createdAt: now,

@@ -1,0 +1,64 @@
+import { NextResponse } from "next/server";
+import { AuthError, requireUser } from "@/lib/auth/require-admin.server";
+import { adminDb } from "@/lib/firebase/admin";
+import { normalizeEmail } from "@/lib/students/identity.server";
+import type { Student } from "@/lib/schema";
+
+// Atomic replacement for the old client-side self-claim (public/portal.js's
+// onAuthStateChanged used to updateDoc(students/{id}) and setDoc(profiles/{uid})
+// as two independent, unguarded writes). If the first succeeded and the
+// second failed — or vice versa — the account ended up "linked" in its own
+// browser (profiles/{uid} existed) while students/{id}.ownerUid was never
+// stamped, which is exactly what /api/projects/sync-membership keys on. That
+// silent half-link was the single most-reported "I signed in but can't edit
+// my project" report this site got. One batch() here means it's all or
+// nothing.
+//
+// Matching is by normalized (trim+lowercase) email — never by name, and
+// never case-sensitive, since an admin-typed card and Firebase's own token
+// email are not guaranteed to agree on casing.
+export async function POST(request: Request) {
+  let user;
+  try {
+    user = await requireUser(request);
+  } catch (err) {
+    if (err instanceof AuthError) return NextResponse.json({ error: err.message }, { status: err.status });
+    throw err;
+  }
+  if (!user.email) return NextResponse.json({ claimed: false, reason: "no-email" });
+
+  // Idempotent: an account that already has a claim pointer needs nothing
+  // more from this route, whichever path put it there.
+  const profileSnap = await adminDb.collection("profiles").doc(user.uid).get();
+  const existingStudentId = profileSnap.exists ? (profileSnap.data()?.studentId as string | undefined) : undefined;
+  if (existingStudentId) {
+    const existing = await adminDb.collection("students").doc(existingStudentId).get();
+    if (existing.exists) {
+      return NextResponse.json({ claimed: true, studentId: existingStudentId, student: existing.data() });
+    }
+  }
+
+  const callerEmail = normalizeEmail(user.email);
+  // Small collection (single faculty) — normalizing in application code
+  // sidesteps Firestore's lack of case-insensitive query support entirely,
+  // the same approach scripts/doctor.ts already relies on for this exact
+  // comparison.
+  const studentsSnap = await adminDb.collection("students").get();
+  const match = studentsSnap.docs.find((d) => {
+    const s = d.data() as Student;
+    return !s.claimed && normalizeEmail(s.email) === callerEmail;
+  });
+  if (!match) return NextResponse.json({ claimed: false, reason: "no-match" });
+
+  const now = Date.now();
+  const batch = adminDb.batch();
+  batch.update(match.ref, { ownerUid: user.uid, claimed: true, updatedAt: now });
+  batch.set(
+    adminDb.collection("profiles").doc(user.uid),
+    { uid: user.uid, studentId: match.id, updatedAt: now },
+    { merge: true }
+  );
+  await batch.commit();
+
+  return NextResponse.json({ claimed: true, studentId: match.id, student: { ...match.data(), ownerUid: user.uid, claimed: true } });
+}

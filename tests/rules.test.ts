@@ -231,6 +231,43 @@ describe("students — self-claim", () => {
     );
   });
 
+  it("email casing does not block the claim (admin-typed card vs account casing)", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/s1"), { ...unclaimed, email: "Tasneem@Example.com" });
+    });
+    const tasneem = testEnv.authenticatedContext("tasneem-uid", { email: "tasneem@example.com" });
+    await assertSucceeds(
+      updateDoc(doc(tasneem.firestore(), "students/s1"), {
+        ownerUid: "tasneem-uid",
+        claimed: true,
+      })
+    );
+  });
+
+  it("two students sharing a name claim only their own card", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/dupe-a"), {
+        ...unclaimed,
+        name: "Mohamed Saeed",
+        email: "mohamed.saeed.a@example.com",
+      });
+      await setDoc(doc(db, "students/dupe-b"), {
+        ...unclaimed,
+        name: "Mohamed Saeed",
+        email: "mohamed.saeed.b@example.com",
+      });
+    });
+    const a = testEnv.authenticatedContext("uid-a", { email: "mohamed.saeed.a@example.com" });
+    // A claims their own card…
+    await assertSucceeds(
+      updateDoc(doc(a.firestore(), "students/dupe-a"), { ownerUid: "uid-a", claimed: true })
+    );
+    // …and cannot claim the identically-named one belonging to B.
+    await assertFails(
+      updateDoc(doc(a.firestore(), "students/dupe-b"), { ownerUid: "uid-a", claimed: true })
+    );
+  });
+
   it("the claimed owner may edit self-service fields but not gender/department", async () => {
     await seed(async (db) => {
       await setDoc(doc(db, "students/s1"), {
@@ -269,6 +306,31 @@ describe("pending", () => {
         type: "student",
         status: "pending",
         submittedByUid: "someone-else-uid",
+        payload: {},
+      })
+    );
+  });
+
+  it("a user cannot submit under someone else's email", async () => {
+    // approve/route.ts copies submittedByEmail onto the approved card as its
+    // claim address — an unpinned value would let the card be claimed by a
+    // different account afterwards.
+    const alice = testEnv.authenticatedContext("alice-uid", { email: "alice@example.com" });
+    await assertFails(
+      setDoc(doc(alice.firestore(), "pending/p1"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        submittedByEmail: "victim@example.com",
+        payload: {},
+      })
+    );
+    await assertSucceeds(
+      setDoc(doc(alice.firestore(), "pending/p2"), {
+        type: "student",
+        status: "pending",
+        submittedByUid: "alice-uid",
+        submittedByEmail: "Alice@Example.com", // casing must not matter
         payload: {},
       })
     );

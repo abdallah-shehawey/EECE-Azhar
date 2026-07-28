@@ -477,22 +477,6 @@ function populateInstitutionSelects(profile) {
   }
 }
 
-/** Sanitize a string to be a valid Firebase key (mirrors the old server). */
-function sanitizeKey(str) {
-  return String(str).replace(/[\.\$\#\[\]\/\s]/g, "");
-}
-
-/** Decorative URL slug for a new students/{id} doc — ignored on read
- * (lib/schema.ts), mirrors script.js's own slugify() for consistency. */
-function slugifyForKey(name) {
-  return String(name || "")
-    .trim()
-    .toLowerCase()
-    .replace(/[؀-ۿ]/g, "")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
 /**
  * The /projects key for a NEW project: the project's own name, made key-safe
  * (e.g. "V2X - Collision Avoidance" → "V2X-Collision-Avoidance"). Callers fall
@@ -729,17 +713,8 @@ onAuthStateChanged(auth, async (user) => {
     // is just {uid, studentId, isAdmin?} — the rich record lives on
     // students/{studentId} (see lib/schema.ts's Student doc comment: the old
     // /students + /profiles merge now happens once, at migration time).
-    // Whether profiles/{uid} already exists decides how the self-claim below
-    // is allowed to write it: firestore.rules lets this account CREATE its own
-    // profile with any fields, but an UPDATE only through
-    // onlyChanges(['studentId','updatedAt']). Sending createdAt on a doc that
-    // already exists is a PERMISSION_DENIED, and the claim then silently
-    // unlinks itself (myProfile = null) — which looks exactly like "the site
-    // forgot my account".
-    let profileExists = false;
     try {
       const psnap = await getDoc(doc(db, "profiles", user.uid));
-      profileExists = psnap.exists();
       if (psnap.exists()) {
         const pointer = psnap.data();
         if (pointer.isAdmin) { isAdmin = true; window.__isAdmin = true; }
@@ -782,39 +757,34 @@ onAuthStateChanged(auth, async (user) => {
     // Gmail (assigned by the admin), adopt it SILENTLY as their live profile —
     // as if they'd registered it themselves — and persist the link so it
     // sticks. Brand-new users just create a profile.
+    //
+    // Done server-side (/api/students/self-claim) as ONE atomic batch — the
+    // old version did this as two independent client writes (stamp ownerUid
+    // on students/{id}, then setDoc profiles/{uid}); if the first one failed
+    // (rules not published yet, a network blip) the code still went on to
+    // write the second one, so the account looked "linked" in its own
+    // browser while students/{id}.ownerUid — the field
+    // /api/projects/sync-membership actually keys on — was never set. That
+    // silent half-link was the single most-reported "I can't edit my
+    // project" report this site got. The route also normalizes email
+    // (trim+lowercase) on both sides of the comparison, which the old direct
+    // Firestore query (`where("email","==",user.email)`) never did.
     if (!myProfile) {
       try {
-        const cardSnap = await getDocs(query(collection(db, "students"), where("email", "==", user.email)));
-        const cardDoc = cardSnap.docs.find((d) => !d.data().claimed);
-        if (cardDoc) {
-          const card = cardDoc.data();
-          const now = Date.now();
-          // onlyChanges(['ownerUid','claimed','updatedAt']) per firestore.rules —
-          // this is the one-time self-claim write the rules allow directly.
-          try {
-            await updateDoc(doc(db, "students", cardDoc.id), { ownerUid: user.uid, claimed: true, updatedAt: now });
-          } catch (e) {
-            console.warn("ownerUid stamp failed (are the latest rules published?):", e.message);
-          }
-          myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid, claimKey: cardDoc.id };
+        const res = await fetch("/api/students/self-claim", { method: "POST", headers: await apiAuthHeaders() });
+        const json = await res.json().catch(() => null);
+        if (!res.ok) {
+          console.warn("Self-claim failed:", (json && json.error) || res.status);
+          cardLookupFailed = true; // they may DO have a card; treat "don't know" as "has one"
+        } else if (json && json.claimed && json.studentId) {
+          const card = json.student || {};
+          myProfile = { ...profileFromLegacy(card), status: "live", email: user.email, uid: user.uid, claimKey: json.studentId };
           setMyProjectId(card);
-          try {
-            await setDoc(
-              doc(db, "profiles", user.uid),
-              profileExists
-                ? { studentId: cardDoc.id, updatedAt: now }
-                : { uid: user.uid, studentId: cardDoc.id, createdAt: now, updatedAt: now },
-              { merge: true }
-            );
-            if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
-          } catch (e) {
-            console.warn("Auto-link card failed:", e.message);
-            myProfile = null; // nothing persisted — don't pretend they're linked
-            cardLookupFailed = true; // they DO have a card; only the link failed
-          }
+          if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
         }
+        // json.claimed === false: genuinely nothing to claim, not a failure.
       } catch (e) {
-        console.warn("Self-claim lookup failed:", e.message);
+        console.warn("Self-claim request failed:", e.message);
         cardLookupFailed = true;
       }
     }
@@ -2072,56 +2042,47 @@ function initSubmissionForm() {
   async function saveStudentProfile(data) {
     if (!currentUser) throw new Error("You must sign in first.");
 
-    // Admin adding OR editing someone else directly → a live students/{id}
-    // write, no approval step. There's no dedicated admin API route for this
-    // (only pending→approve is server-routed); firestore.rules give admin
-    // unrestricted write access to `students`, the same boundary the old
-    // RTDB rules gave, so this goes straight to Firestore. mark-dirty tells
-    // the debounced publisher to pick the change up.
+    // Admin adding OR editing someone else directly → routed server-side
+    // (/api/admin/students/save) rather than a direct students/{id} write.
+    // The direct write computed `slug` from the name with no uniqueness
+    // check — two students sharing a name got the identical profile URL,
+    // and findStudentById's slug lookup silently resolved to whichever one
+    // it hit first — and stored the email exactly as typed, with no
+    // normalization, which is what let an admin's casing typo silently break
+    // that student's auto-claim on sign-in. The route fixes both and
+    // publishes the cohort inline itself, so the client no longer needs its
+    // own follow-up publishNowScope call.
     if ((adminAddMode || adminEditTarget) && isAdmin) {
-      const now = Date.now();
-      const studentId = (adminEditTarget && adminEditTarget._key) || doc(collection(db, "students")).id;
-      const ownerUid = data.ownerUid || (adminEditTarget && adminEditTarget.ownerUid) || "";
-      const payload = {
-        name: data.name,
-        gender: data.gender,
-        classYear: data.classYear,
-        department: data.department,
-        tracks: data.tracks || [],
-        slug: slugifyForKey(data.name),
-        photo: data.photo || "",
-        cover: data.cover || "",
-        skills: data.skills || [],
-        social: {
-          linkedin: data.linkedin || "",
-          github: data.github || "",
-          whatsapp: data.whatsapp || "",
-          facebook: data.facebook || "",
-        },
-        email: data.email || (adminEditTarget && adminEditTarget.email) || "",
-        ownerUid,
-        claimed: !!ownerUid,
-        sortOrder: (adminEditTarget && adminEditTarget.sortOrder) ?? now,
-        createdAt: (adminEditTarget && adminEditTarget.createdAt) || now,
-        updatedAt: now,
-      };
-      await setDoc(doc(db, "students", studentId), payload);
-      if (ownerUid) {
-        try {
-          await setDoc(doc(db, "profiles", ownerUid), { uid: ownerUid, studentId, updatedAt: now }, { merge: true });
-        } catch (e) { console.warn("Mirror to profile failed:", e.message); }
-      }
-      const scope = { gender: data.gender, classYear: data.classYear, department: data.department };
-      await markDirtyScope(scope);
-      // An admin add/edit is expected to be on the site the moment the editor
-      // closes, so publish this cohort inline instead of leaving it to the
-      // once-a-day cron, then read the shards back past the manifest cache.
-      const published = await publishNowScope(scope);
-      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
+      const res = await fetch("/api/admin/students/save", {
+        method: "POST",
+        headers: await apiAuthHeaders(),
+        body: JSON.stringify({
+          studentId: adminEditTarget ? adminEditTarget._key : undefined,
+          name: data.name,
+          gender: data.gender,
+          classYear: data.classYear,
+          department: data.department,
+          tracks: data.tracks || [],
+          photo: data.photo || "",
+          cover: data.cover || "",
+          skills: data.skills || [],
+          social: {
+            linkedin: data.linkedin || "",
+            github: data.github || "",
+            whatsapp: data.whatsapp || "",
+            facebook: data.facebook || "",
+          },
+          email: data.email || (adminEditTarget && adminEditTarget.email) || "",
+          ownerUid: data.ownerUid || (adminEditTarget && adminEditTarget.ownerUid) || "",
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Save failed (${res.status})`);
+      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: json.published });
       // Say which of the two actually happened. A saved-but-not-yet-published
       // card is fine; an admin staring at a yearbook that doesn't have it and
       // being told nothing is not.
-      notify(published
+      notify(json.published
         ? "Saved — it's on the yearbook now."
         : "Saved. It appears on the yearbook once the next publish runs.");
       return true;
@@ -2217,8 +2178,11 @@ function initSubmissionForm() {
     const data = {
       type: "student",
       name: cleanText(f.name),
+      // Normalized (not just cleaned) for the admin-typed case — the
+      // auto-claim match against a signed-in account's email is exact, so a
+      // casing mismatch here would silently break that student's claim.
       email: adminManaged
-        ? cleanText(f.email != null ? f.email : (base.email || ""))
+        ? cleanText(f.email != null ? f.email : (base.email || "")).toLowerCase()
         : (base.email || currentUser.email || ""),
       gender: f.gender || base.gender || "",
       // Keep existing photo/cover unless the inline editor provided new paths.
@@ -2235,9 +2199,9 @@ function initSubmissionForm() {
       facebook: (f.social && f.social.facebook) || "",
     };
     // Admin edit must target the student's existing card (write in place) and
-    // keep their account link intact.
+    // keep their account link intact. The card's own Firestore doc id (never
+    // a name-derived key) is what /api/admin/students/save targets.
     if (adminManaged && adminEditTarget) {
-      data.editKey = adminEditTarget._key || sanitizeKey(adminEditTarget.name);
       data.ownerUid = adminEditTarget.ownerUid || "";
     }
     try {
@@ -2305,7 +2269,11 @@ function initSubmissionForm() {
       data = {
         type: "student",
         name: cleanText(inputName.value),
-        email: ($("inputEmail") && (adminAddMode || adminEditTarget)) ? $("inputEmail").value.trim() : (existing && existing.email) || "",
+        // Normalized here (not just trimmed) because this is admin-typed, free
+        // text — the auto-claim match against a signed-in account's email is
+        // exact, so a casing mismatch here would silently break that
+        // student's claim with no error shown to anyone.
+        email: ($("inputEmail") && (adminAddMode || adminEditTarget)) ? $("inputEmail").value.trim().toLowerCase() : (existing && existing.email) || "",
         gender: $("inputGender").value,
         photo: formState.photoPath,
         cover: formState.coverPath || "",
@@ -2323,10 +2291,10 @@ function initSubmissionForm() {
         whatsapp: $("inputWhatsapp").value.trim(),
         facebook: $("inputFacebook").value.trim(),
       };
-      // Admin editing someone else's record: target their existing key + keep
-      // their ownerUid so the sign-in link survives.
+      // Admin editing someone else's record: keep their ownerUid so the
+      // sign-in link survives (the record's own Firestore doc id — never a
+      // name-derived key — is what /api/admin/students/save targets).
       if (adminEditTarget) {
-        data.editKey = adminEditTarget._key || sanitizeKey(adminEditTarget.name);
         data.ownerUid = adminEditTarget.ownerUid || "";
       }
     } else {
@@ -2579,79 +2547,6 @@ window.profileImagePath = function (name, { cover = false } = {}) {
 /* ════════════════════════════════════════════
    § 4 — ADMIN APPROVALS
 ════════════════════════════════════════════ */
-/**
- * Build the live record (key + node + payload) from a submission's data.
- * `submittedByUid` (project submissions only) is kept as an editor of the
- * published project, so the person who submitted it can still edit it after
- * approval even if their name doesn't resolve to a yearbook card yet.
- */
-function buildLiveRecord(data, submittedByUid) {
-  if (data.type === "student") {
-    // Key by ownerUid (or the submitter's uid) when available so two students
-    // with the same name never collide; the sanitized-name key is only for
-    // admin-added records with no account attached.
-    return {
-      node: "students",
-      key: data.editKey || data.ownerUid || submittedByUid || sanitizeKey(data.name),
-      payload: {
-        name: data.name,
-        email: data.email || "",
-        photo: data.photo || "",
-        cover: data.cover || "",
-        // Canonical field is `tracks` (array) after the schema normalization.
-        tracks: data.tracks || [],
-        skills: data.skills || [],
-        color: data.color,
-        gender: data.gender,
-        university: data.university || "",
-        faculty: data.faculty || "",
-        department: data.department || "",
-        classYear: data.classYear || "",
-        // Stamp the account link on the card so the merge pairs card↔profile
-        // by uid — the merge never matches by name (names aren't unique).
-        ownerUid: data.ownerUid || submittedByUid || "",
-        social: {
-          linkedin: data.linkedin || "",
-          github: data.github || "",
-          whatsapp: data.whatsapp || "",
-          facebook: data.facebook || "",
-        },
-      },
-    };
-  }
-  const catKey = sanitizeKey(data.category);
-  const teamArr = Array.isArray(data.team) ? [...data.team] : [];
-  const leaderEntry = teamArr.find((m) => m.leader);
-  const leaderKey = leaderEntry ? sanitizeKey(leaderEntry.name) : "Unknown";
-  teamArr.sort((a, b) => {
-    if (a.leader && !b.leader) return -1;
-    if (!a.leader && b.leader) return 1;
-    return a.name.localeCompare(b.name);
-  });
-  const teamObj = {};
-  teamArr.forEach((m, i) => {
-    const prefix = m.leader ? "0000" : String(i).padStart(4, "0");
-    teamObj[`${prefix}_${sanitizeKey(m.name)}`] = { name: m.name, leader: m.leader || false };
-  });
-  return {
-    node: "projects",
-    // Key by the project's own name; only a nameless project (older submissions,
-    // or a name we can't turn into a key — e.g. Arabic-only) falls back to the
-    // "Category_Leader" placeholder.
-    key: projectKeyFromName(data.name) || `${catKey}_${leaderKey}`,
-    payload: {
-      name: data.name || "",
-      category: data.category,
-      icon: data.icon,
-      team: teamObj,
-      memberUids: buildMemberUids(teamArr, submittedByUid),
-      university: data.university || "",
-      faculty: data.faculty || "",
-      department: data.department || "",
-      classYear: data.classYear || "",
-    },
-  };
-}
 
 // Project documents waiting on the admin. Read straight from /projects rather
 // than from window.GRADUATION_PROJECTS: that cache is hydrated for the public
@@ -3201,39 +3096,6 @@ function openAdminProjectPicker() {
   setTimeout(() => searchEl.focus(), 50);
 }
 
-/**
- * Resolve a project's team (array of {name}) to the set of Firebase account uids
- * allowed to edit it: { <uid>: true }. This is what the /projects security rules
- * check — without it a team member's save is rejected as PERMISSION_DENIED.
- *
- * A name maps to a uid only once that person has claimed their yearbook card or
- * created a profile (both stamp `ownerUid`). Unclaimed members simply contribute
- * no uid; they gain edit access automatically once they sign in and a teammate
- * (or admin) re-saves the project.
- */
-function buildMemberUids(team, extraUid) {
-  const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
-  const pool = window.STUDENTS || [];
-  const uids = {};
-  (team || []).forEach((m) => {
-    // Resolve via the explicit links first: the member's stored uid, then the
-    // account that owns their stored card key. The name lookup only remains
-    // for legacy team entries saved before links existed (backfilled once by
-    // scripts/backfill-team-links.js).
-    let uid = m.uid || "";
-    if (!uid && m.key) {
-      const rec = pool.find((s) => s._key === m.key);
-      uid = (rec && (rec.ownerUid || rec.uid)) || "";
-    }
-    if (!uid && !m.key) {
-      const rec = pool.find((s) => norm(s.name) === norm(m.name));
-      uid = (rec && (rec.ownerUid || rec.uid)) || "";
-    }
-    if (uid) uids[uid] = true;
-  });
-  if (extraUid) uids[extraUid] = true;
-  return uids;
-}
 
 /**
  * Collaborative graduation-project editor. Opened from the profile's project
@@ -3781,17 +3643,8 @@ function openProjectEditor(project, opts = {}) {
     if (!team.length) return fail("Add at least one team member.");
     if (!team.some((m) => m.leader)) team[0].leader = true; // ensure a leader
 
-    // Sort leader-first and build the key-ordered team object Firebase expects.
+    // Sort leader-first — the flat array below is what's actually sent.
     const sorted = [...team].sort((a, b) => (b.leader - a.leader) || a.name.localeCompare(b.name));
-    const teamObj = {};
-    sorted.forEach((m, i) => {
-      const prefix = m.leader ? "0000" : String(i).padStart(4, "0");
-      const entry = { name: m.name, leader: !!m.leader };
-      // Persist the explicit yearbook links (see the working-copy comment).
-      if (m.key) entry.key = m.key;
-      if (m.uid) entry.uid = m.uid;
-      teamObj[`${prefix}_${sanitizeKey(m.name)}`] = entry;
-    });
 
     // Who may edit this project from now on is now computed SERVER-SIDE from
     // the team's current ownerUids (lib/projects/team-sync.server.ts,

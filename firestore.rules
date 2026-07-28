@@ -64,9 +64,17 @@ service cloud.firestore {
       // Self-claim: a signed-in user may set ownerUid on an UNCLAIMED record
       // that lists their own auth email, exactly once. Mirrors the old
       // students/$sid/ownerUid RTDB rule.
+      //
+      // Both sides are lower-cased. An admin types a student's Gmail into the
+      // card by hand, and Firebase reports the token email in whatever casing
+      // the account itself uses — an exact match rejected the claim on a
+      // casing difference alone, silently, with no error surfaced to the
+      // student or the admin. (The card's own email is normalized on write
+      // too — lib/students/identity.server.ts — so this is belt-and-braces
+      // for records written before that.)
       allow update: if signedIn() &&
         resource.data.claimed != true &&
-        resource.data.email == request.auth.token.email &&
+        resource.data.email.lower() == request.auth.token.email.lower() &&
         onlyChanges(['ownerUid', 'claimed', 'updatedAt']) &&
         request.resource.data.ownerUid == request.auth.uid &&
         request.resource.data.claimed == true;
@@ -115,8 +123,15 @@ service cloud.firestore {
     match /pending/{pendingId} {
       allow read: if isAdmin() ||
         (signedIn() && resource.data.submittedByUid == request.auth.uid);
+      // submittedByEmail is pinned to the caller's own token email, not just
+      // submittedByUid: /api/admin/approve copies it straight onto the
+      // approved students/{id} card as that card's claim address, so an
+      // unconstrained value here would let a submission be approved into a
+      // card that another account can then claim by email.
       allow create: if signedIn() &&
         request.resource.data.submittedByUid == request.auth.uid &&
+        request.resource.data.get('submittedByEmail', '').lower() ==
+          request.auth.token.get('email', '').lower() &&
         request.resource.data.status == 'pending';
       // The admin resolves (approve/reject) a submission — and the submitter
       // may keep REVISING their own while it is still waiting. The portal
