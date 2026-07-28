@@ -27,13 +27,29 @@ export async function POST(request: Request) {
   }
   if (!user.email) return NextResponse.json({ claimed: false, reason: "no-email" });
 
-  // Idempotent: an account that already has a claim pointer needs nothing
-  // more from this route, whichever path put it there.
+  // Idempotent ONLY when the link is actually complete — i.e. the card this
+  // account points at carries this account's uid.
+  //
+  // A pointer alone proves nothing. Two reasons it cannot be trusted as
+  // authority for stamping ownerUid:
+  //
+  //   1. It is exactly the half-link state described above — profiles/{uid}
+  //      written, students/{id}.ownerUid never stamped. Returning "claimed"
+  //      here would freeze that account in it forever, because the client
+  //      only calls this route when it has no profile at all.
+  //   2. firestore.rules lets any signed-in user create/update their OWN
+  //      profiles/{uid} with an arbitrary `studentId` (onlyChanges(
+  //      ['studentId','updatedAt'])). Honouring it without re-checking the
+  //      email would hand anyone any unclaimed card they cared to name.
+  //
+  // So an incomplete link falls through to the same email-matched scan a
+  // first-time claim runs, and the batch below repoints the profile as it
+  // stamps the card. The claim is re-proved, never assumed.
   const profileSnap = await adminDb.collection("profiles").doc(user.uid).get();
   const existingStudentId = profileSnap.exists ? (profileSnap.data()?.studentId as string | undefined) : undefined;
   if (existingStudentId) {
     const existing = await adminDb.collection("students").doc(existingStudentId).get();
-    if (existing.exists) {
+    if (existing.exists && (existing.data() as Student).ownerUid === user.uid) {
       return NextResponse.json({ claimed: true, studentId: existingStudentId, student: existing.data() });
     }
   }
@@ -43,10 +59,18 @@ export async function POST(request: Request) {
   // sidesteps Firestore's lack of case-insensitive query support entirely,
   // the same approach scripts/doctor.ts already relies on for this exact
   // comparison.
+  //
+  // `ownerUid`, not `claimed`, decides whether a card is still free. They are
+  // meant to agree, but the write that sets them is precisely the one that
+  // used to fail halfway — and ownerUid is the field everything downstream
+  // (sync-membership, the rules' owner check) actually reads, so it is the
+  // one that defines ownership. A card left `claimed: true` with no owner is
+  // therefore still claimable by the address on it; a card that already has a
+  // different owner is never touched, whatever `claimed` says.
   const studentsSnap = await adminDb.collection("students").get();
   const match = studentsSnap.docs.find((d) => {
     const s = d.data() as Student;
-    return !s.claimed && normalizeEmail(s.email) === callerEmail;
+    return !s.ownerUid && normalizeEmail(s.email) === callerEmail;
   });
   if (!match) return NextResponse.json({ claimed: false, reason: "no-match" });
 

@@ -713,6 +713,16 @@ onAuthStateChanged(auth, async (user) => {
     // is just {uid, studentId, isAdmin?} — the rich record lives on
     // students/{studentId} (see lib/schema.ts's Student doc comment: the old
     // /students + /profiles merge now happens once, at migration time).
+    // Set when profiles/{uid} points at a card whose ownerUid is NOT this
+    // account — the half-link the old two-write claim could leave behind.
+    // myProfile IS populated in that state (the card reads fine), so the
+    // `!myProfile` guard on the self-claim below would skip the repair and
+    // the account would sit there forever: it looks linked, but ownerUid is
+    // what /api/projects/sync-membership keys on, so "Edit project" never
+    // appears. Repairing it needs a round-trip that re-proves the claim by
+    // email — see /api/students/self-claim, which does exactly that rather
+    // than trusting this pointer.
+    let needsClaimRepair = false;
     try {
       const psnap = await getDoc(doc(db, "profiles", user.uid));
       if (psnap.exists()) {
@@ -723,6 +733,7 @@ onAuthStateChanged(auth, async (user) => {
           if (ssnap.exists()) {
             myProfile = { ...ssnap.data(), status: "live", email: user.email, uid: user.uid, claimKey: pointer.studentId };
             setMyProjectId(ssnap.data());
+            if (ssnap.data().ownerUid !== user.uid) needsClaimRepair = true;
           }
         }
       }
@@ -769,7 +780,10 @@ onAuthStateChanged(auth, async (user) => {
     // project" report this site got. The route also normalizes email
     // (trim+lowercase) on both sides of the comparison, which the old direct
     // Firestore query (`where("email","==",user.email)`) never did.
-    if (!myProfile) {
+    // `needsClaimRepair` is the second entry point: an account that already
+    // has a profile pointer but whose card was never stamped. Same route,
+    // same email re-check — it just finishes a claim that stopped halfway.
+    if (!myProfile || needsClaimRepair) {
       try {
         const res = await fetch("/api/students/self-claim", { method: "POST", headers: await apiAuthHeaders() });
         const json = await res.json().catch(() => null);

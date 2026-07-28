@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireAdmin } from "@/lib/auth/require-admin.server";
 import { adminDb } from "@/lib/firebase/admin";
-import { r2Client, R2_BUCKET } from "@/lib/r2.server";
-import { runPublish } from "@/lib/publish/build";
 import { markDirty } from "@/lib/publish-queue.server";
+import { publishScopeInline } from "@/lib/publish/inline.server";
 import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
 import type { Gender, Student } from "@/lib/schema";
 
@@ -101,13 +100,13 @@ export async function POST(request: Request) {
   // Admin actions publish inline (same reasoning as approve / delete) — an
   // admin who just added or edited a card expects it on the yearbook the
   // moment the editor closes, not after the next cron run.
-  let published = false;
-  try {
-    const result = await runPublish({ db: adminDb, r2: r2Client(), bucket: R2_BUCKET }, [scope]);
-    published = result.scopesProcessed.length > 0;
-  } catch (err) {
-    console.error("admin/students/save: inline publish failed, leaving the cohort dirty for the cron", err);
-  }
+  //
+  // Via the shared helper rather than a local runPublish: the helper also
+  // CLEARS the dirty marker it just satisfied. Doing the publish by hand
+  // here left the cohort queued after a successful flush, so the next cron
+  // tick rebuilt an already-current shard every single time an admin saved a
+  // card. Failures still leave the marker standing, which is the point of it.
+  const published = await publishScopeInline(scope);
 
   return NextResponse.json({ success: true, studentId: ref.id, student, published });
 }
