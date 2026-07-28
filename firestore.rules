@@ -44,7 +44,18 @@ service cloud.firestore {
     // ---- students --------------------------------------------------------
 
     match /students/{studentId} {
-      allow read: if true;
+      // `get` stays public — a profile page is a public page.
+      //
+      // `list` does NOT. A student doc carries `email` and `ownerUid`, and the
+      // published R2 projection deliberately leaves both out (lib/publish/
+      // build.ts::toStudentCard) — so `allow read: if true` was handing an
+      // anonymous caller one query that dumps every student's Gmail address,
+      // which is exactly the field the rest of the system treats as private.
+      // Splitting get from list closes the bulk harvest without touching the
+      // read path: every client read of this collection is a single-document
+      // getDoc (public/portal.js), never a query.
+      allow get: if true;
+      allow list: if isAdmin();
       allow create: if isAdmin();
       allow delete: if isAdmin();
 
@@ -107,7 +118,11 @@ service cloud.firestore {
     // ---- profiles — account -> student claim pointer -------------------
 
     match /profiles/{uid} {
-      allow read: if true;
+      // Same split, same reason: a single profile is looked up by uid on the
+      // read path, but listing the collection hands over the whole
+      // uid -> studentId mapping and every isAdmin flag in one query.
+      allow get: if true;
+      allow list: if isAdmin();
       allow create: if signedIn() && uid == request.auth.uid &&
         request.resource.data.uid == request.auth.uid &&
         request.resource.data.get('isAdmin', false) == false;

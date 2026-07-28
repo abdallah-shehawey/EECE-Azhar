@@ -7,7 +7,16 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc, deleteDoc, type Firestore } from "firebase/firestore";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  type Firestore,
+} from "firebase/firestore";
 
 let testEnv: RulesTestEnvironment;
 
@@ -175,6 +184,52 @@ describe("projects", () => {
         presentation: { status: "published", doi: "10.5281/zenodo.5" },
       })
     );
+  });
+});
+
+// A student doc carries `email` and `ownerUid`; the published R2 shards
+// deliberately carry neither. `allow read: if true` therefore let any
+// anonymous caller run one query and walk off with every student's Gmail
+// address. Reading ONE profile is public by design — enumerating the roster
+// is not.
+describe("students / profiles — a single doc is public, the collection is not", () => {
+  beforeEach(async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/s1"), {
+        name: "Ahmed",
+        email: "ahmed@gmail.com",
+        ownerUid: "uid-ahmed",
+        claimed: true,
+      });
+      await setDoc(doc(db, "students/s2"), { name: "Mona", email: "mona@gmail.com", claimed: false });
+      await setDoc(doc(db, "profiles/uid-ahmed"), { uid: "uid-ahmed", studentId: "s1" });
+    });
+  });
+
+  it("anyone may read one student by id — profile pages are public", async () => {
+    const anon = testEnv.unauthenticatedContext();
+    await assertSucceeds(getDoc(doc(anon.firestore(), "students/s1")));
+  });
+
+  it("an anonymous caller cannot list the students collection", async () => {
+    const anon = testEnv.unauthenticatedContext();
+    await assertFails(getDocs(collection(anon.firestore(), "students")));
+  });
+
+  it("a signed-in non-admin cannot list it either", async () => {
+    const alice = testEnv.authenticatedContext("alice", { email: "alice@gmail.com" });
+    await assertFails(getDocs(collection(alice.firestore(), "students")));
+  });
+
+  it("the admin can still list it", async () => {
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertSucceeds(getDocs(collection(admin.firestore(), "students")));
+  });
+
+  it("profiles are the same: one by uid is public, the mapping is not", async () => {
+    const anon = testEnv.unauthenticatedContext();
+    await assertSucceeds(getDoc(doc(anon.firestore(), "profiles/uid-ahmed")));
+    await assertFails(getDocs(collection(anon.firestore(), "profiles")));
   });
 });
 
