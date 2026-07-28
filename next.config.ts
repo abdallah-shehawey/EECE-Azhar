@@ -1,5 +1,61 @@
 import type { NextConfig } from "next";
 
+/* ── Content-Security-Policy ───────────────────────────────────────────────
+ *
+ * This header was previously left out on purpose: index.html carried fourteen
+ * inline `onclick=` attributes and one inline <script>, so any policy that let
+ * the site work would have needed `script-src 'unsafe-inline'` — which permits
+ * exactly the injected script a CSP exists to stop. Those handlers are now
+ * `data-action` attributes wired from script.js, and the inline block is
+ * public/font-guard.js, so a real policy is finally worth having.
+ *
+ * Every allowance below is something the running site actually needs:
+ *   gstatic.com      — portal.js imports the Firebase SDK from it as an ESM module
+ *   *.googleapis.com — Firestore, Identity Toolkit, and the token endpoint
+ *   *.firebaseio.com — the legacy RTDB, still read during migration (+ its wss)
+ *   *.r2.dev         — the public bucket: every photo, and the JSON shards the
+ *                      grid renders itself from
+ *   lh3.googleusercontent.com — the signed-in user's Google avatar
+ *   firebaseapp.com  — the auth domain's iframe, used by the sign-in flow
+ *   data:/blob:      — canvas compression and FileReader previews of a photo
+ *                      the user just picked, before it is uploaded
+ *
+ * `style-src` keeps 'unsafe-inline': the markup has ~46 inline `style=`
+ * attributes. That is a real weakening, but a style-only one, and it does not
+ * undermine what `script-src` is doing here.
+ */
+const CSP = [
+  "default-src 'self'",
+  "base-uri 'self'",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "form-action 'self'",
+  "script-src 'self' https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://*.r2.dev https://lh3.googleusercontent.com",
+  "font-src 'self'",
+  [
+    "connect-src 'self'",
+    "https://*.googleapis.com",
+    "https://*.firebaseio.com",
+    "wss://*.firebaseio.com",
+    "https://*.r2.dev",
+    "https://www.gstatic.com",
+  ].join(" "),
+  "frame-src https://eece-azhar-6f18d.firebaseapp.com https://accounts.google.com",
+  "manifest-src 'self'",
+  "worker-src 'self'",
+  "upgrade-insecure-requests",
+].join("; ");
+
+// `next dev` compiles with eval-based source maps and a websocket for HMR, so
+// the production policy would break the dev server rather than the site. The
+// deployed policy is the one above; this is only what makes local work.
+const DEV_CSP = CSP.replace("script-src 'self'", "script-src 'self' 'unsafe-eval'").replace(
+  "connect-src 'self'",
+  "connect-src 'self' ws://localhost:* http://localhost:* http://127.0.0.1:*"
+);
+
 const nextConfig: NextConfig = {
   // firebase-admin is already on Next's built-in external-packages list,
   // but firebase-admin/auth pulls in jwks-rsa -> jose, which is NOT on that
@@ -16,18 +72,15 @@ const nextConfig: NextConfig = {
   // Baseline security headers. The site had none — every response went out
   // bare, so a stray `.js` served with a guessable content type, a framing
   // attempt, or a plain-HTTP first hit all had nothing standing in the way.
-  //
-  // Deliberately NOT here: Content-Security-Policy. public/index.html still
-  // carries 14 inline `onclick=` attributes and one inline <script>, so any
-  // real CSP would need `script-src 'unsafe-inline'` — which permits exactly
-  // the injection a CSP exists to stop, i.e. all cost and no protection.
-  // Moving those handlers into script.js as addEventListener calls is the
-  // prerequisite; the CSP is worth adding the moment that's done.
   async headers() {
     return [
       {
         source: "/:path*",
         headers: [
+          {
+            key: "Content-Security-Policy",
+            value: process.env.NODE_ENV === "development" ? DEV_CSP : CSP,
+          },
           // Stop MIME sniffing — the one that turns an uploaded file served
           // with the wrong type into script execution.
           { key: "X-Content-Type-Options", value: "nosniff" },
