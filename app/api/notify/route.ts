@@ -11,6 +11,20 @@ const WINDOW_MS = 10 * 60 * 1000;
 // It is HTML-escaped downstream (notify.server.ts::esc), so this is a size
 // cap, not an injection guard.
 const MAX_MESSAGE = 5000;
+// `name` reaches the email SUBJECT and `email` is handed to Resend as
+// `reply_to`. Both were taken verbatim: a 100 KB name produced a subject line
+// no client renders, and a `reply_to` that isn't an address at all makes
+// Resend reject the whole send — so a genuine notification is lost to a
+// malformed one. Bounded and shape-checked here rather than trusted.
+const MAX_NAME = 120;
+const MAX_KIND = 60;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function clamp(value: unknown, max: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim().slice(0, max);
+  return trimmed || undefined;
+}
 
 /**
  * Stays unauthenticated on purpose — this backs the public contact form, so
@@ -45,6 +59,26 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  await notifyAdmin(body);
+  // Rebuilt field by field rather than forwarded — the payload reaches an
+  // email template, and only these keys belong in it.
+  const email = clamp((body as { email?: unknown }).email, 254);
+  const safe: NotifyPayload =
+    body.type === "contact"
+      ? {
+          type: "contact",
+          message: body.message.slice(0, MAX_MESSAGE),
+          name: clamp((body as { name?: unknown }).name, MAX_NAME),
+          email: email && EMAIL_RE.test(email) ? email : undefined,
+        }
+      : {
+          type: body.type,
+          kind: clamp((body as { kind?: unknown }).kind, MAX_KIND) ?? "submission",
+          name: clamp((body as { name?: unknown }).name, MAX_NAME),
+          ...(body.type === "document"
+            ? { project: clamp((body as { project?: unknown }).project, MAX_NAME) }
+            : {}),
+        };
+
+  await notifyAdmin(safe);
   return NextResponse.json({ success: true });
 }
