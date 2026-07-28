@@ -93,13 +93,29 @@ async function main() {
     const e = norm(s.email);
     if (!e || s.ownerUid) continue;
     const u = userByEmail.get(e);
-    if (u) {
+    if (!u) continue;
+
+    // The claim runs at SIGN-IN, so a card added after this person's last
+    // session cannot possibly have been claimed yet — that is the flow working,
+    // not failing. Reporting it as BROKEN sent us hunting an unpublished-rules
+    // bug that did not exist, which is the specific way a noisy health check
+    // costs more than it saves.
+    const lastSignIn = Date.parse(u.lastSignIn || "");
+    const cardAdded = Number(s.createdAt) || 0;
+    if (cardAdded && lastSignIn && cardAdded > lastSignIn) {
       findings.push({
-        severity: "BROKEN",
-        what: `${s.name} — account ${e} exists (last signed in ${u.lastSignIn}) but the card ${s.id} is still unclaimed`,
-        fix: "Have them load the site once while signed in — the claim runs on sign-in. If it stays unclaimed, firestore.rules is likely not published: npm run rules:publish",
+        severity: "INFO",
+        what: `${s.name} — their card was added after ${e} last signed in, so it is not claimed yet`,
+        fix: "Nothing is wrong. It claims itself the next time they open the site signed in.",
       });
+      continue;
     }
+
+    findings.push({
+      severity: "BROKEN",
+      what: `${s.name} — account ${e} exists (last signed in ${u.lastSignIn}) but the card ${s.id} is still unclaimed`,
+      fix: "Have them load the site once while signed in — the claim runs on sign-in. If it stays unclaimed, firestore.rules is likely not published: npm run rules:publish",
+    });
   }
 
   // ── 4. accounts with no card at all ─────────────────────────────────────
