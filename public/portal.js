@@ -557,6 +557,37 @@ const POPUP_UNAVAILABLE = new Set([
   "auth/internal-error",
 ]);
 
+/* What the user is told when sign-in fails.
+ *
+ * This used to be `err.message`, which is how a student came to be staring at
+ * "Sign-in failed: Firebase: Error (auth/internal-error)." — a string that says
+ * nothing about what happened and nothing about what to do next. (That
+ * particular one was ours: the CSP shipped without apis.google.com, so the gapi
+ * loader <script> was blocked and every sign-in path died on the same code. See
+ * next.config.ts.) The code still goes to the console for us; the toast says
+ * something a person can act on.
+ */
+function signInErrorMessage(err) {
+  const code = (err && err.code) || "";
+  switch (code) {
+    case "auth/network-request-failed":
+      return "Sign-in failed — check your internet connection and try again.";
+    case "auth/unauthorized-domain":
+      return "Sign-in isn't allowed from this address. Please open the site at its normal link.";
+    case "auth/user-disabled":
+      return "This account has been disabled. Contact us if you think that's a mistake.";
+    case "auth/too-many-requests":
+      return "Too many attempts. Please wait a minute and try again.";
+    case "auth/web-storage-unsupported":
+    case "auth/internal-error":
+      // Both are what a browser that blocks third-party storage/scripts looks
+      // like from in here (Brave shields, Safari ITP, strict-mode Firefox).
+      return "Sign-in was blocked by your browser. Try turning off its shields/tracking protection for this site, or use another browser.";
+    default:
+      return "Sign-in failed. Please try again.";
+  }
+}
+
 // In-app browsers don't reliably support popups at all — don't make them fail
 // once before we do the thing that works.
 function popupIsHopeless() {
@@ -588,7 +619,7 @@ async function login() {
       await signInWithRedirect(auth, provider);
     } catch (err) {
       console.error("Sign-in redirect failed:", err);
-      notify("Sign-in failed: " + (err.message || err.code));
+      notify(signInErrorMessage(err));
     }
     return;
   }
@@ -606,11 +637,11 @@ async function login() {
         return;
       } catch (redirectErr) {
         console.error("Sign-in redirect failed:", redirectErr);
-        notify("Sign-in failed: " + (redirectErr.message || redirectErr.code));
+        notify(signInErrorMessage(redirectErr));
         return;
       }
     }
-    notify("Sign-in failed: " + (err.message || err.code));
+    notify(signInErrorMessage(err));
   }
 }
 
@@ -620,7 +651,7 @@ async function login() {
 getRedirectResult(auth).catch((err) => {
   if (err && err.code !== "auth/no-auth-event") {
     console.error("Sign-in (redirect) failed:", err);
-    notify("Sign-in failed: " + (err.message || err.code));
+    notify(signInErrorMessage(err));
   }
 });
 

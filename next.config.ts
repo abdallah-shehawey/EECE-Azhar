@@ -11,6 +11,16 @@ import type { NextConfig } from "next";
  *
  * Every allowance below is something the running site actually needs:
  *   gstatic.com      — portal.js imports the Firebase SDK from it as an ESM module
+ *   apis.google.com  — @firebase/auth injects <script src="apis.google.com/js/api.js">
+ *                      (the gapi loader) the first time signInWithPopup or
+ *                      signInWithRedirect runs; gapi.iframes is what carries the
+ *                      cross-origin handshake with the auth domain's iframe.
+ *                      Leaving it out did not degrade sign-in, it broke it: the
+ *                      blocked <script> fires onerror, and @firebase/auth's
+ *                      loadJS() turns any onerror into `auth/internal-error`
+ *                      (dist/esm/index-*.js, _setExternalJSProvider). Both the
+ *                      popup and the redirect fallback need it, so every route
+ *                      into the account failed with the same opaque code.
  *   *.googleapis.com — Firestore, Identity Toolkit, and the token endpoint
  *   *.firebaseio.com — the legacy RTDB, still read during migration (+ its wss)
  *   *.r2.dev         — the public bucket: every photo, and the JSON shards the
@@ -30,7 +40,7 @@ const CSP = [
   "object-src 'none'",
   "frame-ancestors 'none'",
   "form-action 'self'",
-  "script-src 'self' https://www.gstatic.com",
+  "script-src 'self' https://www.gstatic.com https://apis.google.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https://*.r2.dev https://lh3.googleusercontent.com",
   "font-src 'self'",
@@ -42,7 +52,9 @@ const CSP = [
     "https://*.r2.dev",
     "https://www.gstatic.com",
   ].join(" "),
-  "frame-src https://eece-azhar-6f18d.firebaseapp.com https://accounts.google.com",
+  // The auth-domain iframe is the one that actually completes sign-in; gapi
+  // hosts its RPC relay frame on apis.google.com, so both origins are framed.
+  "frame-src https://eece-azhar-6f18d.firebaseapp.com https://accounts.google.com https://apis.google.com",
   "manifest-src 'self'",
   "worker-src 'self'",
   "upgrade-insecure-requests",
