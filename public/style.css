@@ -1685,6 +1685,15 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     .students-grid {
         grid-template-columns: repeat(2, 1fr);
         gap: 10px;
+        /* `grid-auto-rows: 1fr` (see the base rule) sizes EVERY row to the
+           tallest card in the whole grid. On a desktop's 5-6 columns that is
+           barely visible; on two narrow columns it meant one student with
+           three track badges left every other card with a column of empty air
+           between its badge and its contact row — a card of mostly nothing.
+           Rows size to their own content here; cards still stretch to match
+           their row, so the contact row stays level with its neighbour, which
+           is the alignment you can actually see side by side. */
+        grid-auto-rows: auto;
     }
 
     /* ── Compact cards on phones ── */
@@ -1721,6 +1730,12 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         font-size: 10px;
         padding: 2px 8px;
         line-height: 1.5;
+        /* A badge is one unbroken phrase ("Network Engineering"), and nothing
+           was stopping it from being wider than the card it sits in — on a
+           narrow phone it ran under both rounded edges. Cap it at the card and
+           let the phrase wrap inside its own pill. */
+        max-width: 100%;
+        overflow-wrap: anywhere;
     }
 
     .student-card .student-track-container {
@@ -1748,6 +1763,58 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     .social-links {
         gap: 4px;
     }
+}
+
+/* ===== Small phones (≤360px: iPhone SE, Galaxy A0x, most budget Androids) =====
+   Two columns at this width leave each card ~113px of inner room. The contact
+   row is fixed at four 28px buttons that mobile_perf.css explicitly forbids
+   from wrapping — 127px — so it ran past both edges of the card that was
+   supposed to contain it. Everything below buys those 14px back from padding
+   and icon size rather than dropping a contact method. */
+@media (max-width: 360px) {
+    .students-grid {
+        gap: 8px;
+    }
+
+    .student-card {
+        padding: 16px 8px 14px;
+        gap: 7px;
+    }
+
+    .student-card .social-links {
+        gap: 3px;
+    }
+
+    .social-btn {
+        width: 27px;
+        height: 27px;
+        min-width: 27px;
+        min-height: 27px;
+    }
+
+    .social-icon {
+        width: 13px;
+        height: 13px;
+    }
+
+    .student-name { font-size: 12.5px; }
+    .student-uni  { font-size: 0.62rem; }
+
+    .student-track {
+        font-size: 9.5px;
+        padding: 2px 6px;
+    }
+
+    /* The bar has a brand, a Sign-in button and a hamburger to fit in 320px.
+       The button and the hamburger are tap targets and don't shrink, so the
+       brand gives up the room. The two crests are decorative (aria-hidden), and
+       keeping both cost more width than the site's own name — which was
+       truncating to "Azhar E…". One crest, whole name. */
+    .navbar-inner { padding: 9px 10px; }
+    .brand-logo { width: 27px; height: 27px; }
+    .brand-logos .brand-logo + .brand-logo { display: none; }
+    .brand-title { font-size: 14px; }
+    .auth-btn { font-size: 0.74rem; padding: 0.36rem 0.6rem; }
 }
 
 /* ===== Projects Section ===== */
@@ -3380,6 +3447,20 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         padding: 11px 18px;
         font-size: 14px;
     }
+
+    /* The description's min/max-height exist so cards sharing a row can even
+       out (see .project-desc). There is only ever one card per row here, so
+       they weren't equalising anything — they were just letting a long
+       abstract run to 22em, which on a phone is a card taller than the screen:
+       measured 771px and 867px tall inside a 740px viewport, so a single
+       project no longer fit on one screen. The full text is one tap away in
+       the detail view; the card only has to say enough to earn that tap. */
+    .project-desc {
+        min-height: 0;
+        max-height: 11em;
+        font-size: 0.8rem;
+        line-height: 1.55;
+    }
 }
 
 @media (max-width: 480px) {
@@ -3781,6 +3862,22 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         padding: 10px 16px;
         display: flex;
         justify-content: space-between;
+        /* The brand is the only elastic thing on the bar. Without this it
+           refuses to go below its text width, so on a narrow phone the row
+           stayed wider than the screen and pushed the hamburger off-screen
+           instead of the title simply getting shorter. */
+        gap: 8px;
+        min-width: 0;
+    }
+
+    .navbar-brand { min-width: 0; flex-shrink: 1; }
+    .navbar-actions { flex-shrink: 0; }
+    .brand-text { min-width: 0; }
+    .brand-title {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 100%;
     }
 
     .logo-container {
@@ -4199,6 +4296,12 @@ body.auth-ready .auth-skeleton { display: none; }
     padding: 0.4rem 0.9rem;
     cursor: pointer;
     transition: background 0.2s, box-shadow 0.2s, transform 0.15s;
+    /* The navbar is a flex row on phones, so this button gets squeezed between
+       the brand and the hamburger — and "Sign in" broke across two lines,
+       which stretched the whole bar. It is two words; it stays two words on
+       one line, and the bar gives up width elsewhere instead. */
+    white-space: nowrap;
+    flex-shrink: 0;
 }
 .auth-btn:hover {
     background: rgba(34, 211, 238, 0.3);
