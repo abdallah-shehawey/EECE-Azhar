@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { AuthError, requireUser } from "@/lib/auth/require-admin.server";
 import { adminDb } from "@/lib/firebase/admin";
+import { rateLimit } from "@/lib/rate-limit.server";
 import { normalizeEmail } from "@/lib/students/identity.server";
 import type { Student } from "@/lib/schema";
 
@@ -55,11 +56,7 @@ export async function POST(request: Request) {
   }
 
   const callerEmail = normalizeEmail(user.email);
-  // Small collection (single faculty) — normalizing in application code
-  // sidesteps Firestore's lack of case-insensitive query support entirely,
-  // the same approach scripts/doctor.ts already relies on for this exact
-  // comparison.
-  //
+
   // `ownerUid`, not `claimed`, decides whether a card is still free. They are
   // meant to agree, but the write that sets them is precisely the one that
   // used to fail halfway — and ownerUid is the field everything downstream
@@ -67,11 +64,46 @@ export async function POST(request: Request) {
   // one that defines ownership. A card left `claimed: true` with no owner is
   // therefore still claimable by the address on it; a card that already has a
   // different owner is never touched, whatever `claimed` says.
-  const studentsSnap = await adminDb.collection("students").get();
-  const match = studentsSnap.docs.find((d) => {
-    const s = d.data() as Student;
-    return !s.ownerUid && normalizeEmail(s.email) === callerEmail;
-  });
+  const isFreeMatch = (s: Student) => !s.ownerUid && normalizeEmail(s.email) === callerEmail;
+
+  // Fast path: an indexed equality read. Every write path stores the email
+  // already normalized (lib/students/identity.server.ts::normalizeEmail is
+  // applied in /api/admin/students/save and /api/admin/approve), so this is
+  // the case for every card created since that landed.
+  let match =
+    (await adminDb.collection("students").where("email", "==", callerEmail).limit(10).get()).docs.find(
+      (d) => isFreeMatch(d.data() as Student)
+    ) ?? null;
+
+  // Slow path — ONLY for records written before emails were normalized, where
+  // "Ahmed@Gmail.com" can't be found by an equality query at all. This used to
+  // be the only path: every sign-in read the entire students collection, so a
+  // few visitors who aren't students at all could burn the day's whole
+  // Firestore read quota between them, and the publish pipeline then failed
+  // for everyone. Rate-limited because it is the expensive branch, and
+  // self-healing because each pass rewrites what it finds in normalized form,
+  // so the collection converges on the fast path above and this stops running.
+  if (!match) {
+    if (!(await rateLimit(`selfClaimScan_${user.uid}`, 5, 10 * 60 * 1000))) {
+      return NextResponse.json({ error: "Too many attempts. Try again shortly." }, { status: 429 });
+    }
+    const studentsSnap = await adminDb.collection("students").get();
+    const repairs = adminDb.batch();
+    let repairCount = 0;
+    for (const d of studentsSnap.docs) {
+      const s = d.data() as Student;
+      const normalized = normalizeEmail(s.email);
+      if (s.email && s.email !== normalized && repairCount < 400) {
+        repairs.update(d.ref, { email: normalized });
+        repairCount++;
+      }
+      if (!match && isFreeMatch(s)) match = d;
+    }
+    if (repairCount > 0) {
+      await repairs.commit().catch((err) => console.warn("self-claim: email normalization repair failed", err));
+    }
+  }
+
   if (!match) return NextResponse.json({ claimed: false, reason: "no-match" });
 
   const now = Date.now();
