@@ -1693,7 +1693,7 @@ function initSubmissionForm() {
       const row = document.createElement("label");
       row.className = "track-option";
       const checked = selectedTracks.has(t) ? "checked" : "";
-      row.innerHTML = `<input type="checkbox" value="${t.replace(/"/g, "&quot;")}" ${checked}> <span>${t}</span>`;
+      row.innerHTML = `<input type="checkbox" value="${esc(t)}" ${checked}> <span>${esc(t)}</span>`;
       row.querySelector("input").addEventListener("change", (e) => {
         if (e.target.checked) selectedTracks.add(t); else selectedTracks.delete(t);
         renderTrackChips();
@@ -1719,7 +1719,7 @@ function initSubmissionForm() {
     getSelectedTracks().forEach((t) => {
       const c = document.createElement("span");
       c.className = "chip chip-removable";
-      c.innerHTML = `<span>${t}</span><button type="button" class="chip-x" aria-label="Remove ${t}">✕</button>`;
+      c.innerHTML = `<span>${esc(t)}</span><button type="button" class="chip-x" aria-label="Remove ${esc(t)}">✕</button>`;
       c.querySelector(".chip-x").addEventListener("click", () => {
         selectedTracks.delete(t);
         renderTrackChips();
@@ -1815,11 +1815,11 @@ function initSubmissionForm() {
       if (!matches.length) return;
       const group = document.createElement("div");
       group.className = "track-group";
-      group.innerHTML = `<div class="track-group-title">${cat}</div>`;
+      group.innerHTML = `<div class="track-group-title">${esc(cat)}</div>`;
       matches.forEach((s) => {
         const row = document.createElement("label");
         row.className = "track-option";
-        row.innerHTML = `<input type="checkbox" value="${s.replace(/"/g, "&quot;")}" ${selectedSkills.has(s) ? "checked" : ""}> <span>${s}</span>`;
+        row.innerHTML = `<input type="checkbox" value="${esc(s)}" ${selectedSkills.has(s) ? "checked" : ""}> <span>${esc(s)}</span>`;
         row.querySelector("input").addEventListener("change", (e) => {
           if (e.target.checked) selectedSkills.add(s); else selectedSkills.delete(s);
           renderSkillChips(); updateSkillBtnLabel();
@@ -1848,7 +1848,7 @@ function initSubmissionForm() {
     getSelectedSkills().forEach((s) => {
       const c = document.createElement("span");
       c.className = "chip chip-removable chip-skill";
-      c.innerHTML = `<span>${s}</span><button type="button" class="chip-x" aria-label="Remove ${s}">✕</button>`;
+      c.innerHTML = `<span>${esc(s)}</span><button type="button" class="chip-x" aria-label="Remove ${esc(s)}">✕</button>`;
       c.querySelector(".chip-x").addEventListener("click", () => {
         selectedSkills.delete(s); renderSkillChips(); renderSkillMenu(skillSearch ? skillSearch.value : ""); updateSkillBtnLabel();
       });
