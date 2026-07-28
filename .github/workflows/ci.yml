@@ -32,6 +32,13 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
+      # Pure unit tests — no emulator, no credentials, so they run before the
+      # slow Java/emulator setup below and fail fast. These cover the R2 key
+      # namespace and the rate-limit bucket id, i.e. the two places where a
+      # caller-supplied string decides which object or document gets written.
+      - name: Unit tests
+        run: npm test
+
       # firebase-tools starts the Firestore emulator as a Java process.
       - uses: actions/setup-java@v4
         with:

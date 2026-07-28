@@ -32,10 +32,13 @@
     "server-only": "^0.0.1"
   },
   "//overrides": "jwks-rsa 4.x does `require('jose')`, and jose 6 is ESM-only \u2014 on the deployed runtime that require throws ERR_REQUIRE_ESM, which kills the whole `firebase-admin/auth` import and made EVERY authenticated API route answer 401. jose 5 ships a real CJS build and jwks-rsa only touches importJWK/exportSPKI, which are identical across the two majors. Scoped to jwks-rsa so firebase-tools keeps its own jose 6.",
+  "//overrides-transitive": "sharp and postcss arrive only through next, which pins versions carrying published advisories (libvips CVEs in sharp <0.35.0; the sourceMappingURL file-read and </style> escaping issues in postcss <=8.5.17). Both are same-major bumps, so they are forced here rather than waiting on a next release. NOT forced: uuid (9 -> 11+) and brace-expansion (1.x/2.x -> 5.x). Those reach us through firebase-admin's @google-cloud/storage and through glob, and the fix is a four-major jump into the two dependencies this app cannot afford to break. Neither advisory is reachable here: @google-cloud/storage calls uuid.v4(), while the bounds bug is in v3/v5/v6 when a `buf` argument is supplied, and brace-expansion only ever expands glob patterns written in this repo's own config, never user input. Revisit when firebase-admin and glob ship the bumps themselves.",
   "overrides": {
     "jwks-rsa": {
       "jose": "5.10.0"
-    }
+    },
+    "sharp": "^0.35.3",
+    "postcss": "^8.5.24"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.1",
