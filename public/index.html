@@ -359,11 +359,15 @@
                 <div class="yearbook-search-row">
                     <div class="yearbook-search-wrapper">
                         <span class="search-icon" aria-hidden="true">🔍</span>
+                        <!-- The placeholder is kept short on purpose: a placeholder gets
+                             no ellipsis, so the previous wording was simply cut mid-word
+                             ("…studen") on every phone. The full phrasing lives on
+                             aria-label, which is what a screen reader announces. -->
                         <input
                             type="search"
                             id="projectSearch"
                             class="yearbook-search"
-                            placeholder="Search by project, student, team or supervisor…"
+                            placeholder="Search projects or people…"
                             aria-label="Search projects by name, student, team or supervisor"
                             autocomplete="off"
                             oninput="filterProjectsSearch(this.value)"
