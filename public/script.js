@@ -2,6 +2,19 @@
 // Always start from top on page load/refresh
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
 
+// ===== HTML escaping =====
+// One module-level definition. This file used to redeclare the identical
+// arrow function inside four separate render functions, which is how the
+// project-card badge ended up interpolating a category straight into
+// innerHTML with no escaping at all — the helper simply wasn't in scope
+// there and nothing said so.
+function escHtml(s) {
+  return String(s == null ? "" : s).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+}
+
 
 
 // ===== Markdown → HTML renderer (XSS-safe) =====
@@ -1597,7 +1610,7 @@ function _renderFullProfileSync(student, opts = {}) {
       // profile's Graduation Project card matches the grid card exactly.
       const catKey = categoryFamily(p.category);
       const icon = `<span class="fp-proj-icon cat-${catKey}">${categoryIcon(p.category).html}</span>`;
-      const catLabel = CAT_LABELS[p.category] || p.category || "Project";
+      const catLabel = catDisplayLabel(p.category) || "Project";
       // Any team member (or admin) may edit the project — shared ownership.
       // viewerCanEditProject mirrors the write rules (uid in memberUids); a
       // name is never enough, since display names are self-chosen and a name
@@ -2256,17 +2269,15 @@ function _renderProfileEditInline(student) {
     const oldPhoto = student.photo || "";
     const oldCover = student.cover || "";
     try {
+      // The R2 key comes back from /api/upload — the client no longer picks it
+      // (that let any signed-in account overwrite any object in the bucket).
       if (imgState.photoFile && typeof window.uploadProfileImage === "function") {
         statusEl.textContent = "Uploading photo…";
-        const path = window.profileImagePath(fields.name || student.name, { cover: false });
-        await window.uploadProfileImage(imgState.photoFile, path, { cover: false });
-        fields.photo = path;
+        fields.photo = await window.uploadProfileImage(imgState.photoFile, { cover: false });
       }
       if (imgState.coverFile && typeof window.uploadProfileImage === "function") {
         statusEl.textContent = "Uploading cover…";
-        const path = window.profileImagePath(fields.name || student.name, { cover: true });
-        await window.uploadProfileImage(imgState.coverFile, path, { cover: true });
-        fields.cover = path;
+        fields.cover = await window.uploadProfileImage(imgState.coverFile, { cover: true });
       }
     } catch (e) {
       return fail("Image upload failed: " + (e.message || e));
@@ -3417,6 +3428,15 @@ const CAT_LABELS = {
   Network: "Network",
 };
 
+/** The label to show for a category, falling back to the raw value. Uses an
+ * own-property check: a project whose category is "constructor" or "toString"
+ * would otherwise read a function off Object.prototype and render it. */
+function catDisplayLabel(category) {
+  return Object.prototype.hasOwnProperty.call(CAT_LABELS, category)
+    ? CAT_LABELS[category]
+    : category || "";
+}
+
 // The category tabs were removed in favour of the Filter (Track / University /
 // …) popover, so currentProjectCat stays "All" and category filtering now lives
 // in the Track dimension. Kept as a thin helper for any remaining callers
@@ -3477,9 +3497,15 @@ function renderProjects(animate = true) {
     const cardTop = document.createElement("div");
     cardTop.className = "project-card-top";
     const iconSvg = categoryIcon(project.category).html;
-    const catLabel = CAT_LABELS[project.category] || project.category;
+    // `category` is free text a team member types into their own project and
+    // is rendered on the public grid for every visitor — it must be escaped.
+    // It wasn't, which made the badge a stored-XSS sink reachable by anyone
+    // who could edit a project. (The project DETAIL overlay already escaped
+    // the same value; only the card missed it.) Own-property lookup too, so a
+    // category of "constructor" reads a label rather than Object.prototype's.
+    const catLabel = catDisplayLabel(project.category);
     cardTop.innerHTML = `
-            <span class="project-cat-badge cat-${catKey}">${iconSvg} ${catLabel}</span>
+            <span class="project-cat-badge cat-${catKey}">${iconSvg} ${escHtml(catLabel)}</span>
             <div class="project-card-icon cat-${catKey}">${iconSvg}</div>
         `;
 
@@ -3933,7 +3959,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
 
   const catKey = categoryFamily(project.category);
   const iconObj = categoryIcon(project.category);
-  const catLabel = CAT_LABELS[project.category] || project.category || "Project";
+  const catLabel = catDisplayLabel(project.category) || "Project";
 
   // Tracks
   const tracks = projectTracks(project);
@@ -5133,6 +5159,38 @@ function goBackFromPortal() {
   }
 }
 window.goBackFromPortal = goBackFromPortal;
+
+/* ===== Declarative click actions =====
+ *
+ * index.html used to wire fourteen buttons with inline `onclick="…"`
+ * attributes. That is what kept a Content-Security-Policy off this site: any
+ * policy permitting them needs `script-src 'unsafe-inline'`, which allows
+ * precisely the injected script a CSP exists to block, so the header would
+ * have been decoration. The markup now carries `data-action` (plus
+ * `data-mode` where the action needs one) and the behaviour lives here.
+ *
+ * Delegated from `document` rather than bound per element, because several of
+ * these buttons live in sections that are re-rendered after the initial load —
+ * a per-element listener would silently stop working on the second render.
+ */
+const CLICK_ACTIONS = {
+  mode: (el) => switchMode(el.dataset.mode || "home"),
+  "portal-back": () => goBackFromPortal(),
+  contact: () => openContactModal(),
+  share: () => shareSite(),
+  // The real sign-in button lives in the navbar; the home-page prompt is a
+  // second entry point to the same control rather than a second code path.
+  signin: () => document.getElementById("loginBtn")?.click(),
+};
+
+document.addEventListener("click", (event) => {
+  const el = event.target.closest("[data-action]");
+  if (!el) return;
+  const handler = CLICK_ACTIONS[el.dataset.action];
+  if (!handler) return;
+  event.preventDefault();
+  handler(el);
+});
 
 // Resolve the current location (or a given path) to a real mode, falling back
 // to "home" for the root and anything unrecognised.

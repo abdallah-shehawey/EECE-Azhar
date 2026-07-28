@@ -23,7 +23,11 @@
 // v7: the documents rows became book + proposal/presentation. A cached v6
 // thesis-upload.js next to a fresh style.css draws the old two rows with the
 // new chooser's CSS and no way to reach it.
-const CACHE_VERSION = "eece-v7";
+// v8: /api/upload stopped accepting a caller-chosen object key. A cached v7
+// script.js/portal.js still sends one and then saves ITS OWN guess onto the
+// student record, so the card would point at a key the server never wrote —
+// a broken photo that survives until the next save. The old bundles must go.
+const CACHE_VERSION = "eece-v8";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -32,6 +36,9 @@ const PRECACHE_URLS = [
   "./index.html",
   "./style.css",
   "./mobile_perf.css",
+  // Blocking <head> script — an offline load without it paints at the wrong
+  // root font size on a phone with large system text.
+  "./font-guard.js",
   "./script.js",
   "./portal.js",
   "./thesis-upload.js",

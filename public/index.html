@@ -55,31 +55,7 @@
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="mobile_perf.css" media="(max-width: 768px)" />
     <meta name="theme-color" content="#020b12" />
-    <script>
-        /*
-         * Font-scale guard — runs synchronously BEFORE first paint so there is no flash.
-         *
-         * Problem: Android / iOS let users set "Font size" to Large in system settings.
-         *          This inflates the browser's root em (1 rem > 16 px), which scales every
-         *          rem-based value in the CSS and breaks the layout.
-         *
-         * Fix: If 1 rem > 18 px we scale the root font-size proportionally back toward
-         *      16 px while still honouring a small user preference (we allow up to 18 px
-         *      so "slightly large" stays slightly large — only "very large" is capped).
-         *      This keeps ALL rem-based text and spacing consistent without any FOUC.
-         */
-        (function () {
-            var base = 16;          // designed base (px)
-            var cap  = 18;          // maximum root font-size we allow (px)
-            var rem  = parseFloat(getComputedStyle(document.documentElement).fontSize);
-            if (rem > cap) {
-                // Scale down proportionally: keep font slightly larger than base
-                // but never wider than the cap.
-                var capped = base + (cap - base) * 0.5; // ~17 px — feels natural
-                document.documentElement.style.fontSize = capped + 'px';
-            }
-        })();
-    </script>
+    <script src="font-guard.js"></script>
 </head>
 <body>
     <!-- Background Orbs -->
@@ -92,7 +68,7 @@
     <!-- Header / Top Navbar (full-width, outside the centered container) -->
     <header class="navbar">
       <div class="navbar-inner">
-            <button class="navbar-brand" type="button" onclick="switchMode('home')" aria-label="Azhar Engineers — home">
+            <button class="navbar-brand" type="button" data-action="mode" data-mode="home" aria-label="Azhar Engineers — home">
                 <span class="brand-logos" aria-hidden="true">
                     <img src="icons/logo-faculty.webp" alt="" class="brand-logo" width="34" height="34" />
                     <img src="icons/logo-university.webp" alt="" class="brand-logo" width="34" height="34" />
@@ -105,9 +81,9 @@
 
             <!-- Center: section links (also used inside the mobile drawer) -->
             <nav class="navbar-links" id="navLinks" aria-label="Section navigation">
-                <button class="nav-link active" id="modeHomeBtn" data-mode="home" onclick="switchMode('home')">Home</button>
-                <button class="nav-link" id="modeYearbookBtn" data-mode="yearbook" onclick="switchMode('yearbook')">Yearbook</button>
-                <button class="nav-link" id="modeProjectsBtn" data-mode="projects" onclick="switchMode('projects')">Projects</button>
+                <button class="nav-link active" id="modeHomeBtn" data-mode="home" data-action="mode">Home</button>
+                <button class="nav-link" id="modeYearbookBtn" data-mode="yearbook" data-action="mode">Yearbook</button>
+                <button class="nav-link" id="modeProjectsBtn" data-mode="projects" data-action="mode">Projects</button>
             </nav>
 
             <div class="navbar-actions">
@@ -135,7 +111,7 @@
                                 <svg id="menuSubmitIcon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/></svg>
                                 <span>Submit my data</span>
                             </button>
-                            <button id="menuAdminBtn" class="menu-item" type="button" role="menuitem" onclick="switchMode('admin')" style="display:none;">
+                            <button id="menuAdminBtn" class="menu-item" type="button" role="menuitem" data-action="mode" data-mode="admin" style="display:none;">
                                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
                                 <span>Approvals <span class="menu-badge" id="menuPendingCount" style="display:none;">0</span></span>
                             </button>
@@ -187,9 +163,9 @@
                 </p>
                 <div class="home-cta">
                     <button class="home-cta-primary" id="homeProfileCta" type="button">Create your profile</button>
-                    <button class="home-cta-secondary" type="button" onclick="switchMode('yearbook')">Browse the Yearbook</button>
+                    <button class="home-cta-secondary" type="button" data-action="mode" data-mode="yearbook">Browse the Yearbook</button>
                 </div>
-                <p class="home-signedout-line">Graduated already? Your class may be here. <button type="button" class="home-signedout-signin" onclick="document.getElementById('loginBtn')?.click()">Sign in</button> and claim your page.</p>
+                <p class="home-signedout-line">Graduated already? Your class may be here. <button type="button" class="home-signedout-signin" data-action="signin">Sign in</button> and claim your page.</p>
             </section>
 
             <!-- Stats panel (one professional card holding the headline numbers
@@ -428,7 +404,7 @@
 
         <!-- ===== MODE: JOIN / SUBMIT ===== -->
         <div id="mode-submit" class="portal-section" style="display: none;">
-            <button type="button" class="portal-back" onclick="goBackFromPortal()" aria-label="Back">
+            <button type="button" class="portal-back" data-action="portal-back" aria-label="Back">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                 <span>Back</span>
             </button>
@@ -772,7 +748,7 @@
 
         <!-- ===== MODE: APPROVALS (Admin) ===== -->
         <div id="mode-admin" class="portal-section" style="display: none;">
-            <button type="button" class="portal-back" onclick="goBackFromPortal()" aria-label="Back">
+            <button type="button" class="portal-back" data-action="portal-back" aria-label="Back">
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>
                 <span>Back</span>
             </button>
@@ -841,9 +817,9 @@
 
             <nav class="footer-col footer-nav" aria-label="Footer navigation">
                 <h2 class="footer-heading">Explore</h2>
-                <button type="button" class="footer-link" onclick="switchMode('home')">Home</button>
-                <button type="button" class="footer-link" onclick="switchMode('yearbook')">Yearbook</button>
-                <button type="button" class="footer-link" onclick="switchMode('projects')">Graduation projects</button>
+                <button type="button" class="footer-link" data-action="mode" data-mode="home">Home</button>
+                <button type="button" class="footer-link" data-action="mode" data-mode="yearbook">Yearbook</button>
+                <button type="button" class="footer-link" data-action="mode" data-mode="projects">Graduation projects</button>
             </nav>
 
             <div class="footer-col footer-contact">
@@ -853,10 +829,10 @@
                     message — someone reads every one of them.
                 </p>
                 <div class="footer-actions">
-                    <button class="footer-btn footer-btn-primary" onclick="openContactModal()">
+                    <button class="footer-btn footer-btn-primary" data-action="contact">
                         <span aria-hidden="true">✉️</span> <span>Contact us</span>
                     </button>
-                    <button class="footer-btn footer-btn-share" onclick="shareSite()" aria-label="Share this website">
+                    <button class="footer-btn footer-btn-share" data-action="share" aria-label="Share this website">
                         <span aria-hidden="true">🔗</span> <span>Share</span>
                     </button>
                 </div>

@@ -494,16 +494,6 @@ function projectKeyFromName(name) {
     .slice(0, 80);
 }
 
-function sanitiseFileName(original) {
-  const ext = original.split(".").pop().toLowerCase();
-  const base = original.slice(0, original.lastIndexOf("."));
-  const clean = base
-    .toLowerCase()
-    .replace(/\s+/g, "")
-    .replace(/[^a-z0-9_\-]/g, "");
-  return `${clean || "photo"}.${ext}`;
-}
-
 /**
  * Headers for /api/upload calls. The API only serves signed-in members (it
  * verifies this Firebase ID token server-side), so every upload/delete must
@@ -1971,7 +1961,11 @@ function initSubmissionForm() {
       validationErrors.classList.add("hidden");
       return;
     }
-    validationErrors.innerHTML = `<ul>${errors.map((e) => `<li>${e}</li>`).join("")}</ul>`;
+    // Escaped even though today's messages are all developer-written literals:
+    // one of them already interpolates a caught error's `.message` (the save
+    // handler's "Save failed" path), which is server text, and the next one
+    // added won't come with a reminder.
+    validationErrors.innerHTML = `<ul>${errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>`;
     validationErrors.classList.remove("hidden");
   }
 
@@ -1982,15 +1976,20 @@ function initSubmissionForm() {
     statusEl.textContent = ok ? "✓" : "✕";
   }
 
-  /* — Upload photo to R2 via serverless — */
-  async function uploadPhoto(file, filename) {
+  /* — Upload photo to R2 via serverless —
+   * Returns the key the SERVER assigned. /api/upload no longer lets the caller
+   * name the object it writes (that was how any signed-in account could
+   * overwrite manifest.json or another student's photo), so the key isn't
+   * knowable until the response lands and the record must store what comes
+   * back — not the local guess we used to send. */
+  async function uploadPhoto(file, kind) {
     setProgress(20);
     const fileBase64 = await fileToBase64(file);
     setProgress(35);
     const res = await fetch("/api/upload", {
       method: "POST",
       headers: await apiAuthHeaders(),
-      body: JSON.stringify({ fileBase64, filename, mimeType: file.type || "image/webp" }),
+      body: JSON.stringify({ fileBase64, kind }),
     });
     let json;
     try {
@@ -2000,7 +1999,7 @@ function initSubmissionForm() {
     }
     if (!res.ok || !json.success) throw new Error(json?.error || `Upload error ${res.status}`);
     setProgress(65);
-    return json;
+    return json.fileName;
   }
 
   /* — Project submissions are not a thing any more —
@@ -2261,21 +2260,17 @@ function initSubmissionForm() {
       // target when editing someone else, otherwise the signed-in user's profile.
       const existing = adminEditTarget || myProfile;
       // Keep the existing photo if the user didn't pick a new one (edit mode).
-      // New uploads get a timestamped key (same scheme as profileImagePath):
-      // a bare first name meant two students called "Ahmed" overwrote each
-      // other's photo, and replacing your own photo fought the CDN cache.
-      const stamp = Date.now().toString(36);
+      // A NEW upload has no path yet: /api/upload derives the key from the
+      // signed-in uid and returns it, so photoPath/coverPath are filled in
+      // from the upload response further down rather than guessed here. Only
+      // the "what am I replacing" bookkeeping can be settled at this point.
       if (formState.photoFile) {
-        const firstName = inputName.value.trim().split(/\s+/)[0];
-        formState.photoPath = sanitiseFileName(`${firstName}-${stamp}.webp`);
         formState._replacedPhoto = (existing && existing.photo && !String(existing.photo).startsWith("http")) ? existing.photo : "";
       } else if (existing && existing.photo) {
         formState.photoPath = existing.photo;
       }
-      // Cover photo: new upload → fresh path; otherwise keep whatever we had.
+      // Cover photo: same deal — the key arrives with the upload response.
       if (formState.coverFile) {
-        const firstName = inputName.value.trim().split(/\s+/)[0];
-        formState.coverPath = sanitiseFileName(`${firstName}-${stamp}-cover.webp`);
         formState._replacedCover = (existing && existing.cover && !String(existing.cover).startsWith("http")) ? existing.cover : "";
       } else if (existing && existing.cover) {
         formState.coverPath = formState.coverPath || existing.cover;
@@ -2355,17 +2350,22 @@ function initSubmissionForm() {
 
     try {
       // A — Upload image(s) (students only): profile photo + optional cover.
+      // The server names the object, so the key it returns is what the record
+      // has to carry — `data` was assembled before the upload ran, so both it
+      // and formState are updated here.
       if (formState.submissionType === "student" && formState.photoFile) {
         btnGenerate.querySelector(".btn-label").textContent = "⏳ Compressing…";
         const compressed = await compressImage(formState.photoFile);
         btnGenerate.querySelector(".btn-label").textContent = "⏳ Uploading…";
-        await uploadPhoto(compressed, formState.photoPath);
+        formState.photoPath = await uploadPhoto(compressed, "photo");
+        data.photo = formState.photoPath;
       }
       if (formState.submissionType === "student" && formState.coverFile) {
         btnGenerate.querySelector(".btn-label").textContent = "⏳ Uploading cover…";
         // Covers are wide banners — keep more width than the square avatar.
         const compressedCover = await compressImage(formState.coverFile, 1600, 0.82);
-        await uploadPhoto(compressedCover, formState.coverPath);
+        formState.coverPath = await uploadPhoto(compressedCover, "cover");
+        data.cover = formState.coverPath;
       }
       markStep($("step-photo"), stepPhotoStatus, true);
 
@@ -2519,7 +2519,7 @@ function fileToBase64(file) {
  * Exposed on window so the SPA editor can reuse the exact same pipeline as the
  * legacy form (one place for compression sizes + the /api/upload contract).
  */
-async function uploadProfileImage(file, filename, { cover = false } = {}) {
+async function uploadProfileImage(file, { cover = false } = {}) {
   const compressed = cover
     ? await compressImage(file, 1600, 0.82)   // wide banner
     : await compressImage(file, 800, 0.8);    // square-ish avatar
@@ -2527,11 +2527,13 @@ async function uploadProfileImage(file, filename, { cover = false } = {}) {
   const res = await fetch("/api/upload", {
     method: "POST",
     headers: await apiAuthHeaders(),
-    body: JSON.stringify({ fileBase64, filename, mimeType: compressed.type || "image/webp" }),
+    body: JSON.stringify({ fileBase64, kind: cover ? "cover" : "photo" }),
   });
   let json; try { json = await res.json(); } catch { throw new Error(`Upload server error (${res.status}).`); }
   if (!res.ok || !json.success) throw new Error(json?.error || `Upload error ${res.status}`);
-  return filename;
+  // The key is the server's to choose (see app/api/upload/route.ts) — return
+  // what it actually wrote, not what the caller hoped for.
+  return json.fileName;
 }
 window.uploadProfileImage = uploadProfileImage;
 
@@ -2550,13 +2552,11 @@ async function deleteProfileImage(path) {
 }
 window.deleteProfileImage = deleteProfileImage;
 
-// Build a deterministic R2 key for a user's avatar/cover from their name, so a
-// replacement overwrites predictably and we know the old key to delete.
-window.profileImagePath = function (name, { cover = false } = {}) {
-  const first = String(name || "user").trim().split(/\s+/)[0] || "user";
-  const stamp = Date.now().toString(36); // bust CDN cache + avoid collisions
-  return sanitiseFileName(`${first}-${stamp}${cover ? "-cover" : ""}.webp`);
-};
+// window.profileImagePath used to build the R2 key here, from the student's
+// first name plus a timestamp. It is gone because the key is no longer the
+// client's to choose — /api/upload derives it from the verified uid and
+// returns it, which is what closed the "any signed-in account can overwrite
+// any object in the bucket" hole. Callers read the key off the response.
 
 /* ════════════════════════════════════════════
    § 4 — ADMIN APPROVALS
@@ -2601,7 +2601,7 @@ async function loadPending() {
     renderPending();
   } catch (err) {
     console.error("Load pending failed:", err);
-    list.innerHTML = `<p class="pending-loading">Failed to load: ${err.message}</p>`;
+    list.innerHTML = `<p class="pending-loading">Failed to load: ${esc(err.message)}</p>`;
     if (empty) empty.style.display = "none";
   }
 }
