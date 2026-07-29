@@ -95,9 +95,16 @@ await check('R2 CORS preflight', 'Run: node --env-file=.env.local scripts/r2-cor
 
 // ── 4. Firebase Admin: token verification + RTDB writes ──────────────────
 await check('Firebase Admin SDK', 'Check FIREBASE_PRIVATE_KEY still has its \\n escapes.', async () => {
-  const admin = (await import('firebase-admin')).default;
-  const app = admin.initializeApp({
-    credential: admin.credential.cert({
+  // The modular entry points, the same ones lib/firebase/admin.ts uses.
+  // `(await import('firebase-admin')).default` is NOT the legacy `admin`
+  // namespace under v13 — it has no `.credential`, so the whole check used to
+  // fail with "Cannot read properties of undefined (reading 'cert')" and
+  // blamed the private key for it.
+  const { initializeApp, cert, deleteApp } = await import('firebase-admin/app');
+  const { getAuth } = await import('firebase-admin/auth');
+  const { getDatabase } = await import('firebase-admin/database');
+  const app = initializeApp({
+    credential: cert({
       projectId: env.FIREBASE_PROJECT_ID,
       clientEmail: env.FIREBASE_CLIENT_EMAIL,
       privateKey: (env.FIREBASE_PRIVATE_KEY || '').replace(/\\n/g, '\n'),
@@ -106,10 +113,13 @@ await check('Firebase Admin SDK', 'Check FIREBASE_PRIVATE_KEY still has its \\n 
   }, 'envcheck');
   // Minting a custom token exercises the private key itself — a read alone
   // could pass on a cached connection.
-  await app.auth().createCustomToken('env-check-probe');
-  const snap = await app.database().ref('projects').once('value');
+  await getAuth(app).createCustomToken('env-check-probe');
+  // RTDB rather than Firestore on purpose: .env.local carries
+  // FIRESTORE_EMULATOR_HOST, which the Firestore SDK honours unconditionally,
+  // so a Firestore read here would prove a local emulator works.
+  const snap = await getDatabase(app).ref('projects').once('value');
   const n = snap.numChildren();
-  await app.delete();
+  await deleteApp(app);
   return `signed a token, read ${n} projects from RTDB`;
 });
 
