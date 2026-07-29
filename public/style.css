@@ -980,7 +980,6 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 /* Option search. Hidden by the panel builder until there are enough options to
    be worth searching, so short filter lists keep their old, simpler look. */
 .filter-search { margin-bottom: 10px; }
-.filter-search[hidden] { display: none; }
 .filter-search-input {
     width: 100%;
     padding: 8px 11px;
@@ -5199,6 +5198,43 @@ select.field-input option:checked { background: rgba(34, 211, 238, 0.25); color:
     text-transform: uppercase;
     color: var(--accent-light);
     padding: 6px 8px 3px;
+}
+
+/* ── Themed single-select (see enhanceSelect in portal.js) ──
+   The real <select> stays in the DOM as the source of truth — it is only made
+   invisible. It keeps its box so the field still reserves the right height
+   before the button is measured, and pointer-events:none so every click goes
+   to the button layered over it. */
+.select-shell { position: relative; }
+.select-shell > select.field-input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    pointer-events: none;
+    margin: 0;
+}
+.select-shell-btn { width: 100%; }
+/* Mirrors .field-input.invalid — the validators mark the hidden <select>, and
+   this is what the reader actually sees. */
+.select-shell-btn.invalid {
+    border-color: var(--error);
+    box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.2);
+}
+.select-shell-menu { padding-bottom: 6px; }
+/* A row is a <button> here (one choice, not a checkbox), so undo the button
+   defaults .track-option doesn't expect. */
+.select-shell-option {
+    width: 100%;
+    background: none;
+    border: none;
+    font: inherit;
+    text-align: left;
+}
+.select-shell-option.is-selected {
+    background: rgba(34, 211, 238, 0.16);
+    font-weight: 700;
+    color: var(--accent-light);
 }
 
 /* Shown when a search matches nothing, so the menu never just goes blank. */

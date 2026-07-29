@@ -498,6 +498,144 @@ function fillSelectWithOther(selectId, values, { selected = "" } = {}) {
   }
 }
 
+/* ── Themed dropdown over a native <select> ──────────────────────────────
+   A native <select> paints its option list with the operating system's own
+   styling, which is why the project editor's Category opened as a plain grey
+   system menu in the middle of a dark, rounded, glassy form — and why 48
+   categories had no way to be searched, while the tracks two fields below did.
+   This gives a select the same button + menu the track and skill pickers use.
+   The real <select> stays in the DOM and stays the source of truth: it is only
+   made invisible, so every `sel.value` read, every fillSelectWithOther() refill
+   and every `change` listener elsewhere keeps working untouched, and choosing
+   an option here writes the value and fires `change` exactly as the native
+   control would.
+   Idempotent — enhancing the same select twice does nothing. */
+function enhanceSelect(sel) {
+  if (!sel || sel.multiple || sel.dataset.enhanced === "1") return;
+  sel.dataset.enhanced = "1";
+
+  const shell = document.createElement("div");
+  shell.className = "select-shell";
+  sel.parentNode.insertBefore(shell, sel);
+  shell.appendChild(sel);
+
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "track-select-btn select-shell-btn";
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const label = document.createElement("span");
+  label.className = "track-select-placeholder";
+  btn.appendChild(label);
+  btn.insertAdjacentHTML("beforeend",
+    `<svg class="track-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>`);
+  shell.appendChild(btn);
+
+  const menu = document.createElement("div");
+  menu.className = "track-menu select-shell-menu";
+  menu.setAttribute("role", "listbox");
+  const searchRow = document.createElement("div");
+  searchRow.className = "track-menu-search";
+  const search = document.createElement("input");
+  search.type = "text";
+  search.className = "track-other-input";
+  search.placeholder = "Search…";
+  searchRow.appendChild(search);
+  const list = document.createElement("div");
+  menu.append(searchRow, list);
+  shell.appendChild(menu);
+
+  // The "Select…" placeholder is the button's empty label, not a row you pick.
+  const pickable = () => Array.from(sel.options).filter((o) => !o.disabled && o.value !== "");
+
+  const syncLabel = () => {
+    const opt = sel.selectedOptions[0];
+    const empty = !opt || opt.value === "";
+    label.textContent = empty ? ((sel.options[0] && sel.options[0].textContent) || "Select…") : opt.textContent;
+    label.classList.toggle("has-value", !empty);
+    // The validators mark the <select>, but the button is what's on screen.
+    btn.classList.toggle("invalid", sel.classList.contains("invalid"));
+  };
+
+  const renderList = (filter = "") => {
+    const q = String(filter).trim().toLowerCase();
+    list.innerHTML = "";
+    const matches = pickable().filter((o) => !q || o.textContent.toLowerCase().includes(q));
+    matches.forEach((o) => {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "track-option select-shell-option" + (o.selected ? " is-selected" : "");
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", o.selected ? "true" : "false");
+      row.textContent = o.textContent;
+      row.addEventListener("click", () => {
+        sel.value = o.value;
+        sel.dispatchEvent(new Event("change", { bubbles: true }));
+        close();
+        btn.focus();
+      });
+      list.appendChild(row);
+    });
+    if (!matches.length) {
+      const empty = document.createElement("p");
+      empty.className = "track-empty";
+      empty.textContent = q ? `Nothing matches “${String(filter).trim()}”.` : "Nothing to pick yet.";
+      list.appendChild(empty);
+    }
+  };
+
+  const close = () => {
+    menu.classList.remove("open");
+    btn.setAttribute("aria-expanded", "false");
+  };
+  const open = () => {
+    closeAllPopups(menu);
+    document.querySelectorAll(".select-shell-menu.open").forEach((m) => {
+      if (m !== menu) m.classList.remove("open");
+    });
+    menu.classList.add("open");
+    btn.setAttribute("aria-expanded", "true");
+    search.value = "";
+    renderList();
+    search.focus();
+  };
+
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (menu.classList.contains("open")) close(); else open();
+  });
+  search.addEventListener("input", () => renderList(search.value));
+  search.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const first = list.querySelector(".select-shell-option");
+      if (first) first.click();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+      btn.focus();
+    }
+  });
+  document.addEventListener("click", (e) => { if (!shell.contains(e.target)) close(); });
+
+  sel.addEventListener("change", syncLabel);
+  // A refill (fillSelectWithOther / fillDepartmentSelect) replaces the options
+  // wholesale and carries the selection in markup, which fires no `change` —
+  // so watch the element itself rather than trusting an event that won't come.
+  new MutationObserver(syncLabel).observe(sel, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ["class"],
+  });
+  syncLabel();
+}
+
+/** Enhance every plain <select> inside `root` (see enhanceSelect). */
+function enhanceSelectsIn(root) {
+  if (!root) return;
+  root.querySelectorAll("select.field-input").forEach(enhanceSelect);
+}
+window.enhanceSelect = enhanceSelect;
+window.enhanceSelectsIn = enhanceSelectsIn;
+
 /** Read a hierarchy select that may use the "Other…" free-text fallback. */
 function readSelectWithOther(selectId) {
   const sel = $(selectId);
@@ -2691,6 +2829,9 @@ function initSubmissionForm() {
   // Populate the institution selects up-front so they're ready before sign-in.
   populateInstitutionSelects(null);
   renderTrackMenu();
+  // Same themed dropdown as the track/skill pickers on this form, so campus,
+  // department, class year and category all open the same way.
+  enhanceSelectsIn($("mode-submit"));
 }
 
 /* — Image compression (Canvas → WebP) — */
@@ -3446,7 +3587,6 @@ function openProjectEditor(project, opts = {}) {
           </div>
         </div>
         <div class="pe-tracks-selected"></div>
-        <p class="field-hint">The track(s) this graduation project belongs to (not the members' tracks). The first one is the primary track.</p>
 
         <label class="field-label">Description <span class="field-hint" style="display:inline; margin-left:5px;">(Markdown supported)</span></label>
         <textarea class="field-input pe-desc" rows="6" placeholder="What does the project do?&#10;&#10;Supports **bold**, *italic*, # headings, - lists, \`code\`, and [links](url)">${esc(project.description || "")}</textarea>
@@ -3476,7 +3616,6 @@ function openProjectEditor(project, opts = {}) {
             <input type="text" id="peClassYearOther" class="field-input hidden" style="margin-top:0.5rem;" placeholder="4-digit year" inputmode="numeric" maxlength="4" />
           </div>
         </div>
-        <p class="field-hint">A team is one campus, one department, one class year. Boys and girls are separate faculties, so a mixed team isn't a thing — the campus can't be overridden.</p>
 
         <label class="field-label">Supervisor</label>
         <input type="text" class="field-input pe-supervisor" value="${esc(project.supervisor || "")}" placeholder="e.g. Dr. Ahmed Mohamed" />
@@ -3836,6 +3975,9 @@ function openProjectEditor(project, opts = {}) {
   fillSelectWithOther("peCategorySel", catOptions, { selected: cleanText(project.category || "") });
   fillDepartmentSelect("peDepartmentSel", { selected: cleanText(dDep), gender: project.gender || "" });
   fillSelectWithOther("peClassYearSel", yearOptions, { selected: cleanText(dYear) });
+  // Every dropdown in this editor opens the same way — the category list is 48
+  // entries and used to open as a bare system menu with no way to search it.
+  enhanceSelectsIn(overlay);
 
   // The scope drives the picker, so every change to it re-scopes the pool, the
   // notice and the out-of-scope flags on the team already listed.

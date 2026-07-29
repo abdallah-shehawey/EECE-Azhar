@@ -2217,6 +2217,13 @@ function _renderProfileEditInline(student) {
     pool: _knownSkillPoolJS,
   });
 
+  // Campus / department / class year here are plain <select>s and were the only
+  // controls on this panel still opening as a bare system menu. portal.js owns
+  // the themed dropdown; it's a module, so it hands it over on window.
+  if (typeof window.enhanceSelectsIn === "function") {
+    window.enhanceSelectsIn(document.getElementById("fpAbout"));
+  }
+
   const readSel = (selId, otherId) => {
     const sel = document.getElementById(selId);
     if (sel && sel.value === "__other") { const o = document.getElementById(otherId); return o ? o.value.trim() : ""; }
@@ -2855,21 +2862,14 @@ function _filterValueLabel(dim, v) {
 // ── Option search, shared by both filter panels (yearbook and projects) ──
 // The faculty catalogue means the Track dimension alone can carry a hundred
 // values once the departments fill up, and picking one out by eye is the slow
-// path. Below this many options the box is just a control in the way, so it
-// stays hidden until the list is long enough to be worth searching (or until
-// something has been typed into it, so it can't vanish mid-search).
-const FILTER_SEARCH_MIN_OPTIONS = 12;
-
+// path.
+// The box used to hide itself until there were "enough" options to be worth
+// searching, which meant the two panels didn't look or behave the same as each
+// other — the projects filter, sitting on nine options, had no search at all.
+// It's always there now: one control, same place, whatever the list is doing.
 function _filterSearchQuery(inputId) {
   const el = document.getElementById(inputId);
   return el ? el.value.trim().toLowerCase() : "";
-}
-
-function _syncFilterSearchVisibility(inputId, totalOptions) {
-  const el = document.getElementById(inputId);
-  const row = el && el.closest(".filter-search");
-  if (!row) return;
-  row.hidden = !(totalOptions >= FILTER_SEARCH_MIN_OPTIONS || el.value.trim() !== "");
 }
 
 // Build / refresh the filter popover. Only renders an option when at least one
@@ -2888,14 +2888,12 @@ function buildFilterPanel() {
   });
 
   const q = _filterSearchQuery("filterSearch");
-  let totalOptions = 0;
 
   const html = FILTER_DIMENSIONS.map((dim) => {
     const counts = _countsForDimension(dim);
     const selected = yearbookFilter[dim.key];
     // Include selected values even if currently zero-count so the user can untick them.
     const allValues = _sortFilterValues(dim.key, new Set([...counts.keys(), ...selected]));
-    totalOptions += allValues.length;
     // Hide a group only when it has NO real values at all. (We intentionally show
     // single-value groups like University/Department/Class so the visitor can see
     // the cohort that's actually present — e.g. "Al-Azhar University · 27".)
@@ -2929,7 +2927,6 @@ function buildFilterPanel() {
   groupsWrap.innerHTML = html || (q
     ? `<p class="filter-empty">Nothing matches “${escHtml(q)}”.</p>`
     : `<p class="filter-empty">No filters available yet.</p>`);
-  _syncFilterSearchVisibility("filterSearch", totalOptions);
   updateFilterButtonCount();
   renderActiveFilterChips();
 }
@@ -4497,7 +4494,6 @@ function buildProjectFilterPanel() {
   });
 
   const q = _filterSearchQuery("projFilterSearch");
-  let totalOptions = 0;
 
   const html = FILTER_DIMENSIONS.map((dim) => {
     const counts = _projCountsForDimension(dim);
@@ -4510,7 +4506,6 @@ function buildProjectFilterPanel() {
       dim.key,
       new Set([...counts.keys(), ...selected])
     ).filter((v) => (counts.get(v) || 0) > 0 || selected.has(v));
-    totalOptions += allValues.length;
 
     // Hide the entire group if there are no options at all.
     if (allValues.length === 0) return "";
@@ -4540,7 +4535,6 @@ function buildProjectFilterPanel() {
   groupsWrap.innerHTML = html || (q
     ? `<p class="filter-empty">Nothing matches “${escHtml(q)}”.</p>`
     : `<p class="filter-empty">No filters available yet.</p>`);
-  _syncFilterSearchVisibility("projFilterSearch", totalOptions);
   _updateProjFilterButtonCount();
   _renderProjActiveChips();
 }
