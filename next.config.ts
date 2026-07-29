@@ -25,6 +25,15 @@ import type { NextConfig } from "next";
  *   *.firebaseio.com — the legacy RTDB, still read during migration (+ its wss)
  *   *.r2.dev         — the public bucket: every photo, and the JSON shards the
  *                      grid renders itself from
+ *   *.r2.cloudflarestorage.com
+ *                    — the S3 API host, which is NOT the same host as *.r2.dev.
+ *                      The book/proposal/presentation upload PUTs the PDF from
+ *                      the browser straight to a presigned URL there (a fetch
+ *                      through a serverless function dies at 4.5 MB, and books
+ *                      are 10-60 MB). Leaving it out blocked the XHR before it
+ *                      left the machine, and thesis-upload.js reports a blocked
+ *                      XHR as "Network error during upload" — which sounds like
+ *                      the student's wifi and is not.
  *   lh3.googleusercontent.com — the signed-in user's Google avatar
  *   firebaseapp.com  — the auth domain's iframe, used by the sign-in flow
  *   data:/blob:      — canvas compression and FileReader previews of a photo
@@ -50,6 +59,7 @@ const CSP = [
     "https://*.firebaseio.com",
     "wss://*.firebaseio.com",
     "https://*.r2.dev",
+    "https://*.r2.cloudflarestorage.com",
     "https://www.gstatic.com",
   ].join(" "),
   // The auth-domain iframe is the one that actually completes sign-in; gapi
