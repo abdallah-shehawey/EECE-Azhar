@@ -1649,6 +1649,9 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     font-size: 15px;
     padding: 40px;
     font-style: italic;
+    /* A grid item inside .students-grid — span every column, or it centres
+       itself inside a 220px track at the far left (see .no-projects). */
+    grid-column: 1 / -1;
 }
 
 
@@ -3488,6 +3491,11 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     padding: 60px 40px;
     font-style: italic;
     width: 100%;
+    /* This paragraph is a child of .projects-grid, so it is laid out as a grid
+       ITEM: without this it sits in the first column and "centred" means centred
+       in that one column, leaving the message stranded against the left edge of
+       an otherwise empty page. Span every column so it centres on the page. */
+    grid-column: 1 / -1;
 }
 
 /* Responsive - Projects */
