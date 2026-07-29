@@ -1890,6 +1890,11 @@ window.openAdminEditProfileInline = openAdminEditProfileInline;
 function _knownTrackPoolJS() {
   const byKey = new Map();
   const add = (v) => { const c = String(v || "").replace(/\s+/g, " ").trim(); if (c && !byKey.has(c.toLowerCase())) byKey.set(c.toLowerCase(), c); };
+  // The curated faculty-wide catalogue portal.js publishes, same as the Skills
+  // picker below draws on window.SKILL_POOL. Without it this editor could only
+  // ever offer tracks other people had already used — so the first Civil or
+  // Architecture graduate to edit their profile had nothing to pick.
+  (window.TRACK_POOL || []).forEach(add);
   (STUDENTS || []).forEach((s) => (s.tracks || []).forEach(add));
   (GRADUATION_PROJECTS || []).forEach((p) => (projectTracks(p) || []).forEach(add));
   return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
@@ -2018,6 +2023,9 @@ function _renderProfileEditInline(student) {
             <svg class="track-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </button>
           <div class="track-menu" id="fpeTrackMenu" role="listbox" aria-multiselectable="true">
+            <div class="track-menu-search">
+              <input type="text" id="fpeTrackSearch" class="track-other-input" placeholder="Search tracks…" />
+            </div>
             <div class="track-menu-other">
               <input type="text" id="fpeTrackOther" class="track-other-input" placeholder="Add another track…" />
               <button type="button" class="track-other-add" id="fpeTrackOtherAdd">Add</button>
@@ -2039,6 +2047,9 @@ function _renderProfileEditInline(student) {
             <svg class="track-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </button>
           <div class="track-menu" id="fpeSkillMenu" role="listbox" aria-multiselectable="true">
+            <div class="track-menu-search">
+              <input type="text" id="fpeSkillSearch" class="track-other-input" placeholder="Search skills…" />
+            </div>
             <div class="track-menu-other">
               <input type="text" id="fpeSkillOther" class="track-other-input" placeholder="Add a custom skill…" />
               <button type="button" class="track-other-add" id="fpeSkillOtherAdd">Add</button>
@@ -2119,15 +2130,31 @@ function _renderProfileEditInline(student) {
         ? get().map((t, i) => `<span class="chip is-editable">${esc(t)}<button type="button" class="chip-x" data-i="${i}" aria-label="Remove">✕</button></span>`).join("")
         : `<span class="fp-muted">${esc(cfg.emptyChips)}</span>`;
       wrap.querySelectorAll(".chip-x").forEach((b) => b.addEventListener("click", () => {
-        get().splice(+b.dataset.i, 1); renderChips(); renderMenu(); updateLabel();
+        // Keep the typed query — removing a chip shouldn't reset the list.
+        get().splice(+b.dataset.i, 1); renderChips();
+        renderMenu(searchInput ? searchInput.value : ""); updateLabel();
       }));
     };
 
-    const renderMenu = () => {
+    // Both pools this picker serves run to well over a hundred entries (the
+    // faculty track catalogue, the curated skills list), so the menu carries a
+    // search box and `filter` is what's typed into it.
+    const searchInput = menu.querySelector(".track-menu-search input");
+
+    const renderMenu = (filter = "") => {
+      const searchRow = menu.querySelector(".track-menu-search");
       const otherRow = menu.querySelector(".track-menu-other");
       menu.querySelectorAll(".track-option").forEach((el) => el.remove());
+      menu.querySelectorAll(".track-empty").forEach((el) => el.remove());
+      const q = String(filter).trim().toLowerCase();
       const frag = document.createDocumentFragment();
-      pool().forEach((t) => {
+      // cfg.groupOf lets the Tracks picker also match a department name, so
+      // "civil" finds the Civil tracks (portal.js publishes window.trackGroupOf).
+      const groupOf = cfg.groupOf || (() => "");
+      const matches = pool().filter((t) => !q
+        || t.toLowerCase().includes(q)
+        || groupOf(t).toLowerCase().includes(q));
+      matches.forEach((t) => {
         const row = document.createElement("label");
         row.className = "track-option";
         row.innerHTML = `<input type="checkbox" value="${esc(t)}" ${has(t) ? "checked" : ""}> <span>${esc(t)}</span>`;
@@ -2138,8 +2165,16 @@ function _renderProfileEditInline(student) {
         });
         frag.appendChild(row);
       });
+      if (!matches.length) {
+        const empty = document.createElement("p");
+        empty.className = "track-empty";
+        empty.textContent = q ? `No ${cfg.noun} matches “${String(filter).trim()}”. Add it below.` : `No ${cfg.noun}s yet.`;
+        frag.appendChild(empty);
+      }
       menu.insertBefore(frag, otherRow);
+      if (searchRow && !menu.contains(searchRow)) menu.insertBefore(searchRow, menu.firstChild);
     };
+    if (searchInput) searchInput.addEventListener("input", () => renderMenu(searchInput.value));
 
     const addCustom = () => {
       String(otherInput.value || "")
@@ -2156,7 +2191,7 @@ function _renderProfileEditInline(student) {
       e.stopPropagation();
       const open = menu.classList.toggle("open");
       btn.setAttribute("aria-expanded", open ? "true" : "false");
-      if (open) renderMenu();
+      if (open) { renderMenu(); if (searchInput) { searchInput.value = ""; searchInput.focus(); } }
     });
     document.addEventListener("click", (e) => {
       if (!e.target.closest("#" + cfg.selectId)) { menu.classList.remove("open"); btn.setAttribute("aria-expanded", "false"); }
@@ -2172,6 +2207,7 @@ function _renderProfileEditInline(student) {
     selectId: "fpeTrackSelect", btnId: "fpeTrackBtn", menuId: "fpeTrackMenu",
     otherId: "fpeTrackOther", otherAddId: "fpeTrackOtherAdd", chipsId: "fpeTracks",
     pool: _knownTrackPoolJS,
+    groupOf: (t) => (typeof window.trackGroupOf === "function" ? window.trackGroupOf(t) : ""),
   });
   wireMultiPicker({
     key: "skills", noun: "skill",
@@ -2816,6 +2852,26 @@ function _filterValueLabel(dim, v) {
   return dim.key === "department" ? (deptDisplayName(v) || v) : v;
 }
 
+// ── Option search, shared by both filter panels (yearbook and projects) ──
+// The faculty catalogue means the Track dimension alone can carry a hundred
+// values once the departments fill up, and picking one out by eye is the slow
+// path. Below this many options the box is just a control in the way, so it
+// stays hidden until the list is long enough to be worth searching (or until
+// something has been typed into it, so it can't vanish mid-search).
+const FILTER_SEARCH_MIN_OPTIONS = 12;
+
+function _filterSearchQuery(inputId) {
+  const el = document.getElementById(inputId);
+  return el ? el.value.trim().toLowerCase() : "";
+}
+
+function _syncFilterSearchVisibility(inputId, totalOptions) {
+  const el = document.getElementById(inputId);
+  const row = el && el.closest(".filter-search");
+  if (!row) return;
+  row.hidden = !(totalOptions >= FILTER_SEARCH_MIN_OPTIONS || el.value.trim() !== "");
+}
+
 // Build / refresh the filter popover. Only renders an option when at least one
 // person matches it (given the other active filters), with a count beside it.
 // A whole group is hidden when it has fewer than two real options to pick from.
@@ -2831,14 +2887,25 @@ function buildFilterPanel() {
     yearbookFilter[dim.key].forEach((v) => { if (!present.has(v)) yearbookFilter[dim.key].delete(v); });
   });
 
+  const q = _filterSearchQuery("filterSearch");
+  let totalOptions = 0;
+
   const html = FILTER_DIMENSIONS.map((dim) => {
     const counts = _countsForDimension(dim);
     const selected = yearbookFilter[dim.key];
     // Include selected values even if currently zero-count so the user can untick them.
-    const values = _sortFilterValues(dim.key, new Set([...counts.keys(), ...selected]));
+    const allValues = _sortFilterValues(dim.key, new Set([...counts.keys(), ...selected]));
+    totalOptions += allValues.length;
     // Hide a group only when it has NO real values at all. (We intentionally show
     // single-value groups like University/Department/Class so the visitor can see
     // the cohort that's actually present — e.g. "Al-Azhar University · 27".)
+    if (allValues.length === 0) return "";
+    // Search matches what the option READS AS, not the stored value — a
+    // department is stored as "ece" but shown as its full name, and typing what
+    // you can see has to work.
+    const values = q
+      ? allValues.filter((v) => _filterValueLabel(dim, v).toLowerCase().includes(q))
+      : allValues;
     if (values.length === 0) return "";
 
     const opts = values.map((v) => {
@@ -2859,7 +2926,10 @@ function buildFilterPanel() {
     </div>`;
   }).join("");
 
-  groupsWrap.innerHTML = html || `<p class="filter-empty">No filters available yet.</p>`;
+  groupsWrap.innerHTML = html || (q
+    ? `<p class="filter-empty">Nothing matches “${escHtml(q)}”.</p>`
+    : `<p class="filter-empty">No filters available yet.</p>`);
+  _syncFilterSearchVisibility("filterSearch", totalOptions);
   updateFilterButtonCount();
   renderActiveFilterChips();
 }
@@ -2907,6 +2977,10 @@ function toggleFilterValue(dimKey, val) {
 
 function clearAllFilters() {
   FILTER_DIMENSIONS.forEach((dim) => yearbookFilter[dim.key].clear());
+  // Reset means the panel you'd get on a fresh open, so the search box goes
+  // back to empty too — otherwise "Clear all" leaves most options still hidden.
+  const search = document.getElementById("filterSearch");
+  if (search) search.value = "";
   buildFilterPanel();
   applyFilters();
 }
@@ -2922,6 +2996,10 @@ function initYearbookFilters() {
   const sheetClose = document.getElementById("filterSheetClose");
   const sheetReset = document.getElementById("filterSheetReset");
   const sheetApply = document.getElementById("filterSheetApply");
+  // Typing re-renders the option list; the query itself lives on the input, so
+  // every other caller of buildFilterPanel() keeps it without knowing about it.
+  const search = document.getElementById("filterSearch");
+  if (search) search.addEventListener("input", () => buildFilterPanel());
 
   // On phones the panel is a bottom sheet: it needs a backdrop and a page-scroll
   // lock. We detect the sheet breakpoint at open time so a rotation/resize is
@@ -3391,6 +3469,13 @@ const PROJ_ICONS = {
   biomedical: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12h4l2 5 4-10 2 5h6"/></svg>`,
   security: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
   software: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
+  // The four faculty departments that had no family of their own. Without
+  // these, every Civil / Architecture / Mechanical / Petroleum project fell
+  // through to the `digital` default and wore an integrated-circuit icon.
+  civil: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 21h20"/><path d="M4 21V8l8-5 8 5v13"/><path d="M9 21v-6h6v6"/><path d="M9 11h.01M15 11h.01"/></svg>`,
+  architecture: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M12 3L4 21M12 3l8 18"/><circle cx="12" cy="5" r="2"/><path d="M7 15h10"/></svg>`,
+  mechanical: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.2 2.2M16.9 16.9l2.2 2.2M19.1 4.9l-2.2 2.2M7.1 16.9l-2.2 2.2"/></svg>`,
+  petroleum: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V7l7 5V7l7 5v9"/><path d="M2 21h20"/><path d="M12 7V3"/></svg>`,
 };
 
 // Map a free-text category (new or legacy) onto one of the icon families above.
@@ -3403,7 +3488,7 @@ function categoryFamily(category) {
     return /network/.test(c) ? "network" : "software";
   }
   if (/security|cyber|crypto/.test(c)) return "security";
-  if (/\bai\b|artificial|machine learning|deep learning|\bml\b|computer vision|\bnlp\b|neural/.test(c)) return "ai";
+  if (/\bai\b|artificial|machine learning|deep learning|\bml\b|computer vision|\bnlp\b|neural|data science|data analysis/.test(c)) return "ai";
   if (/robot|automation|mechatron/.test(c)) return "robotics";
   if (/control|plc|scada/.test(c)) return "control";
   if (/communication|comms|wireless|5g|telecom/.test(c)) return "comms";
@@ -3411,6 +3496,15 @@ function categoryFamily(category) {
   if (/\brf\b|antenna|microwave|radar/.test(c)) return "rf";
   if (/power|energy|electronics|grid|battery|renewable/.test(c)) return "power";
   if (/bio|medical|health|ecg|eeg/.test(c)) return "biomedical";
+  // ── The non-electrical departments ──
+  // Order matters here. Architecture is tested before civil so "Transportation
+  // Planning" (urban planning) doesn't get claimed by civil's /transportation/,
+  // and petroleum before mechanical so "Petroleum Production Engineering"
+  // doesn't get claimed by mechanical's /production/.
+  if (/architect|interior|landscape|urban|heritage|housing|planning|cities|\bbim\b/.test(c)) return "architecture";
+  if (/petroleum|drilling|reservoir|mining|mineral|\boil\b|\bgas\b|geolog|well log|pipeline|refin/.test(c)) return "petroleum";
+  if (/structur|construction|concrete|geotech|bridge|highway|surveying|irrigation|hydraul|water|wastewater|sanitary|transportation|traffic|\bgis\b/.test(c)) return "civil";
+  if (/mechanic|manufactur|hvac|refrigerat|thermo|automotive|aerospace|\bcad\b|\bcfd\b|material|machining|production|maintenance/.test(c)) return "mechanical";
   return "digital"; // sensible default so a card never renders without an icon
 }
 
@@ -4402,6 +4496,9 @@ function buildProjectFilterPanel() {
     projectFilter[dim.key].forEach((v) => { if (!present.has(v)) projectFilter[dim.key].delete(v); });
   });
 
+  const q = _filterSearchQuery("projFilterSearch");
+  let totalOptions = 0;
+
   const html = FILTER_DIMENSIONS.map((dim) => {
     const counts = _projCountsForDimension(dim);
     const selected = projectFilter[dim.key];
@@ -4409,12 +4506,18 @@ function buildProjectFilterPanel() {
     // OR are currently selected (so user can deselect them).
     // Counts are built from _projectValuesForDisplay (project's own track only)
     // so no phantom tracks from team members' yearbook profiles appear here.
-    const values = _sortFilterValues(
+    const allValues = _sortFilterValues(
       dim.key,
       new Set([...counts.keys(), ...selected])
     ).filter((v) => (counts.get(v) || 0) > 0 || selected.has(v));
+    totalOptions += allValues.length;
 
     // Hide the entire group if there are no options at all.
+    if (allValues.length === 0) return "";
+    // Match on the displayed label, not the stored value (see buildFilterPanel).
+    const values = q
+      ? allValues.filter((v) => _filterValueLabel(dim, v).toLowerCase().includes(q))
+      : allValues;
     if (values.length === 0) return "";
 
     const opts = values.map((v) => {
@@ -4434,7 +4537,10 @@ function buildProjectFilterPanel() {
     </div>`;
   }).join("");
 
-  groupsWrap.innerHTML = html || `<p class="filter-empty">No filters available yet.</p>`;
+  groupsWrap.innerHTML = html || (q
+    ? `<p class="filter-empty">Nothing matches “${escHtml(q)}”.</p>`
+    : `<p class="filter-empty">No filters available yet.</p>`);
+  _syncFilterSearchVisibility("projFilterSearch", totalOptions);
   _updateProjFilterButtonCount();
   _renderProjActiveChips();
 }
@@ -4474,6 +4580,8 @@ function toggleProjectFilterValue(dimKey, val) {
 }
 function clearAllProjectFilters() {
   FILTER_DIMENSIONS.forEach((dim) => projectFilter[dim.key].clear());
+  const search = document.getElementById("projFilterSearch");
+  if (search) search.value = "";
   buildProjectFilterPanel();
   renderProjects();
 }
@@ -4489,6 +4597,8 @@ function initProjectFilters() {
   const sheetClose = document.getElementById("projFilterSheetClose");
   const sheetReset = document.getElementById("projFilterSheetReset");
   const sheetApply = document.getElementById("projFilterSheetApply");
+  const search = document.getElementById("projFilterSearch");
+  if (search) search.addEventListener("input", () => buildProjectFilterPanel());
   if (!panel) return;
 
   const isSheet = () => window.matchMedia("(max-width: 700px)").matches;

@@ -119,26 +119,184 @@ let editMode = false;     // user explicitly chose to edit their existing profil
 // Graduation-project categories. A broad, fixed menu so projects bucket
 // consistently; anything missing can still be added via the "Other…" option,
 // after which the typed value is remembered and offered to everyone.
+// Deliberately coarser than TRACK_CATEGORIES below: a category is the one
+// bucket a project's card is coloured and iconed by (categoryFamily() in
+// script.js maps every entry here onto an icon family), while tracks are the
+// finer, multi-select description of what the project is about.
+// Covers every department the faculty has — the electronics-only list this
+// used to be forced a Civil or Architecture team to file their project under
+// "Other…", which left it with no icon family and no way to be found.
 const PROJECT_CATEGORIES = [
+  // Electronics & communications
   "Digital IC Design",
   "ASIC Verification",
   "Embedded Systems",
   "Embedded Linux",
   "IoT",
-  "Artificial Intelligence",
-  "Machine Learning",
-  "Computer Vision",
-  "Robotics",
-  "Control Systems",
   "Communications",
   "Signal Processing",
   "RF & Antennas",
-  "Networking",
-  "Power Electronics",
   "Biomedical",
+  // Computers & software
+  "Artificial Intelligence",
+  "Machine Learning",
+  "Computer Vision",
+  "Data Science",
+  "Networking",
   "Cybersecurity",
   "Software / Web",
+  "Cloud & DevOps",
+  // Power & control
+  "Control Systems",
+  "Power Electronics",
+  "Power Systems",
+  "Renewable Energy",
+  "Smart Grid",
+  "Industrial Automation",
+  // Mechanical
+  "Robotics",
+  "Mechatronics",
+  "Mechanical Design",
+  "Manufacturing",
+  "Automotive",
+  "Aerospace",
+  "HVAC & Refrigeration",
+  "Materials Engineering",
+  // Civil
+  "Structural Engineering",
+  "Construction Management",
+  "Water & Environment",
+  "Transportation & Highways",
+  "Surveying & GIS",
+  // Architecture & urban planning
+  "Architectural Design",
+  "Interior Design",
+  "Urban Design",
+  "Sustainable Architecture",
+  "Heritage Conservation",
+  "Urban Planning",
+  "Smart Cities",
+  "Transportation Planning",
+  // Petroleum & mining
+  "Drilling & Reservoir",
+  "Oil & Gas Processing",
+  "Mining & Minerals",
 ];
+
+// Specialisation tracks, grouped by the department that teaches them. The site
+// serves the whole faculty (Faculty-scope-spec.md §3), but this list used to be
+// a flat 23 entries that were all electronics/software — a Civil or Architecture
+// student opening the picker found nothing that described them and had to type
+// their own track under "Other", which is how the same specialisation ends up
+// spelled six different ways in the data.
+// One canonical home per track, so no track can appear twice in the menu; the
+// search box spans every group, so which group a track lives in only affects
+// browsing, never finding it. Genuinely cross-cutting tracks sit in their own
+// group rather than being repeated under each department.
+// The names here are also the values stored on records and matched by the
+// filters — the pre-existing ones ("QA", "UI/UX", "Automotive"…) keep their
+// exact old spelling so live data and this list stay in agreement.
+const TRACK_CATEGORIES = {
+  "Electronics & Communications (EECE)": [
+    "Embedded Systems", "Embedded Linux", "Automotive", "Digital IC Design",
+    "ASIC Verification", "Digital Design Verification", "FPGA Design",
+    "Analog IC Design", "Mixed-Signal IC Design", "VLSI Physical Design",
+    "Semiconductor Devices", "RF Engineering", "Antenna Design",
+    "Wireless Communications", "Optical Communications", "Satellite Communications",
+    "Communication Systems", "Digital Signal Processing", "Image Processing",
+    "Electronic Circuit Design", "PCB Design", "Instrumentation & Measurement",
+    "Biomedical Engineering", "Medical Instrumentation",
+  ],
+  "Systems & Computers (CSE)": [
+    "Software Engineering", "Backend Development", "Frontend Development",
+    "Full Stack Development", "Mobile Development", "Game Development", "UI/UX",
+    "Software Testing", "QA", "DevOps", "Cloud Computing",
+    "Site Reliability Engineering", "Cyber Security", "Network Security",
+    "Network Engineering", "Databases", "Data Engineering", "Data Science",
+    "Big Data", "AI", "Machine Learning", "Deep Learning", "Computer Vision",
+    "Natural Language Processing", "Computer Architecture", "Operating Systems",
+    "Distributed Systems", "Blockchain",
+  ],
+  "Electrical Power & Machines (EPM)": [
+    "Power Systems", "Power Electronics", "Electrical Machines",
+    "Renewable Energy", "Solar Energy Systems", "Wind Energy", "Smart Grid",
+    "High Voltage Engineering", "Power System Protection",
+    "Electrical Installations", "Energy Management", "Industrial Automation",
+    "PLC & SCADA", "Electric Drives", "Distribution Networks",
+  ],
+  "Mechanical (ME)": [
+    "Mechanical Design", "Manufacturing Engineering", "Production Engineering",
+    "CNC Machining", "Thermodynamics", "Heat Transfer", "HVAC",
+    "Refrigeration & Air Conditioning", "Fluid Mechanics",
+    "Automotive Engineering", "Aerospace Engineering", "Mechatronics",
+    "Robotics", "CAD/CAM", "Finite Element Analysis",
+    "Computational Fluid Dynamics", "Materials Engineering",
+    "Maintenance Engineering", "Industrial Engineering",
+  ],
+  "Civil (CE)": [
+    "Structural Engineering", "Reinforced Concrete Design", "Steel Structures",
+    "Geotechnical Engineering", "Foundation Engineering", "Highway Engineering",
+    "Transportation Engineering", "Traffic Engineering",
+    "Water Resources Engineering", "Hydraulics",
+    "Sanitary & Environmental Engineering", "Water & Wastewater Treatment",
+    "Irrigation Engineering", "Construction Management", "Quantity Surveying",
+    "Surveying & Geomatics", "Bridge Engineering", "Earthquake Engineering",
+    "Building Materials",
+  ],
+  "Architecture (ARCH)": [
+    "Architectural Design", "Interior Design", "Landscape Architecture",
+    "Urban Design", "Building Technology", "Architectural Visualization",
+    "Heritage Conservation", "Sustainable & Green Architecture",
+    "Lighting Design", "Acoustic Design", "Working Drawings & Detailing",
+    "Housing Design", "Architectural Theory & History",
+  ],
+  "Petroleum & Mining (PME)": [
+    "Drilling Engineering", "Reservoir Engineering",
+    "Petroleum Production Engineering", "Well Logging",
+    "Enhanced Oil Recovery", "Natural Gas Engineering", "Pipeline Engineering",
+    "Refining & Petrochemicals", "Petroleum Economics", "Mining Engineering",
+    "Mineral Processing", "Rock Mechanics", "Mine Surveying",
+    "Geology & Geophysics", "Health, Safety & Environment (HSE)",
+  ],
+  "Urban Planning (URP)": [
+    "Urban Planning", "Regional Planning", "Transportation Planning",
+    "Land Use Planning", "GIS & Spatial Analysis", "Urban Renewal & Development",
+    "Housing Policy", "Environmental Planning", "Smart Cities",
+    "Urban Economics", "Planning Policy & Legislation", "Infrastructure Planning",
+  ],
+  "Cross-disciplinary": [
+    "IoT", "Control Systems", "Project Management",
+    "Building Information Modeling (BIM)", "Simulation & Modelling",
+    "Quality Control", "Research & Development", "Entrepreneurship",
+    "Teaching & Academia",
+  ],
+};
+
+// Flat, de-duplicated view of the catalogue. Deduped defensively: a track added
+// to two groups by mistake would otherwise render as two rows whose checkboxes
+// disagree about their own state.
+window.TRACK_CATEGORIES = TRACK_CATEGORIES;
+window.TRACK_POOL = (() => {
+  const byKey = new Map();
+  Object.values(TRACK_CATEGORIES).flat().forEach((t) => {
+    const k = t.toLowerCase();
+    if (!byKey.has(k)) byKey.set(k, t);
+  });
+  return Array.from(byKey.values());
+})();
+
+const _TRACK_GROUP_BY_NAME = (() => {
+  const m = new Map();
+  Object.entries(TRACK_CATEGORIES).forEach(([g, arr]) => arr.forEach((t) => m.set(t.toLowerCase(), g)));
+  return m;
+})();
+
+// The department group a track belongs to ("" for a custom one). Exposed so
+// every picker can match a search against the department as well as the track
+// name: "civil" is what a Civil student types when they open the picker, and
+// no track is literally called that — without this the search comes back empty
+// for the one word they were most likely to try.
+window.trackGroupOf = (name) => _TRACK_GROUP_BY_NAME.get(String(name || "").toLowerCase()) || "";
 
 // Broad engineering skills, grouped into categories for an easy-to-scan menu.
 // Users can also add custom skills (they then appear under "Other" for everyone).
@@ -1673,56 +1831,84 @@ function initSubmissionForm() {
   // Professional, canonical SW/HW tracks (match the names used by the Firebase
   // cleanup so the dropdown, the data, and the filter all agree). Custom tracks
   // a user adds via "Other" get merged in by collectKnownTracks() afterwards.
-  const BUILTIN_TRACKS = [
-    "Embedded Systems", "Embedded Linux", "Digital IC Design", "ASIC Verification",
-    "AI", "Machine Learning", "Data Science",
-    "Backend Development", "Frontend Development", "Full Stack Development",
-    "Mobile Development", "DevOps", "Cloud Computing",
-    "Cyber Security", "Network Security", "Network Engineering",
-    "Software Testing", "QA", "UI/UX", "Game Development",
-    "Robotics", "IoT", "Automotive",
-  ];
   const selectedTracks = new Set();
   const trackSelectBtn = $("trackSelectBtn");
   const trackMenu = $("trackMenu");
+  const trackSearch = $("trackSearch");
   const trackOtherAdd = $("trackOtherAdd");
 
   function getSelectedTracks() {
     return Array.from(selectedTracks);
   }
 
-  // Merge built-ins with any tracks already used by live students on the site.
+  // The department-grouped catalogue plus any track already in use on the site,
+  // so a track someone added via "Other" becomes selectable for everyone else.
+  // Anything outside the catalogue lands under "Other" — same shape the skills
+  // menu uses, which is what lets both render through one grouped renderer.
   function collectKnownTracks() {
-    const set = new Set(BUILTIN_TRACKS);
+    const cats = {};
+    Object.entries(TRACK_CATEGORIES).forEach(([k, v]) => { cats[k] = [...v]; });
+    const extras = new Set();
     if (Array.isArray(window.STUDENTS)) {
       window.STUDENTS.forEach((s) => {
-        (s.tracks || []).forEach((x) => { if (x) set.add(x); });
+        (s.tracks || []).forEach((x) => { if (x) extras.add(x); });
       });
     }
     // Always include whatever's currently selected (e.g. a just-added custom one).
-    selectedTracks.forEach((x) => set.add(x));
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
+    selectedTracks.forEach((x) => extras.add(x));
+    const builtins = new Set(window.TRACK_POOL.map((x) => x.toLowerCase()));
+    const otherList = [...extras].filter((x) => !builtins.has(x.toLowerCase()));
+    if (otherList.length) cats["Other"] = otherList.sort((a, b) => a.localeCompare(b));
+    return cats;
   }
 
-  function renderTrackMenu() {
+  // `filter` is the search box's text. With ~150 tracks across nine departments,
+  // scrolling the whole catalogue to find one is the slow path — typing two
+  // letters is the fast one. An empty query renders every group.
+  function renderTrackMenu(filter = "") {
     if (!trackMenu) return;
+    const search = trackMenu.querySelector(".track-menu-search");
     const otherRow = trackMenu.querySelector(".track-menu-other");
-    // Clear existing option rows (keep the "other" input row).
-    trackMenu.querySelectorAll(".track-option").forEach((el) => el.remove());
+    trackMenu.querySelectorAll(".track-group").forEach((el) => el.remove());
+    trackMenu.querySelectorAll(".track-empty").forEach((el) => el.remove());
+    const q = filter.trim().toLowerCase();
     const frag = document.createDocumentFragment();
-    collectKnownTracks().forEach((t) => {
-      const row = document.createElement("label");
-      row.className = "track-option";
-      const checked = selectedTracks.has(t) ? "checked" : "";
-      row.innerHTML = `<input type="checkbox" value="${esc(t)}" ${checked}> <span>${esc(t)}</span>`;
-      row.querySelector("input").addEventListener("change", (e) => {
-        if (e.target.checked) selectedTracks.add(t); else selectedTracks.delete(t);
-        renderTrackChips();
-        updateTrackBtnLabel();
+    let shown = 0;
+    Object.entries(collectKnownTracks()).forEach(([cat, list]) => {
+      // A query that names the department ("civil", "urban", "EECE") keeps the
+      // whole group — see window.trackGroupOf.
+      const groupHit = !!q && cat.toLowerCase().includes(q);
+      const matches = list.filter((t) => !q || groupHit || t.toLowerCase().includes(q));
+      if (!matches.length) return;
+      shown += matches.length;
+      const group = document.createElement("div");
+      group.className = "track-group";
+      group.innerHTML = `<div class="track-group-title">${esc(cat)}</div>`;
+      matches.forEach((t) => {
+        const row = document.createElement("label");
+        row.className = "track-option";
+        const checked = selectedTracks.has(t) ? "checked" : "";
+        row.innerHTML = `<input type="checkbox" value="${esc(t)}" ${checked}> <span>${esc(t)}</span>`;
+        row.querySelector("input").addEventListener("change", (e) => {
+          if (e.target.checked) selectedTracks.add(t); else selectedTracks.delete(t);
+          renderTrackChips();
+          updateTrackBtnLabel();
+        });
+        group.appendChild(row);
       });
-      frag.appendChild(row);
+      frag.appendChild(group);
     });
+    // A search that matches nothing must say so — otherwise the menu looks
+    // broken, and the "Add another track…" row below is exactly what you want
+    // next when your track genuinely isn't in the list.
+    if (!shown) {
+      const empty = document.createElement("p");
+      empty.className = "track-empty";
+      empty.textContent = q ? `No track matches “${filter.trim()}”. Add it below.` : "No tracks yet.";
+      frag.appendChild(empty);
+    }
     trackMenu.insertBefore(frag, otherRow);
+    if (search && !trackMenu.contains(search)) trackMenu.insertBefore(search, trackMenu.firstChild);
   }
 
   function updateTrackBtnLabel() {
@@ -1744,7 +1930,9 @@ function initSubmissionForm() {
       c.querySelector(".chip-x").addEventListener("click", () => {
         selectedTracks.delete(t);
         renderTrackChips();
-        renderTrackMenu();
+        // Keep whatever the user has typed — removing a chip shouldn't throw
+        // them back to the top of a 150-entry list.
+        renderTrackMenu(trackSearch ? trackSearch.value : "");
         updateTrackBtnLabel();
       });
       trackChips.appendChild(c);
@@ -1758,7 +1946,7 @@ function initSubmissionForm() {
       closeAllPopups(trackMenu); // close the skills menu / account dropdown first
       const open = trackMenu.classList.toggle("open");
       trackSelectBtn.setAttribute("aria-expanded", open ? "true" : "false");
-      if (open) renderTrackMenu();
+      if (open) { renderTrackMenu(); if (trackSearch) { trackSearch.value = ""; trackSearch.focus(); } }
     });
     document.addEventListener("click", (e) => {
       if (!e.target.closest("#trackSelect")) {
@@ -1767,6 +1955,7 @@ function initSubmissionForm() {
       }
     });
   }
+  if (trackSearch) trackSearch.addEventListener("input", () => renderTrackMenu(trackSearch.value));
 
   // Add a custom track from the "Other" input.
   function addCustomTrack() {
@@ -1832,7 +2021,10 @@ function initSubmissionForm() {
     const q = filter.trim().toLowerCase();
     const frag = document.createDocumentFragment();
     Object.entries(skillCategories()).forEach(([cat, list]) => {
-      const matches = list.filter((s) => !q || s.toLowerCase().includes(q));
+      // Same rule as the track menu: naming the category ("networking",
+      // "programming") keeps the whole group.
+      const groupHit = !!q && cat.toLowerCase().includes(q);
+      const matches = list.filter((s) => !q || groupHit || s.toLowerCase().includes(q));
       if (!matches.length) return;
       const group = document.createElement("div");
       group.className = "track-group";
@@ -3206,6 +3398,10 @@ function openProjectEditor(project, opts = {}) {
       addAll(p.track !== undefined ? p.track : p.tracks);
     });
     Object.values(CAT_TO_TRACKS).forEach((arr) => arr.forEach((t) => set.add(t)));
+    // The full faculty catalogue, so a project from any department can be
+    // tagged without someone re-typing a track that already has a canonical
+    // spelling three metres away in the profile picker.
+    (window.TRACK_POOL || []).forEach((t) => set.add(t));
     projTracks.forEach((t) => set.add(t));
     return [...set].sort((a, b) => a.localeCompare(b));
   })();
@@ -3240,6 +3436,9 @@ function openProjectEditor(project, opts = {}) {
             <svg class="track-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
           </button>
           <div class="track-menu pe-track-menu" role="listbox" aria-multiselectable="true">
+            <div class="track-menu-search">
+              <input type="text" class="track-other-input pe-track-search" placeholder="Search tracks…" />
+            </div>
             <div class="track-menu-other">
               <input type="text" class="track-other-input pe-track-other" placeholder="Add another track…" />
               <button type="button" class="track-other-add pe-track-other-add">Add</button>
@@ -3550,11 +3749,21 @@ function openProjectEditor(project, opts = {}) {
     return Array.from(byKey.values()).sort((a, b) => a.localeCompare(b));
   };
 
-  const renderTrackMenu = () => {
+  // The pool spans the whole faculty catalogue plus every track already in the
+  // data, so it runs to well over a hundred entries — `filter` is the search
+  // box's text, and is what makes that list usable.
+  const renderTrackMenu = (filter = "") => {
     const otherRow = trackMenuEl.querySelector(".track-menu-other");
     trackMenuEl.querySelectorAll(".track-option").forEach((el) => el.remove());
+    trackMenuEl.querySelectorAll(".track-empty").forEach((el) => el.remove());
+    const q = String(filter).trim().toLowerCase();
     const frag = document.createDocumentFragment();
-    trackPool().forEach((t) => {
+    // Matches the track name OR its department, so "civil" finds the Civil
+    // tracks even though no track carries that word (see window.trackGroupOf).
+    const matches = trackPool().filter((t) => !q
+      || t.toLowerCase().includes(q)
+      || window.trackGroupOf(t).toLowerCase().includes(q));
+    matches.forEach((t) => {
       const row = document.createElement("label");
       row.className = "track-option";
       row.innerHTML = `<input type="checkbox" value="${esc(t)}" ${hasT(t) ? "checked" : ""}> <span>${esc(t)}</span>`;
@@ -3565,6 +3774,12 @@ function openProjectEditor(project, opts = {}) {
       });
       frag.appendChild(row);
     });
+    if (!matches.length) {
+      const empty = document.createElement("p");
+      empty.className = "track-empty";
+      empty.textContent = q ? `No track matches “${String(filter).trim()}”. Add it below.` : "No tracks yet.";
+      frag.appendChild(empty);
+    }
     trackMenuEl.insertBefore(frag, otherRow);
   };
 
@@ -3577,11 +3792,14 @@ function openProjectEditor(project, opts = {}) {
   trackOtherAddEl.addEventListener("click", addCustomTrack);
   trackOtherEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addCustomTrack(); } });
 
+  const trackSearchEl = overlay.querySelector(".pe-track-search");
+  if (trackSearchEl) trackSearchEl.addEventListener("input", () => renderTrackMenu(trackSearchEl.value));
+
   trackBtnEl.addEventListener("click", (e) => {
     e.stopPropagation();
     const open = trackMenuEl.classList.toggle("open");
     trackBtnEl.setAttribute("aria-expanded", open ? "true" : "false");
-    if (open) renderTrackMenu();
+    if (open) { renderTrackMenu(); if (trackSearchEl) { trackSearchEl.value = ""; trackSearchEl.focus(); } }
   });
   document.addEventListener("click", (e) => {
     if (!e.target.closest(".pe-track-select")) { trackMenuEl.classList.remove("open"); trackBtnEl.setAttribute("aria-expanded", "false"); }

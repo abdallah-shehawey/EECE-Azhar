@@ -275,6 +275,11 @@
                                 <button type="button" class="filter-clear" id="filterClearBtn">Clear all</button>
                                 <button type="button" class="filter-sheet-close" id="filterSheetClose" aria-label="Close filters">&times;</button>
                             </div>
+                            <!-- Shown by buildFilterPanel() once there are enough
+                                 options to be worth searching. -->
+                            <div class="filter-search" hidden>
+                                <input type="search" id="filterSearch" class="filter-search-input" placeholder="Search filters…" autocomplete="off" />
+                            </div>
                             <!-- Filter groups rendered by buildFilterPanel() -->
                             <div class="filter-groups" id="filterGroups"></div>
                             <!-- Sticky footer — shown as a bottom sheet on phones -->
@@ -386,6 +391,9 @@
                                 <span class="filter-panel-title">Filter by</span>
                                 <button type="button" class="filter-clear" id="projFilterClearBtn">Clear all</button>
                                 <button type="button" class="filter-sheet-close" id="projFilterSheetClose" aria-label="Close filters">&times;</button>
+                            </div>
+                            <div class="filter-search" hidden>
+                                <input type="search" id="projFilterSearch" class="filter-search-input" placeholder="Search filters…" autocomplete="off" />
                             </div>
                             <div class="filter-groups" id="projFilterGroups"></div>
                             <div class="filter-sheet-footer">
@@ -591,6 +599,9 @@
                                     <svg class="track-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
                                 </button>
                                 <div class="track-menu" id="trackMenu" role="listbox" aria-multiselectable="true">
+                                    <div class="track-menu-search">
+                                        <input type="text" id="trackSearch" class="track-other-input" placeholder="Search tracks…" />
+                                    </div>
                                     <!-- Track options rendered by JS (known + custom) -->
                                     <div class="track-menu-other">
                                         <input type="text" id="inputTrackOther" class="track-other-input" placeholder="Add another track…" />

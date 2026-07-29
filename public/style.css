@@ -977,6 +977,27 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 }
 .filter-clear:hover { text-decoration: underline; }
 
+/* Option search. Hidden by the panel builder until there are enough options to
+   be worth searching, so short filter lists keep their old, simpler look. */
+.filter-search { margin-bottom: 10px; }
+.filter-search[hidden] { display: none; }
+.filter-search-input {
+    width: 100%;
+    padding: 8px 11px;
+    border-radius: 10px;
+    border: 1px solid var(--glass-border);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-primary);
+    font-family: inherit;
+    font-size: 13.5px;
+}
+.filter-search-input::placeholder { color: var(--text-muted); }
+.filter-search-input:focus {
+    outline: none;
+    border-color: rgba(34, 211, 238, 0.5);
+    background: rgba(34, 211, 238, 0.07);
+}
+
 .filter-group { margin-top: 12px; }
 .filter-group:first-child { margin-top: 0; }
 .filter-group-title {
@@ -1548,10 +1569,17 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 
 /* On a grid card the contact row is pinned to the bottom edge: the auto margin
    eats whatever space the tracks left over, so it lands at the same height on
-   every card no matter how many badges sit above it. */
+   every card no matter how many badges sit above it.
+   That spare space is 38px on the median card and 70px on the emptiest, and
+   without a line above it the card just looked like it had stopped early. The
+   hairline turns it into a contact footer — the same shape the project card
+   already uses for its team row — so the gap reads as spacing rather than as
+   something missing. */
 .student-card .social-links {
     margin-top: auto;
-    padding-top: 4px;
+    padding-top: 12px;
+    width: 100%;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .social-btn {
@@ -2056,11 +2084,24 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 .project-card-icon.cat-biomedical svg { stroke: #6ee7b7; }
 .project-card-icon.cat-security svg   { stroke: #fca5a5; }
 .project-card-icon.cat-software svg   { stroke: #a5b4fc; }
+/* The four departments outside electrical/computer engineering. */
+.project-card-icon.cat-civil svg        { stroke: #cbd5e1; }
+.project-card-icon.cat-architecture svg { stroke: #f0abfc; }
+.project-card-icon.cat-mechanical svg   { stroke: #fda4af; }
+.project-card-icon.cat-petroleum svg    { stroke: #d6d3d1; }
 
 /* ===== Projects Grid ===== */
 .projects-grid {
     display: grid;
-    grid-template-columns: repeat(2, 1fr);
+    /* A project card is a title, an abstract and a team list — it reads well at
+       roughly 420–560px. Two fixed columns ignored the screen: on a 1700px
+       laptop every card came out 786px wide, which is ~110 characters per line
+       of abstract and a "Coming Soon" placeholder the width of a paragraph.
+       Let the column count follow the width instead — three on a laptop, two on
+       a small one, one on a phone (the ≤768px rule below). The min() keeps a
+       track from ever outgrowing a narrow container and forcing a sideways
+       scroll. */
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
     gap: 24px;
     width: 100%;
 }
@@ -2261,6 +2302,10 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 .project-cat-badge.cat-biomedical { color: #6ee7b7; background: rgba(16,185,129,0.15); border: 1px solid rgba(16,185,129,0.3); }
 .project-cat-badge.cat-security   { color: #fca5a5; background: rgba(239,68,68,0.15); border: 1px solid rgba(239,68,68,0.3); }
 .project-cat-badge.cat-software   { color: #a5b4fc; background: rgba(99,102,241,0.15); border: 1px solid rgba(99,102,241,0.3); }
+.project-cat-badge.cat-civil        { color: #cbd5e1; background: rgba(148,163,184,0.15); border: 1px solid rgba(148,163,184,0.3); }
+.project-cat-badge.cat-architecture { color: #f0abfc; background: rgba(217,70,239,0.15); border: 1px solid rgba(217,70,239,0.3); }
+.project-cat-badge.cat-mechanical   { color: #fda4af; background: rgba(244,63,94,0.15); border: 1px solid rgba(244,63,94,0.3); }
+.project-cat-badge.cat-petroleum    { color: #d6d3d1; background: rgba(168,162,158,0.15); border: 1px solid rgba(168,162,158,0.3); }
 
 .project-card-icon {
     width: 46px;
@@ -2298,6 +2343,10 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 .project-card-icon.cat-biomedical { background: linear-gradient(135deg, rgba(16,185,129,0.2), rgba(20,184,166,0.18)); border: 1px solid rgba(16,185,129,0.25); }
 .project-card-icon.cat-security   { background: linear-gradient(135deg, rgba(239,68,68,0.18), rgba(34,211,238,0.18)); border: 1px solid rgba(239,68,68,0.22); }
 .project-card-icon.cat-software   { background: linear-gradient(135deg, rgba(99,102,241,0.2), rgba(34,211,238,0.18)); border: 1px solid rgba(99,102,241,0.25); }
+.project-card-icon.cat-civil        { background: linear-gradient(135deg, rgba(148,163,184,0.2), rgba(59,130,246,0.16)); border: 1px solid rgba(148,163,184,0.25); }
+.project-card-icon.cat-architecture { background: linear-gradient(135deg, rgba(217,70,239,0.18), rgba(139,92,246,0.16)); border: 1px solid rgba(217,70,239,0.25); }
+.project-card-icon.cat-mechanical   { background: linear-gradient(135deg, rgba(244,63,94,0.18), rgba(249,115,22,0.16)); border: 1px solid rgba(244,63,94,0.25); }
+.project-card-icon.cat-petroleum    { background: linear-gradient(135deg, rgba(168,162,158,0.2), rgba(120,113,108,0.18)); border: 1px solid rgba(168,162,158,0.25); }
 
 /* Card title */
 .project-title {
@@ -2460,12 +2509,17 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     /* Cards in a row stretch to the tallest one, and .project-team is pinned to
        the bottom with margin-top:auto — so a fixed line-clamp here left a dead
        gap in every card shorter than its neighbours. Grow into that spare height
-       instead and show as much of the description as actually fits. The cap keeps
-       one very long description from inflating the whole row; the rest is one
-       click away in the detail modal. */
-    flex: 1 1 auto;
+       instead and show as much of the description as actually fits.
+       22em is what the description ASKS for, so one very long abstract can't
+       inflate the whole row; the rest is one click away in the detail modal.
+       max-content is what lets it GROW past that ask into whatever height the
+       row actually hands it — a plain `max-height: 22em` capped the growth too,
+       which is what left 114–176px of empty air under the shorter abstracts.
+       Capping at max-content means it never grows past its own text either, so
+       a three-line abstract still renders as a three-line box. */
+    flex: 1 1 22em;
     min-height: 6.5em;
-    max-height: 22em;
+    max-height: max-content;
 }
 /* Fade-out at the bottom when content is clamped */
 .project-desc::after {
@@ -3339,6 +3393,11 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     justify-content: center;
     gap: 6px;
     padding: 28px 20px;
+    /* Same growth rule as .project-desc: cards stretch to the tallest one in
+       their row and .project-team is pinned to the bottom, so a placeholder
+       that kept its own content height left a 150–190px hole between itself
+       and the team. Fill the row's spare height instead. */
+    flex: 1 1 auto;
     background: rgba(255, 255, 255, 0.025);
     border: 1px dashed rgba(255, 255, 255, 0.1);
     border-radius: 16px;
@@ -5131,7 +5190,7 @@ select.field-input option:checked { background: rgba(34, 211, 238, 0.25); color:
 }
 .track-menu-search .track-other-input { width: 100%; }
 
-/* Skill category groups inside the menu */
+/* Category groups inside the menu (skill categories, track departments) */
 .track-group { margin-bottom: 6px; }
 .track-group-title {
     font-size: 0.68rem;
@@ -5140,6 +5199,15 @@ select.field-input option:checked { background: rgba(34, 211, 238, 0.25); color:
     text-transform: uppercase;
     color: var(--accent-light);
     padding: 6px 8px 3px;
+}
+
+/* Shown when a search matches nothing, so the menu never just goes blank. */
+.track-empty {
+    padding: 12px 10px;
+    margin: 0;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    text-align: center;
 }
 
 .track-menu-other {
