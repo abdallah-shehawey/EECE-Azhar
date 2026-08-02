@@ -42,7 +42,7 @@ async function main() {
   console.log(`${projectSnap.size} project(s), ${studentSnap.size} student(s)\n`);
 
   // studentId -> the project pointer its doc should carry.
-  const wantPointer = new Map<string, { id: string; name: string; category: string; icon: string | null }>();
+  const wantPointer = new Map<string, { id: string; name: string; category: string }>();
   let projectsChanged = 0;
 
   for (const doc of projectSnap.docs) {
@@ -69,7 +69,6 @@ async function main() {
         id: doc.id,
         name: project.name ?? "",
         category: project.category ?? "",
-        icon: project.icon ?? null,
       });
     }
 

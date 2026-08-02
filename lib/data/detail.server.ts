@@ -59,7 +59,7 @@ export interface ProfilePageData {
     social?: Student["social"];
     ownerUid?: string;
   };
-  project: { id: string; name: string; category: string; icon?: string } | null;
+  project: { id: string; name: string; category: string } | null;
 }
 
 /** One Firestore read total (Rewrite-architecture-plan.md §10 acceptance) —
@@ -90,7 +90,6 @@ export interface ProjectPageData {
   id: string;
   name: string;
   category: string;
-  icon?: string;
   departmentName: string;
   classYear: string;
   tracks: string[];
@@ -114,7 +113,6 @@ export async function loadProjectPageData(id: string): Promise<ProjectPageData |
     id: project.id,
     name: project.name,
     category: project.category,
-    icon: project.icon,
     departmentName,
     classYear: project.classYear,
     tracks: project.tracks ?? [],

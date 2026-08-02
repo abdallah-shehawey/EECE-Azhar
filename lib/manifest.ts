@@ -59,7 +59,6 @@ export interface ProjectCard {
   name: string;
   slug: string;
   category: string;
-  icon?: string;
   department: string;
   tracks: string[];
   memberCount: number;

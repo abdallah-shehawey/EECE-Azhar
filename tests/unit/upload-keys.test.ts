@@ -3,6 +3,7 @@ import {
   OWNED_PREFIX,
   RESERVED_PREFIXES,
   isOwnedKey,
+  isPersistableImageKey,
   isReserved,
   ownedKey,
 } from "@/lib/upload-keys";
@@ -105,5 +106,48 @@ describe("isReserved", () => {
       expect(isReserved(prefix)).toBe(true);
       expect(isReserved(`${prefix}anything`)).toBe(true);
     }
+  });
+});
+
+describe("isPersistableImageKey", () => {
+  // Uploading an object and pointing a public card at it are two separate
+  // authorizations. This one guards the second, which matters most under
+  // auto-approve: nobody reviews the card before it is on the yearbook.
+
+  it("accepts a key this account actually uploaded", () => {
+    expect(isPersistableImageKey("alice", ownedKey("alice", "photo"))).toBe(true);
+    expect(isPersistableImageKey("alice", ownedKey("alice", "cover"))).toBe(true);
+  });
+
+  it("refuses another student's photo", () => {
+    // Photo keys are published in the R2 shards, so guessing one is trivial —
+    // this is what stops a card being pointed at someone else's face.
+    expect(isPersistableImageKey("alice", "u/bob/photo-123.webp")).toBe(false);
+  });
+
+  it("refuses an off-site URL", () => {
+    // The renderers pass an absolute URL straight through (script.js
+    // r2PhotoUrl), so an accepted one would load a third party's image — and
+    // hand them a hit log of everyone viewing the yearbook.
+    for (const key of [
+      "https://evil.example/tracker.png",
+      "//evil.example/tracker.png",
+      "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=",
+    ]) {
+      expect(isPersistableImageKey("alice", key)).toBe(false);
+    }
+  });
+
+  it("refuses the published projection even from its own namespace", () => {
+    expect(isPersistableImageKey("alice", "manifest.json")).toBe(false);
+    expect(isPersistableImageKey("alice", "index/male/2026/ece.json")).toBe(false);
+  });
+
+  it("refuses a legacy bucket-root key on its own", () => {
+    // Pre-`u/{uid}/` records still point at these, so the routes accept one
+    // only when it is byte-identical to what is already stored — a comparison
+    // that needs the existing record and therefore lives at the call site,
+    // not here.
+    expect(isPersistableImageKey("alice", "ahmed-lx8k2j.webp")).toBe(false);
   });
 });

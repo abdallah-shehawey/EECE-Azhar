@@ -165,6 +165,27 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    // ---- settings — server-only, both ways ------------------------------
+
+    // settings/site holds `autoApprove` (lib/schema.ts SiteSettings): the flag
+    // that decides whether a student's own profile publishes itself and
+    // whether students may create their own graduation projects.
+    //
+    // Written ONLY through /api/settings (Admin SDK, which bypasses rules) so
+    // there is exactly one way to flip it and it is behind requireAdmin.
+    //
+    // Read is denied too, which is unusual here — everything else public is
+    // `allow read: if true`. The front end does need this value, but it gets
+    // it from the CDN-cached GET on the same route, so a client Firestore read
+    // would only add a per-visitor read charge to reach the same boolean.
+    // Denying both directions keeps the door shut on a rule that would
+    // otherwise have to be widened the first time something else lands in this
+    // collection. The deny is what the default already is; writing it out is
+    // so the next person doesn't read the absence as an oversight.
+    match /settings/{docId} {
+      allow read, write: if false;
+    }
+
     // ---- projectAudit — append-only, tamper-evident ---------------------
 
     match /projectAudit/{projectId}/entries/{entryId} {

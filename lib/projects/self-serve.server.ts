@@ -1,0 +1,126 @@
+import "server-only";
+
+// The authorization boundary for the two things a STUDENT can do to a
+// graduation project on their own: create one, or join one that already
+// exists in their cohort. Both are gated on settings/site.autoApprove — with
+// it off, projects are the admin's alone and these paths refuse outright,
+// which is the behaviour the site shipped with.
+//
+// Kept in one module because create and join must agree on every clause. They
+// are the same permission asked two ways, and the failure mode of letting
+// them drift is a student getting in through whichever one was updated last.
+import { adminDb } from "@/lib/firebase/admin";
+import { getSiteSettings } from "@/lib/settings.server";
+import type { AuthedUser } from "@/lib/auth/require-admin.server";
+import type { Project, Student } from "@/lib/schema";
+
+export class SelfServeError extends Error {
+  constructor(
+    public status: 400 | 403 | 404 | 409,
+    message: string
+  ) {
+    super(message);
+  }
+}
+
+export interface SelfServeActor {
+  studentId: string;
+  student: Student;
+}
+
+/**
+ * The caller's own claimed yearbook card, plus proof that self-service project
+ * actions are open right now. Throws SelfServeError with a message written for
+ * the student, not for a log.
+ */
+export async function requireSelfServeStudent(user: AuthedUser): Promise<SelfServeActor> {
+  const settings = await getSiteSettings();
+  if (!settings.autoApprove) {
+    throw new SelfServeError(
+      403,
+      "Graduation projects are added by an admin. Ask them to add yours — once it's added you'll be able to edit it yourself."
+    );
+  }
+  const snap = await adminDb.collection("students").where("ownerUid", "==", user.uid).limit(1).get();
+  const doc = snap.docs[0];
+  if (!doc) {
+    throw new SelfServeError(403, "Create your profile first — a graduation project is attached to your yearbook card.");
+  }
+  return { studentId: doc.id, student: doc.data() as Student };
+}
+
+/**
+ * One graduation project per student, on the self-service paths only.
+ *
+ * This is not a policy invented here — it is a schema invariant.
+ * Student.graduationProject (lib/schema.ts) is ONE object, and
+ * syncTeamDenormalization overwrites it wholesale, so a student on two
+ * projects has a profile that shows whichever was saved last and a
+ * /api/projects/sync-membership (which does `limit(1)`) that self-heals them
+ * into an arbitrary one of the two. An admin may still put someone on a
+ * second project — that path is unchanged, and an admin who does it can see
+ * and undo it. A student doing it to themselves by accident cannot.
+ *
+ * Checked two independent ways because either index can be behind: the
+ * membership array is the query the rest of the system trusts, and the
+ * denormalized field on the card is what a project write leaves behind.
+ */
+export async function assertNoExistingProject(actor: SelfServeActor): Promise<void> {
+  const already = "You're already on a graduation project. Ask a teammate or the admin to remove you from it first.";
+  if (actor.student.graduationProject?.id) throw new SelfServeError(409, already);
+  const snap = await adminDb
+    .collection("projects")
+    .where("memberStudentIds", "array-contains", actor.studentId)
+    .limit(1)
+    .get();
+  if (!snap.empty) throw new SelfServeError(409, already);
+}
+
+export interface Cohort {
+  gender: string;
+  department: string;
+  classYear: string;
+}
+
+export function cohortOf(rec: Pick<Project | Student, "gender" | "department" | "classYear">): Cohort {
+  return {
+    gender: String(rec.gender ?? ""),
+    department: String(rec.department ?? ""),
+    classYear: String(rec.classYear ?? ""),
+  };
+}
+
+export function sameCohort(a: Cohort, b: Cohort): boolean {
+  return a.gender === b.gender && a.department === b.department && a.classYear === b.classYear;
+}
+
+/**
+ * Every team member a self-serve caller names must be a real student in the
+ * caller's own cohort — Faculty-scope-spec.md §5, enforced here rather than
+ * only in the picker. The picker already scopes its list, but the picker is
+ * the client: without this a hand-built request could put anyone on the
+ * faculty, on either campus, into a team.
+ *
+ * Returns the resolved student docs keyed by id so the caller can build team
+ * entries from stored names rather than request-supplied ones.
+ */
+export async function resolveCohortMembers(
+  studentIds: string[],
+  cohort: Cohort
+): Promise<Map<string, Student>> {
+  const unique = [...new Set(studentIds.filter(Boolean))];
+  const snaps = await Promise.all(unique.map((id) => adminDb.collection("students").doc(id).get()));
+  const out = new Map<string, Student>();
+  for (const snap of snaps) {
+    if (!snap.exists) throw new SelfServeError(400, "One of the team members isn't on the yearbook any more.");
+    const student = snap.data() as Student;
+    if (!sameCohort(cohortOf(student), cohort)) {
+      throw new SelfServeError(
+        400,
+        `${student.name} isn't in your cohort — a team is one campus, one department and one class year.`
+      );
+    }
+    out.set(snap.id, student);
+  }
+  return out;
+}

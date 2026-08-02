@@ -43,3 +43,20 @@ export function isOwnedKey(uid: string, key: string): boolean {
 export function isReserved(key: string): boolean {
   return RESERVED_PREFIXES.some((p) => key === p || key.startsWith(p));
 }
+
+/**
+ * May this caller persist `key` as the photo/cover on a record they own?
+ *
+ * Uploading and REFERENCING are two separate authorizations, and only the
+ * first one used to be checked. /api/upload hands back a key inside the
+ * caller's own namespace, but the value that reaches the student card comes
+ * from the request body on the next call — so a card could be pointed at
+ * another student's object, at a published shard, or (since the renderers
+ * pass an absolute URL straight through) at an image on someone else's
+ * server. With an admin reviewing every submission that was merely rude;
+ * with auto-approve it publishes unreviewed. Same predicate, applied at the
+ * moment the key is written down.
+ */
+export function isPersistableImageKey(uid: string, key: string): boolean {
+  return isOwnedKey(uid, key) && !isReserved(key);
+}

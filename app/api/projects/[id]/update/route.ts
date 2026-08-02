@@ -34,7 +34,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body = (await request.json().catch(() => ({}))) as {
     name?: string;
     category?: string;
-    icon?: string;
     gender?: Gender;
     department?: string;
     classYear?: string;
@@ -51,7 +50,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const updates: Partial<Project> = {
     name: body.name ?? existing.name,
     category: body.category ?? existing.category,
-    icon: body.icon ?? existing.icon,
     tracks: body.tracks ?? existing.tracks,
     description: body.description ?? existing.description,
     repo: body.repo ?? existing.repo,
@@ -73,7 +71,6 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     projectId,
     name: updates.name!,
     category: updates.category!,
-    icon: updates.icon,
     previousTeam: existing.team ?? [],
     nextTeam,
   });

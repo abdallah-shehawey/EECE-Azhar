@@ -30,8 +30,9 @@ import {
   doc,
   getDoc,
   getDocs,
-  setDoc,
-  updateDoc,
+  // No setDoc/updateDoc: the last two client writes to `students` and
+  // `pending` moved behind /api/students/self-submit, which is where the
+  // auto-approve decision has to be made (see saveStudentProfile).
   deleteDoc,
   addDoc,
   collection,
@@ -432,6 +433,31 @@ async function publishNowScope({ gender, classYear, department }) {
   }
 }
 
+/* ── Project icons come from the CATEGORY, never from the project ────────
+ *
+ * Projects used to carry their own `icon` — a free-text emoji the person
+ * filling the form typed. Two Networking projects therefore wore a globe and
+ * a satellite dish; the same field appeared as 🎓 wherever nobody had set it.
+ * An icon whose job is to say "this is a Networking project" cannot be chosen
+ * per project, or it says nothing at all.
+ *
+ * So the field is gone, everywhere, and every surface resolves the icon
+ * through script.js's categoryIcon() — the same function the Projects grid
+ * has always used. One category, one icon, one colour class, site-wide.
+ * Legacy `icon` values left in Firestore are simply never read again.
+ */
+function projIconHtml(category, cls = "proj-icon") {
+  const resolved = typeof window.categoryIcon === "function" ? window.categoryIcon(category) : null;
+  if (!resolved) return "";
+  return `<span class="${esc(cls)} cat-${esc(resolved.family)}">${resolved.html}</span>`;
+}
+
+/** A small inline UI glyph (script.js's uiIcon) — "" if script.js hasn't
+ *  loaded, so a label never disappears along with its decoration. */
+function ico(name, opts) {
+  return typeof window.uiIcon === "function" ? window.uiIcon(name, opts) : "";
+}
+
 // Resolve a department id ("ece") to its display name via script.js's
 // DEPARTMENTS_MAP (exposed as window.deptDisplayName — an ES module can't see
 // script.js's top-level declarations directly). Falls back to the raw value
@@ -823,6 +849,77 @@ function notify(msg) {
   if (typeof window.showToast === "function") window.showToast(msg);
   else alert(msg);
 }
+
+/* ── Site settings: the auto-approve switch ──────────────────────────────
+ *
+ * settings/site.autoApprove (lib/schema.ts SiteSettings) decides which of the
+ * two registration flows this site is running:
+ *
+ *   OFF — a student's profile waits in the queue for the admin, and only the
+ *         admin creates graduation projects. What the site shipped with.
+ *   ON  — a profile is live the moment it is saved, and the student then
+ *         picks their graduation project themselves: join one in their cohort,
+ *         or create a new one.
+ *
+ * This copy is a HINT and nothing more. It decides which buttons to draw; it
+ * never decides what is allowed. Every route that can publish something
+ * (/api/students/self-submit, /api/projects/create, /api/projects/[id]/join)
+ * re-reads the flag server-side and enforces it there, so a stale or forged
+ * value here changes the offer, not the outcome.
+ *
+ * Read over the CDN-cached GET rather than from Firestore: firestore.rules
+ * denies the collection to clients outright, and this way the whole site's
+ * visitors cost one Firestore read between them every 30 seconds.
+ */
+let _settingsPromise = null;
+
+function applyApprovalCopy(on) {
+  const sub = $("portalSubmitSubtitle");
+  if (sub) {
+    sub.textContent = on
+      ? "Fill in your details — your card goes live on the yearbook the moment you save"
+      : "Fill in your details — your card goes live once an admin approves it";
+  }
+  const step = $("homeStep3");
+  if (step) {
+    step.textContent = on
+      ? "Save it — you're on the yearbook straight away."
+      : "An admin approves it once — then you're live.";
+  }
+}
+
+/** Resolves to the flag; never rejects. `fresh` skips both caches, which is
+ *  what the admin panel needs after it flips the switch. */
+function loadSiteSettings({ fresh = false } = {}) {
+  if (!fresh && _settingsPromise) return _settingsPromise;
+  _settingsPromise = fetch(`/api/settings${fresh ? `?t=${Date.now()}` : ""}`, {
+    cache: fresh ? "no-store" : "default",
+  })
+    .then((res) => (res.ok ? res.json() : null))
+    .then((json) => {
+      const on = !!(json && json.autoApprove);
+      window.__autoApprove = on;
+      document.body.classList.toggle("auto-approve-on", on);
+      applyApprovalCopy(on);
+      // A deep link to /profile/<id> can finish rendering before this request
+      // lands, and the project tab's empty state depends on the answer. Let
+      // script.js decide whether redrawing is safe right now — it is the one
+      // that knows whether an editor is open over the panel.
+      if (typeof window.onSiteSettingsResolved === "function") window.onSiteSettingsResolved(on);
+      return on;
+    })
+    .catch((e) => {
+      // Same fail-closed default as the server (lib/settings.server.ts): an
+      // unreachable endpoint must not make the UI offer self-publishing.
+      console.warn("Site settings unavailable, assuming admin approval:", e.message);
+      window.__autoApprove = false;
+      applyApprovalCopy(false);
+      return false;
+    });
+  return _settingsPromise;
+}
+window.__autoApprove = false;
+window.loadSiteSettings = loadSiteSettings;
 
 /* ════════════════════════════════════════════
    § 2 — AUTH (Google sign-in / out)
@@ -1306,7 +1403,7 @@ function hydrateProfileForm() {
     if ($("inputEmail")) $("inputEmail").value = "";
     if (titleEl) titleEl.textContent = "Add a student";
     if (subEl) subEl.textContent = "Admin: this student goes live on the site immediately.";
-    if (btnLabel) btnLabel.textContent = "➕ Add student (live)";
+    if (btnLabel) btnLabel.innerHTML = `${ico("plus")} Add student (live)`;
     if (badge) badge.style.display = "none";
     if (typeToggle) typeToggle.style.display = "none"; // students only here
     const ts = $("typeStudent"); if (ts) ts.checked = true;
@@ -1333,7 +1430,7 @@ function hydrateProfileForm() {
     if (typeof window._setEditHeader === "function") window._setEditHeader(t.photo ? (String(t.photo).startsWith("http") ? t.photo : `${R2_BASE}/${t.photo}`) : "", t.cover ? (String(t.cover).startsWith("http") ? t.cover : `${R2_BASE}/${t.cover}`) : "");
     if (titleEl) titleEl.textContent = `Edit: ${t.name || "student"}`;
     if (subEl) subEl.textContent = "Admin: editing this student — changes go live immediately.";
-    if (btnLabel) btnLabel.textContent = "💾 Save (live)";
+    if (btnLabel) btnLabel.innerHTML = `${ico("save")} Save (live)`;
     if (badge) badge.style.display = "none";
     const ts = $("typeStudent"); if (ts) ts.checked = true;
     const fw = $("submitFormWrap"); if (fw) fw.style.display = "block";
@@ -1399,7 +1496,7 @@ function hydrateProfileForm() {
     if (subEl) subEl.textContent = live
       ? "Edit your details below — changes appear on the site instantly."
       : "Your profile is awaiting admin approval. You can still edit it.";
-    if (btnLabel) btnLabel.textContent = live ? "💾 Save changes" : "💾 Update submission";
+    if (btnLabel) btnLabel.innerHTML = live ? `${ico("save")} Save changes` : `${ico("save")} Update submission`;
     if (badge) {
       badge.style.display = "";
       badge.textContent = live ? "● Live" : "● Pending approval";
@@ -1410,7 +1507,7 @@ function hydrateProfileForm() {
   } else {
     // Create mode — clean slate (keep Google name prefill via updateAuthUI).
     if (titleEl) titleEl.textContent = "Create your profile";
-    if (subEl) subEl.textContent = "Fill in your details — your card goes live once an admin approves it ✅";
+    if (subEl) subEl.textContent = "Fill in your details — your card goes live once an admin approves it";
     if (btnLabel) btnLabel.textContent = "⚡ Create profile";
     if (badge) badge.style.display = "none";
     formState.coverFile = null;
@@ -1451,7 +1548,7 @@ function renderMyProjects() {
     const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
     const mates = team.map((m) => esc(m.name) + (m.leader ? " ★" : "")).join(", ");
     return `<div class="my-project-item">
-      <div class="my-project-head">${esc(p.icon || "🚀")} <strong>${esc(p.category || "Project")}</strong>
+      <div class="my-project-head">${projIconHtml(p.category, "my-project-icon")} <strong>${esc(p.category || "Project")}</strong>
         <span class="my-project-meta">${esc(p.classYear || "")}</span></div>
       <div class="my-project-team">${mates}</div>
     </div>`;
@@ -1826,7 +1923,7 @@ function initSubmissionForm() {
             <input type="radio" name="teamLeader" id="leader_${uid}" value="1" ${isLeader ? "checked" : ""} />
             Leader
         </label>
-        <button type="button" class="btn-remove btn-remove-member" title="Remove member">✕</button>`;
+        <button type="button" class="btn-remove btn-remove-member" title="Remove member">${ico("x", { size: 14 })}</button>`;
     row.querySelector(".btn-remove-member").addEventListener("click", () => {
       if (teamMembersList.children.length > 1) row.remove();
       else showValidation(["A team must have at least one member."]);
@@ -1885,7 +1982,7 @@ function initSubmissionForm() {
     reader.onload = (e) => {
       photoPreview.src = e.target.result;
       photoFileName.textContent = file.name;
-      photoPathDisplay.textContent = "📂 Path will be generated using your first name";
+      photoPathDisplay.textContent = "Path will be generated using your first name";
       dropIdle.classList.add("hidden");
       dropPreview.classList.remove("hidden");
       setEditAvatarImage(e.target.result);
@@ -2085,7 +2182,7 @@ function initSubmissionForm() {
     getSelectedTracks().forEach((t) => {
       const c = document.createElement("span");
       c.className = "chip chip-removable";
-      c.innerHTML = `<span>${esc(t)}</span><button type="button" class="chip-x" aria-label="Remove ${esc(t)}">✕</button>`;
+      c.innerHTML = `<span>${esc(t)}</span><button type="button" class="chip-x" aria-label="Remove ${esc(t)}">${ico("x", { size: 13 })}</button>`;
       c.querySelector(".chip-x").addEventListener("click", () => {
         selectedTracks.delete(t);
         renderTrackChips();
@@ -2220,7 +2317,7 @@ function initSubmissionForm() {
     getSelectedSkills().forEach((s) => {
       const c = document.createElement("span");
       c.className = "chip chip-removable chip-skill";
-      c.innerHTML = `<span>${esc(s)}</span><button type="button" class="chip-x" aria-label="Remove ${esc(s)}">✕</button>`;
+      c.innerHTML = `<span>${esc(s)}</span><button type="button" class="chip-x" aria-label="Remove ${esc(s)}">${ico("x", { size: 13 })}</button>`;
       c.querySelector(".chip-x").addEventListener("click", () => {
         selectedSkills.delete(s); renderSkillChips(); renderSkillMenu(skillSearch ? skillSearch.value : ""); updateSkillBtnLabel();
       });
@@ -2278,7 +2375,6 @@ function initSubmissionForm() {
     const errors = [];
     const inputName = $("inputName");
     const inputGender = $("inputGender");
-    const inputIcon = $("inputIcon");
     const req = (el, msg) => {
       if (!el.value.trim()) {
         errors.push(msg);
@@ -2313,7 +2409,8 @@ function initSubmissionForm() {
         inputCategory.classList.remove("invalid");
         if (inputCategory.value === "other") req(inputCategoryOther, "Please specify the custom category.");
       }
-      req(inputIcon, "Project Icon is required.");
+      // No icon field any more: a project's icon is derived from its
+      // category (projIconHtml), so there is nothing here to ask for.
       if (!readSelectWithOther("pjUniversity")) errors.push("Please choose the University.");
       if (!readSelectWithOther("pjFaculty")) errors.push("Please choose the Faculty.");
       if (!readSelectWithOther("pjDepartment")) errors.push("Please choose the Department.");
@@ -2427,12 +2524,26 @@ function initSubmissionForm() {
   }
 
   /*
-   * Save the student's profile to /profiles/{uid}.
-   *  • New profile (or still pending) → status "pending" + a /pending entry
-   *    so the admin can approve it the first time.
-   *  • Already-approved profile (status "live") → write straight to /profiles
-   *    (and let the merge in fetchFirebaseData surface it). No re-approval.
-   * Returns true if the save is live, false if it went to the approval queue.
+   * Save the student's own profile — one call, whichever mode the site is in.
+   *
+   * All three of the old branches (write a `pending` doc, revise an existing
+   * `pending` doc, updateDoc a live students/{id}) are now
+   * /api/students/self-submit, which reads settings/site itself and decides
+   * between the review queue and a live card. Two things came with the move:
+   *
+   *   • The decision is the server's. A client that picked the path would be
+   *     claiming the right to publish itself, and its copy of the flag can be
+   *     up to 30s stale (the GET is CDN-cached), so even an honest one could
+   *     pick wrong.
+   *   • A live self-edit now PUBLISHES. The direct updateDoc only marked the
+   *     cohort dirty, so a student's own edit sat unseen until the cron —
+   *     once a day on Vercel Hobby — while the admin's identical edit to the
+   *     same card appeared at once.
+   *
+   * Returns { live, studentId, offerProject }. `offerProject` is true when
+   * this save just produced a live card for someone who has no graduation
+   * project yet and is allowed to pick one — the caller opens the chooser
+   * once its own re-render has settled.
    */
   async function saveStudentProfile(data) {
     if (!currentUser) throw new Error("You must sign in first.");
@@ -2480,54 +2591,22 @@ function initSubmissionForm() {
       notify(json.published
         ? "Saved — it's on the yearbook now."
         : "Saved. It appears on the yearbook once the next publish runs.");
-      return true;
+      return { live: true };
     }
 
     const uid = currentUser.uid;
-    const wasLive = myProfile && myProfile.status === "live";
+    const hadCard = !!(myProfile && myProfile.status === "live");
     const base = buildProfileObject(data);
     const now = Date.now();
 
-    if (wasLive) {
-      const studentId = myProfile.claimKey;
-      // Self-edit is limited to onlyChanges(['name','photo','cover','color',
-      // 'skills','social','tracks','updatedAt']) per firestore.rules — no
-      // department/classYear/gender change through this path.
-      await updateDoc(doc(db, "students", studentId), {
-        name: base.name,
-        photo: base.photo,
-        cover: base.cover,
-        color: base.color,
-        skills: base.skills,
-        social: base.social,
-        tracks: base.tracks,
-        updatedAt: now,
-      });
-      await markDirtyScope({
-        gender: myProfile.gender || data.gender,
-        classYear: myProfile.classYear || data.classYear,
-        department: myProfile.department || data.department,
-      });
-      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
-      return true;
-    }
-
-    // New or pending: queue it for approval in `pending` ONLY. /api/admin/approve
-    // reads exactly {name,gender,department,classYear,tracks,skills,social}
-    // off `payload` — anything else there is simply ignored, not an error.
-    const pendingRef = (myProfile && myProfile._pendingId)
-      ? doc(db, "pending", myProfile._pendingId)
-      : doc(collection(db, "pending"));
-    await setDoc(pendingRef, {
-      type: "student",
-      status: "pending",
-      submittedByUid: uid,
-      submittedByEmail: currentUser.email || "",
-      submittedByName: currentUser.displayName || "",
-      createdAt: (myProfile && myProfile.createdAt) || now,
-      updatedAt: now,
-      payload: {
+    const res = await fetch("/api/students/self-submit", {
+      method: "POST",
+      headers: await apiAuthHeaders(),
+      body: JSON.stringify({
         name: data.name,
+        // Sent even for an existing card, and ignored by the route in that
+        // case — scope is admin-only once a record exists (firestore.rules
+        // pins it, and the route applies the same list).
         gender: data.gender,
         department: data.department,
         classYear: data.classYear,
@@ -2536,14 +2615,50 @@ function initSubmissionForm() {
         social: base.social,
         photo: data.photo || "",
         cover: data.cover || "",
-      },
+        color: data.color || "",
+      }),
     });
-    // Keep an in-memory copy so the form/profile reflects the pending submission
-    // immediately, even though nothing public was written.
-    myProfile = { ...base, status: "pending", uid, _pendingId: pendingRef.id, createdAt: (myProfile && myProfile.createdAt) || now, updatedAt: now };
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json) throw new Error((json && json.error) || `Save failed (${res.status})`);
+
+    if (json.live) {
+      myProfile = {
+        ...base,
+        status: "live",
+        uid,
+        claimKey: json.studentId,
+        createdAt: (myProfile && myProfile.createdAt) || now,
+        updatedAt: now,
+      };
+      if (json.student) setMyProjectId(json.student);
+      if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: !!json.published });
+      // The chooser is only for someone who has just BECOME a live student and
+      // has nowhere to put a project yet. An edit to an existing card, or a
+      // student already on a team, gets nothing — they'd only have to dismiss
+      // it every time they fixed a typo.
+      const hasProject = !!(json.student && json.student.graduationProject && json.student.graduationProject.id)
+        || !!window.__myProjectId;
+      return {
+        live: true,
+        studentId: json.studentId,
+        offerProject: !hadCard && !hasProject && !isAdmin && !!window.__autoApprove,
+      };
+    }
+
+    // Queued for review. Keep an in-memory copy so the form and the profile
+    // page reflect the submission immediately, even though nothing public was
+    // written — `_pendingId` is what a later edit revises in place.
+    myProfile = {
+      ...base,
+      status: "pending",
+      uid,
+      _pendingId: json.pendingId,
+      createdAt: (myProfile && myProfile.createdAt) || now,
+      updatedAt: now,
+    };
     // Tell the admin a new profile is waiting (best-effort email).
     notifyAdmin({ type: "submission", name: data.name, kind: "student profile" });
-    return false;
+    return { live: false };
   }
 
   // Expose for hydrateProfileForm() (defined outside this closure).
@@ -2600,7 +2715,8 @@ function initSubmissionForm() {
       data.ownerUid = adminEditTarget.ownerUid || "";
     }
     try {
-      const live = await saveStudentProfile(data);
+      const saved = await saveStudentProfile(data);
+      const live = !!saved.live;
       if (adminManaged) {
         // Done with the target — release the flags so the admin's next save
         // (their own profile) can't land on this record.
@@ -2608,11 +2724,27 @@ function initSubmissionForm() {
         adminEditTarget = null;
       } else {
         // Refresh the in-memory profile + the public site so the page
-        // re-renders with the saved values immediately.
-        myProfile = { ...(myProfile || {}), ...buildProfileObject(data), status: live ? "live" : "pending" };
+        // re-renders with the saved values immediately. `claimKey` is what a
+        // later self-edit and the project chooser both address the card by,
+        // so carry it across a spread that would otherwise drop it.
+        myProfile = {
+          ...(myProfile || {}),
+          ...buildProfileObject(data),
+          status: live ? "live" : "pending",
+          ...(saved.studentId ? { claimKey: saved.studentId } : {}),
+        };
       }
       if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
-      return { ok: true, live, profile: adminManaged ? null : myProfile };
+      return {
+        ok: true,
+        live,
+        profile: adminManaged ? null : myProfile,
+        studentId: saved.studentId || (myProfile && myProfile.claimKey) || "",
+        // The caller opens the graduation-project chooser AFTER it has
+        // re-rendered the saved profile, so the two don't fight over the
+        // screen — see script.js's save handler.
+        offerProject: !!saved.offerProject,
+      };
     } catch (err) {
       return { ok: false, error: err.message || "Save failed." };
     }
@@ -2702,7 +2834,6 @@ function initSubmissionForm() {
         type: "project",
         name: cleanText($("inputProjectName").value),
         category: cleanText(finalCategory),
-        icon: $("inputIcon").value.trim(),
         team,
         department: readSelectWithOther("pjDepartment"), // fixed id, not free text
         classYear: cleanText(readSelectWithOther("pjClassYear")),
@@ -2755,8 +2886,11 @@ function initSubmissionForm() {
       //         Projects = pending queue (admin approves).
       btnGenerate.querySelector(".btn-label").textContent = "⏳ Saving…";
       let savedLive = false;
+      let offerProject = false;
       if (data.type === "student") {
-        savedLive = await saveStudentProfile(data);
+        const saved = await saveStudentProfile(data);
+        savedLive = !!saved.live;
+        offerProject = !!saved.offerProject;
       } else {
         await submitToPending(data);
       }
@@ -2786,6 +2920,11 @@ function initSubmissionForm() {
               : "Submitted! It will appear once an admin approves it.";
       }
       firebaseSuccess.classList.remove("hidden");
+      // Auto-approve just put a brand-new card on the yearbook. The one thing
+      // still missing from it is the graduation project, and this is the
+      // moment they're thinking about it — ask now rather than hoping they
+      // find the tab later.
+      if (offerProject) setTimeout(() => openGpChooser(), 700);
 
       if (adminEditTarget) {
         // Admin finished editing someone else: refresh the live site and go to
@@ -2832,7 +2971,7 @@ function initSubmissionForm() {
       setTimeout(() => uploadProgress.classList.add("hidden"), 1600);
     } catch (err) {
       console.error("Submit error:", err);
-      showValidation([`❌ Save failed: ${err.message}`]);
+      showValidation([`Save failed: ${err.message}`]);
       validationErrors.scrollIntoView({ behavior: "smooth", block: "center" });
       markStep($("step-photo"), stepPhotoStatus, false);
     } finally {
@@ -3041,9 +3180,15 @@ function renderPending() {
         const photo = d.photo ? `${R2_BASE}/${esc(d.photo)}` : "";
         const trackList = d.tracks || d.track || [];
         const tracks = trackList.map((t) => `<span class="chip">${esc(t)}</span>`).join("");
-        const socials = ["linkedin", "github", "whatsapp", "facebook"]
-          .filter((k) => d[k])
-          .map((k) => `<a href="${esc(d[k])}" target="_blank" rel="noopener">${k}</a>`)
+        // The payload stores links under `social` (lib/schema.ts SocialLinks) —
+        // reading only the flat keys meant the review card showed no contact
+        // links at all for anything submitted since the rewrite. The flat
+        // fallback is for RTDB-era docs the migration carried over.
+        const soc = d.social || {};
+        const socials = ["linkedin", "github", "whatsapp", "facebook", "instagram"]
+          .map((k) => [k, soc[k] || d[k]])
+          .filter(([, v]) => v)
+          .map(([k, v]) => `<a href="${esc(v)}" target="_blank" rel="noopener">${k}</a>`)
           .join(" · ");
         // Validation hints surfaced inline so the admin sees problems before
         // approving (mirrors the rules enforced in approve()).
@@ -3089,7 +3234,7 @@ function renderPending() {
           .join("");
         body = `
           <div class="pc-project">
-            <div class="pc-name">${esc(d.icon || "")} ${esc(d.name || d.category)}</div>
+            <div class="pc-name">${projIconHtml(d.category, "pc-icon")} ${esc(d.name || d.category)}</div>
             <div class="pc-meta">${esc(d.category)}${d.name ? ` · /project/${projectKeyFromName(d.name)}` : ""}</div>
             <div class="chip-container">${team}</div>
           </div>`;
@@ -3097,14 +3242,14 @@ function renderPending() {
       return `
         <div class="pending-card" data-id="${id}">
           <div class="pc-head">
-            <span class="pc-type pc-type-${esc(kind)}">${kind === "student" ? "👤 Student" : "🚀 Project"}</span>
+            <span class="pc-type pc-type-${esc(kind)}">${kind === "student" ? `${ico("user", { size: 13 })} Student` : `${ico("cap", { size: 13 })} Project`}</span>
             <span class="pc-by">by ${submitter}</span>
           </div>
           ${body}
           <div class="pc-actions">
-            ${kind === "student" ? `<button class="pc-btn pc-view" data-act="view" data-id="${id}">👁 View full profile</button>` : ""}
-            <button class="pc-btn pc-approve" data-act="approve" data-id="${id}">✓ Approve</button>
-            <button class="pc-btn pc-reject" data-act="reject" data-id="${id}">✕ Reject</button>
+            ${kind === "student" ? `<button class="pc-btn pc-view" data-act="view" data-id="${id}">${ico("eye", { size: 14 })} View full profile</button>` : ""}
+            <button class="pc-btn pc-approve" data-act="approve" data-id="${id}">${ico("check", { size: 14 })} Approve</button>
+            <button class="pc-btn pc-reject" data-act="reject" data-id="${id}">${ico("x", { size: 14 })} Reject</button>
           </div>
         </div>`;
     })
@@ -3164,11 +3309,13 @@ function viewPendingProfile(id) {
     faculty: d.faculty || "",
     department: d.department || "",
     classYear: d.classYear || "",
-    email: d.email || "",
-    social: {
-      linkedin: d.linkedin || "", github: d.github || "",
-      whatsapp: d.whatsapp || "", facebook: d.facebook || "",
-    },
+    email: d.email || entry.submittedByEmail || "",
+    // Same shape mismatch as the review card above: `social` is where the
+    // links actually live, the flat keys are the RTDB-era spelling.
+    social: Object.assign(
+      { linkedin: d.linkedin || "", github: d.github || "", whatsapp: d.whatsapp || "", facebook: d.facebook || "" },
+      d.social || {}
+    ),
     _preview: true,
   };
   if (typeof window.openFullProfile === "function") {
@@ -3230,7 +3377,7 @@ async function approve(id, btn) {
     console.error("Approve failed:", err);
     notify("Approve failed: " + err.message);
     btn.disabled = false;
-    btn.textContent = "✓ Approve";
+    btn.innerHTML = `${ico("check", { size: 14 })} Approve`;
   }
 }
 
@@ -3471,7 +3618,7 @@ function openAdminProjectPicker() {
       const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
       const leader = team.find((m) => m.leader) || team[0] || {};
       return `<button type="button" class="admin-picker-row" data-idx="${i}">
-        <span class="admin-picker-av" style="background:var(--gradient-2)">${esc(p.icon || "🎓")}</span>
+        ${projIconHtml(p.category, "admin-picker-av")}
         <span class="admin-picker-meta">
           <span class="admin-picker-name">${esc(label(p))}</span>
           <span class="admin-picker-dept">${esc([p.category, leader.name].filter(Boolean).join(" · "))}</span>
@@ -3496,6 +3643,363 @@ function openAdminProjectPicker() {
 }
 
 
+/* ════════════════════════════════════════════
+   § 6b — GRADUATION-PROJECT SELF SERVICE
+
+   Only reachable while settings/site.autoApprove is on. With it off, a
+   graduation project is the admin's to create and this whole section stays
+   dark — /api/projects/create and /api/projects/[id]/join both answer 403,
+   and nothing below is ever drawn.
+
+   The shape of it comes from what actually goes wrong when four people
+   graduate together: the first one adds the project, and the other three
+   have no idea it exists. So "join the one that's already there" is the
+   FIRST option, not a fallback — and even the create form keeps watching the
+   name field for a project that already matches, because the person who
+   missed it in the search is exactly the person about to type its name.
+════════════════════════════════════════════ */
+
+const CAMPUS_WORD = { male: "Boys", female: "Girls" };
+
+/** The cohort a self-service action is scoped to. `rec` is the student's own
+ *  record in any of the shapes this site passes around — the signed-in user's
+ *  myProfile (`claimKey`), a shard card (`_key`), or an enriched one (`id`). */
+function selfCohort(rec) {
+  const r = rec || myProfile || {};
+  return {
+    studentId: r._key || r.claimKey || r.id || "",
+    name: r.name || "",
+    gender: r.gender || "",
+    department: r.department || "",
+    classYear: String(r.classYear || ""),
+  };
+}
+
+function cohortIsComplete(c) {
+  return !!(c && c.studentId && c.gender && c.department && c.classYear);
+}
+
+function cohortLabel(c) {
+  return [CAMPUS_WORD[c.gender] || c.gender, deptName(c.department) || c.department, `class of ${c.classYear}`]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** Every published project in this exact cohort — the only ones a student may
+ *  join (Faculty-scope-spec.md §5; /api/projects/[id]/join re-checks it). */
+function cohortProjects(c) {
+  const all = Array.isArray(window.GRADUATION_PROJECTS) ? window.GRADUATION_PROJECTS : [];
+  return all.filter((p) =>
+    p &&
+    p.gender === c.gender &&
+    String(p.department || "") === String(c.department) &&
+    String(p.classYear || "") === String(c.classYear)
+  );
+}
+
+function projectTeamOf(p) {
+  return Array.isArray(p.team) ? p.team : Object.values((p && p.team) || {});
+}
+
+/* ── Name matching ───────────────────────────────────────────────────────
+ *
+ * Two people naming the same project rarely type the same string: "Smart
+ * Irrigation System" vs "smart irrigation using IoT". A plain substring test
+ * misses both directions of that, which is precisely the near-miss this is
+ * here to catch, so the comparison is token-based and ignores the words that
+ * carry no information in a project title.
+ *
+ * Unicode-aware (\p{L}) rather than [a-z0-9]: half these titles are Arabic,
+ * and stripping non-ASCII would reduce them to the empty string — every
+ * Arabic-named project would then look identical to every other. */
+const NAME_STOPWORDS = new Set([
+  "a", "an", "the", "of", "for", "and", "with", "using", "based", "via", "on", "in", "to",
+  "system", "project", "graduation", "design", "smart", "new",
+  "نظام", "مشروع", "تخرج", "باستخدام", "على", "في", "من",
+]);
+
+function normProjectName(s) {
+  return String(s || "")
+    .toLowerCase()
+    .replace(/[ً-ْـ]/g, "") // Arabic tashkeel + tatweel
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function nameTokens(s) {
+  return normProjectName(s).split(" ").filter((w) => w.length > 1 && !NAME_STOPWORDS.has(w));
+}
+
+/** 0 → nothing alike, 1 → the same name. Threshold for "warn about this" is
+ *  0.5, chosen so two shared meaningful words out of three or four match. */
+function nameSimilarity(a, b) {
+  const na = normProjectName(a);
+  const nb = normProjectName(b);
+  if (!na || !nb) return 0;
+  if (na === nb) return 1;
+  if (na.includes(nb) || nb.includes(na)) return 0.9;
+  const ta = nameTokens(a);
+  const tb = nameTokens(b);
+  if (!ta.length || !tb.length) return 0;
+  let hits = 0;
+  ta.forEach((t) => {
+    if (tb.some((x) => x === t || x.startsWith(t) || t.startsWith(x))) hits++;
+  });
+  return hits / Math.max(ta.length, tb.length);
+}
+
+/** Cohort projects whose name looks like `typed`, best first, same category
+ *  promoted. Returns [] below three characters — one letter matches half the
+ *  yearbook and the suggestion strip would just flicker. */
+function similarCohortProjects(typed, c, { category = "", limit = 4 } = {}) {
+  const q = String(typed || "").trim();
+  if (normProjectName(q).length < 3) return [];
+  return cohortProjects(c)
+    .map((p) => ({ p, score: nameSimilarity(q, p.name) }))
+    .filter((x) => x.score >= 0.5)
+    .sort((a, b) => {
+      const catA = category && dedupeKey(a.p.category || "") === dedupeKey(category) ? 1 : 0;
+      const catB = category && dedupeKey(b.p.category || "") === dedupeKey(category) ? 1 : 0;
+      return catB - catA || b.score - a.score;
+    })
+    .slice(0, limit)
+    .map((x) => x.p);
+}
+
+/** One project row, shared by the join list and the duplicate-name strip. */
+function gpProjectRowHtml(p, idx) {
+  const team = projectTeamOf(p);
+  const leader = team.find((m) => m.leader) || team[0] || {};
+  const others = team.length > 1 ? ` +${team.length - 1}` : "";
+  const meta = [p.category, leader.name ? `${leader.name}${others}` : `${team.length} member${team.length === 1 ? "" : "s"}`]
+    .filter(Boolean)
+    .join(" · ");
+  return `<button type="button" class="admin-picker-row gp-row" data-i="${idx}">
+    ${projIconHtml(p.category, "admin-picker-av gp-row-av")}
+    <span class="admin-picker-meta">
+      <span class="admin-picker-name">${esc(p.name || "Untitled project")}</span>
+      <span class="admin-picker-dept">${esc(meta)}</span>
+    </span>
+  </button>`;
+}
+
+/**
+ * Add the signed-in student to an existing project. The request carries the
+ * project id and nothing else — who is joining comes from the verified token
+ * server-side, so there is no field here to get wrong or to forge.
+ */
+async function joinProject(projectId) {
+  const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/join`, {
+    method: "POST",
+    headers: await apiAuthHeaders(),
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json || !json.success) {
+    throw new Error((json && json.error) || `Couldn't join the project (${res.status})`);
+  }
+  window.__myProjectId = projectId;
+  // `fresh` when the route republished the cohort inline: the manifest is
+  // cached for 60s, so without it the refetch would hand back the pre-join
+  // shard — the exact one that doesn't list this student yet.
+  if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: !!json.published });
+  return json;
+}
+window.joinProject = joinProject;
+
+/**
+ * The fork in the road, shown once a student has a live card and no project:
+ * join the one their team already added, or start a new one.
+ *
+ * Opened from two places — straight after a first registration (the moment
+ * they are already thinking about it) and from the profile's own project tab
+ * (for everyone who skipped it then).
+ */
+function openGpChooser(opts = {}) {
+  if (!currentUser) return;
+  if (!window.__autoApprove) return; // projects are the admin's while the queue is on
+  const c = selfCohort(opts.student);
+  if (!cohortIsComplete(c)) return;
+
+  let overlay = document.getElementById("gpChooser");
+  if (overlay) overlay.remove();
+  overlay = document.createElement("div");
+  overlay.id = "gpChooser";
+  overlay.className = "admin-picker-overlay";
+  overlay.innerHTML = `
+    <div class="admin-picker glass-panel gp-chooser" role="dialog" aria-modal="true" aria-label="Add your graduation project">
+      <div class="admin-picker-head">
+        <h3>Your graduation project</h3>
+        <button type="button" class="admin-picker-close" aria-label="Close">&times;</button>
+      </div>
+      <div class="gp-body">
+        <p class="gp-scope">${esc(cohortLabel(c))}</p>
+        <div class="gp-modes">
+          <button type="button" class="gp-mode" data-mode="join">
+            <span class="gp-mode-icon">${ico("users", { size: 26 })}</span>
+            <span class="gp-mode-title">Add me to an existing project</span>
+            <span class="gp-mode-sub">Someone on your team already added it.</span>
+          </button>
+          <button type="button" class="gp-mode" data-mode="create">
+            <span class="gp-mode-icon">${ico("sparkle", { size: 26 })}</span>
+            <span class="gp-mode-title">Create a new project</span>
+            <span class="gp-mode-sub">Nobody has added it yet — you're first.</span>
+          </button>
+        </div>
+        <div class="gp-join" hidden>
+          <input type="search" class="field-input gp-search" placeholder="Search your cohort's projects…" autocomplete="off" />
+          <div class="gp-results admin-picker-list"></div>
+        </div>
+      </div>
+      <div class="gp-actions" hidden>
+        <button type="button" class="btn-secondary gp-back">Back</button>
+        <button type="button" class="btn-primary gp-confirm" disabled>Add me to this project</button>
+      </div>
+      <p class="gp-status" hidden></p>
+    </div>`;
+  document.body.appendChild(overlay);
+
+  const modesEl = overlay.querySelector(".gp-modes");
+  const joinEl = overlay.querySelector(".gp-join");
+  const searchEl = overlay.querySelector(".gp-search");
+  const resultsEl = overlay.querySelector(".gp-results");
+  const actionsEl = overlay.querySelector(".gp-actions");
+  const confirmEl = overlay.querySelector(".gp-confirm");
+  const statusEl = overlay.querySelector(".gp-status");
+
+  let rows = [];
+  let picked = null;
+
+  const setStatus = (msg, isError) => {
+    statusEl.hidden = !msg;
+    statusEl.textContent = msg || "";
+    statusEl.className = "gp-status" + (isError ? " is-error" : "");
+  };
+
+  // Back-button support, same contract as the project editor: opening pushes
+  // an entry so the phone's Back closes the dialog instead of leaving the site.
+  //
+  // `keepEntry` is for the hand-off to the project editor. Stepping the entry
+  // off here and letting the editor push its own does NOT work: history.back()
+  // is queued, the editor's synchronous pushState lands first, and the queued
+  // pop then closes the editor the instant it opened. So the entry is left
+  // standing, relabelled, and the editor adopts it (opts.historyOwned).
+  let _closed = false;
+  history.pushState({ gpChooser: true }, "", location.href);
+  const onPop = () => close(true);
+  window.addEventListener("popstate", onPop);
+  const onKey = (e) => { if (e.key === "Escape") close(); };
+  document.addEventListener("keydown", onKey);
+  function close(fromPop = false, keepEntry = false) {
+    if (_closed) return;
+    _closed = true;
+    window.removeEventListener("popstate", onPop);
+    document.removeEventListener("keydown", onKey);
+    overlay.remove();
+    if (!fromPop && !keepEntry && history.state && history.state.gpChooser) history.back();
+  }
+
+  const renderResults = (q = "") => {
+    const all = cohortProjects(c);
+    const nq = normProjectName(q);
+    rows = nq
+      ? all
+          .map((p) => ({ p, score: Math.max(nameSimilarity(q, p.name), normProjectName(p.name).includes(nq) ? 0.8 : 0) }))
+          .filter((x) => x.score > 0)
+          .sort((a, b) => b.score - a.score)
+          .map((x) => x.p)
+      : all;
+    picked = null;
+    confirmEl.disabled = true;
+    confirmEl.textContent = "Add me to this project";
+    resultsEl.innerHTML =
+      rows.map(gpProjectRowHtml).join("") ||
+      `<p class="admin-picker-empty">${
+        !all.length
+          ? "No project has been added for your cohort yet — create the first one."
+          : `Nothing matches “${esc(String(q).trim())}”. If it isn't here, create it.`
+      }</p>`;
+    resultsEl.querySelectorAll(".gp-row").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        resultsEl.querySelectorAll(".gp-row").forEach((b) => b.classList.remove("is-picked"));
+        btn.classList.add("is-picked");
+        picked = rows[+btn.dataset.i];
+        confirmEl.disabled = false;
+        confirmEl.textContent = `Add me to “${picked.name || "this project"}”`;
+        setStatus("");
+      });
+    });
+  };
+
+  overlay.querySelectorAll(".gp-mode").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      if (btn.dataset.mode === "create") {
+        // Hand the pushed history entry over to the editor (see close()).
+        try { history.replaceState({ projectEditor: true }, "", location.href); } catch (_) {}
+        close(false, true);
+        openProjectEditor(
+          {
+            gender: c.gender,
+            department: c.department,
+            classYear: c.classYear,
+            team: [{ name: c.name, leader: true, studentId: c.studentId, uid: currentUser.uid }],
+          },
+          { isNew: true, selfServe: true, cohort: c, historyOwned: true }
+        );
+        return;
+      }
+      modesEl.hidden = true;
+      joinEl.hidden = false;
+      actionsEl.hidden = false;
+      renderResults("");
+      setTimeout(() => searchEl.focus(), 50);
+    });
+  });
+
+  overlay.querySelector(".gp-back").addEventListener("click", () => {
+    modesEl.hidden = false;
+    joinEl.hidden = true;
+    actionsEl.hidden = true;
+    setStatus("");
+  });
+
+  searchEl.addEventListener("input", () => renderResults(searchEl.value));
+
+  confirmEl.addEventListener("click", async () => {
+    if (!picked) return;
+    confirmEl.disabled = true;
+    setStatus("Adding you to the team…");
+    try {
+      await joinProject(picked._key || picked.id);
+      setStatus("Done — you're on the team ✓");
+      notify(`You're on “${picked.name}”. You can edit it from your profile.`);
+      setTimeout(() => {
+        close();
+        // Redraw whatever is already on screen: the profile that sent us here
+        // was rendered before this membership existed.
+        if (typeof window.refreshOpenProfileAuth === "function") window.refreshOpenProfileAuth();
+        if (typeof window.refreshOpenProjectAuth === "function") window.refreshOpenProjectAuth();
+      }, 700);
+    } catch (e) {
+      confirmEl.disabled = false;
+      setStatus(e.message || "Couldn't join the project.", true);
+    }
+  });
+
+  overlay.querySelector(".admin-picker-close").addEventListener("click", () => close());
+  overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+
+  // The list is drawn from the shards this tab loaded, which may predate a
+  // teammate's project by minutes. Refresh in the background and redraw if
+  // the join view is open by the time it lands.
+  if (typeof window.fetchFirebaseData === "function") {
+    Promise.resolve(window.fetchFirebaseData({ fresh: true })).then(() => {
+      if (!_closed && !joinEl.hidden) renderResults(searchEl.value);
+    }).catch(() => {});
+  }
+}
+window.openGpChooser = openGpChooser;
+
 /**
  * Collaborative graduation-project editor. Opened from the profile's project
  * tab by any team member (shared ownership). Lets them edit the category,
@@ -3506,9 +4010,14 @@ function openAdminProjectPicker() {
 function openProjectEditor(project, opts = {}) {
   if (!currentUser) return;
   const isNew = !!opts.isNew || !project || !project._key;
-  // Creating a project is admin-only (the rules enforce it too); members may
-  // only edit projects they're already on.
-  if (isNew && !isAdmin) return;
+  // Who may create a project at all:
+  //   • the admin, always;
+  //   • a student, only through the self-service flow and only while
+  //     settings/site.autoApprove is on — /api/projects/create re-checks both,
+  //     so this is about not drawing a form whose save would 403.
+  // Editing is unchanged: members edit the projects they are already on.
+  const selfServe = !!opts.selfServe && !isAdmin;
+  if (isNew && !isAdmin && !(opts.selfServe && window.__autoApprove)) return;
   project = project || {};
   const norm = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
   // Working copy of the team. Each member carries the explicit yearbook links
@@ -3582,6 +4091,11 @@ function openProjectEditor(project, opts = {}) {
       <div class="proj-editor-body">
         <label class="field-label">Project name</label>
         <input type="text" class="field-input pe-name" value="${esc(project.name || project.title || "")}" placeholder="e.g. Autonomous Delivery Robot" />
+        <!-- Live duplicate check on the name (isNew only). The person most
+             likely to create a second copy of a project is the one who just
+             failed to find the first in the search — so the name field keeps
+             looking on their behalf while they type. -->
+        <div class="pe-similar" hidden></div>
 
         <label class="field-label">Category</label>
         <select id="peCategorySel" class="field-input pe-category" data-other="peCategoryOther"></select>
@@ -3611,14 +4125,20 @@ function openProjectEditor(project, opts = {}) {
 
         <label class="field-label">Description <span class="field-hint" style="display:inline; margin-left:5px;">(Markdown supported)</span></label>
         <textarea class="field-input pe-desc" rows="6" placeholder="What does the project do?&#10;&#10;Supports **bold**, *italic*, # headings, - lists, \`code\`, and [links](url)">${esc(project.description || "")}</textarea>
-        <p class="field-hint">✎ You can use Markdown: <code>**bold**</code>, <code>*italic*</code>, <code># heading</code>, <code>- list</code>, <code>\`code\`</code>, <code>[text](url)</code></p>
+        <p class="field-hint">You can use Markdown: <code>**bold**</code>, <code>*italic*</code>, <code># heading</code>, <code>- list</code>, <code>\`code\`</code>, <code>[text](url)</code></p>
 
         <!-- The project's own scope. University and Faculty are gone
              (Faculty-scope-spec.md §1: the university is a constant and the
              faculty is derived from the campus). These three fields are not
              decoration — they are what the member picker below filters
              against (§5), and what buckets the project's R2 shard. -->
-        <div class="pe-grid pe-grid-scope">
+        <!-- A self-service project inherits its creator's cohort and cannot be
+             filed anywhere else (/api/projects/create overwrites these three
+             from the caller's own card whatever the request says), so the
+             student is shown the scope instead of being asked for it. The
+             selects stay in the DOM, hidden: they are what the save reads. -->
+        ${selfServe ? `<p class="pe-scope-fixed">This project is filed under your cohort — <strong>${esc(cohortLabel(opts.cohort || selfCohort()))}</strong>.</p>` : ""}
+        <div class="pe-grid pe-grid-scope"${selfServe ? " hidden" : ""}>
           <div>
             <label class="field-label">Campus <span class="required" aria-hidden="true">*</span></label>
             <select id="peGenderSel" class="field-input pe-gender">
@@ -3645,7 +4165,12 @@ function openProjectEditor(project, opts = {}) {
         <input type="url" class="field-input pe-repo" value="${esc(project.repo || "")}" placeholder="https://github.com/…" />
 
         ${window.Thesis ? window.Thesis.nudgeHtml(project) : ""}
-        ${window.Thesis ? window.Thesis.renderSection(project, { isAdmin }) : ""}
+        <!-- Uploading a document needs a project id to attach it to, which a
+             project being created for the first time does not have yet. The
+             admin's own add flow has always shown the empty drop zones here;
+             a student's first-ever project should not open on three upload
+             boxes it cannot use. Create it, then come back and add the book. -->
+        ${window.Thesis && !(selfServe && isNew) ? window.Thesis.renderSection(project, { isAdmin }) : ""}
 
         <label class="field-label" style="margin-top:0.6rem;">Team</label>
         <div class="pe-team"></div>
@@ -3660,7 +4185,7 @@ function openProjectEditor(project, opts = {}) {
       </div>
       <div class="proj-editor-actions">
         <button type="button" class="btn-secondary pe-cancel">Cancel</button>
-        <button type="button" class="btn-primary pe-save">${isNew ? "➕ Create project" : "💾 Save project"}</button>
+        <button type="button" class="btn-primary pe-save">${isNew ? `${ico("plus")} Create project` : `${ico("save")} Save project`}</button>
       </div>
       <div class="pe-status" style="display:none;"></div>
     </div>`;
@@ -3697,8 +4222,13 @@ function openProjectEditor(project, opts = {}) {
   // button (and the Backspace key) closes the editor instead of navigating
   // away from the page. close() tears down the overlay and, when the back
   // wasn't triggered by popstate itself, steps the pushed entry off the stack.
+  // `historyOwned` means an entry was already pushed for this editor by
+  // whoever opened it (the chooser's "create", or a previous editor swapping
+  // itself out). Pushing a second one there would leave a dead Back press
+  // behind — and, if the opener had stepped its own entry off first, the
+  // queued pop would close this editor the moment it appeared.
   let _closed = false;
-  history.pushState({ projectEditor: true }, "", location.href);
+  if (!opts.historyOwned) history.pushState({ projectEditor: true }, "", location.href);
   const onPop = () => { close(true); };
   window.addEventListener("popstate", onPop);
   const close = (fromPop = false) => {
@@ -3727,18 +4257,25 @@ function openProjectEditor(project, opts = {}) {
     return `<span class="admin-picker-av" style="background:${(rec && rec.color) || "var(--gradient-2)"}">${ini}</span>`;
   };
 
+  // On a self-service create, the student's own row has no Remove button: the
+  // server puts them back on the team regardless (they are the one creating
+  // it), so offering the control would only produce a save that quietly
+  // disagreed with the form.
+  const selfKey = selfServe && isNew ? (opts.cohort || selfCohort()).studentId : "";
+
   const renderTeam = () => {
     const byName = studentByName();
     teamEl.innerHTML = team.map((m, i) => {
       // Id first: display names are not unique (three Abdallahs in this faculty).
       const rec = (m.key && getStudents().find((s) => s._key === m.key)) || byName.get(norm(m.name));
       const off = scopeMismatch(m);
+      const isSelf = !!selfKey && m.key === selfKey;
       return `<div class="pe-member${off ? " is-off-scope" : ""}">
         ${avatarHtml(rec, m.name)}
-        <span class="pe-member-name">${esc(m.name)}</span>
+        <span class="pe-member-name">${esc(m.name)}${isSelf ? ` <span class="pe-member-you">you</span>` : ""}</span>
         ${off ? `<span class="pe-member-warn" title="Outside this project's scope — remove them or change the scope back">⚠ ${esc(off)}</span>` : ""}
         <label class="pe-leader"><input type="radio" name="peLeader" ${m.leader ? "checked" : ""} data-i="${i}"> Leader</label>
-        <button type="button" class="pe-remove" data-i="${i}" aria-label="Remove">✕</button>
+        ${isSelf ? "" : `<button type="button" class="pe-remove" data-i="${i}" aria-label="Remove">${ico("x", { size: 14 })}</button>`}
       </div>`;
     }).join("") || `<p class="admin-picker-empty">No members yet.</p>`;
     teamEl.querySelectorAll(".pe-remove").forEach((b) => b.addEventListener("click", () => {
@@ -3813,6 +4350,67 @@ function openProjectEditor(project, opts = {}) {
     scopeNoteEl.textContent = `Searching ${bits.join(" · ")} — ${candidatePool().length} student${candidatePool().length === 1 ? "" : "s"}.`;
   };
 
+  /* ── "This might already exist" ────────────────────────────────────────
+   *
+   * A team of four graduates together and one of them adds the project. The
+   * other three open this form, type the same title, and create three more
+   * copies of it — that is the actual failure this catches, and it catches it
+   * at the one moment the person is demonstrably thinking of the right name.
+   *
+   * Scoped to the same cohort as the picker below, because that is the only
+   * set a duplicate can meaningfully be in (and, for a student, the only set
+   * they are allowed to join). Suggestions are advice: nothing here blocks a
+   * save, since two teams may legitimately pick similar titles.
+   */
+  const similarEl = overlay.querySelector(".pe-similar");
+  const renderSimilar = () => {
+    if (!similarEl || !isNew) return;
+    const { gender, department, classYear } = currentScope();
+    if (!gender || !department || !classYear) { similarEl.hidden = true; return; }
+    const typed = (overlay.querySelector(".pe-name") || {}).value || "";
+    const matches = similarCohortProjects(typed, { gender, department, classYear }, {
+      category: readSelectWithOther("peCategorySel") || "",
+    });
+    if (!matches.length) { similarEl.hidden = true; similarEl.innerHTML = ""; return; }
+    similarEl.hidden = false;
+    similarEl.innerHTML = `
+      <p class="pe-similar-head">${matches.length === 1 ? "A project with a very similar name already exists in your cohort:" : "Projects with a similar name already exist in your cohort:"}</p>
+      <div class="pe-similar-list">${matches.map(gpProjectRowHtml).join("")}</div>
+      <p class="pe-similar-foot">${selfServe
+        ? "If one of these is yours, pick it — you'll be added to that team instead of starting a second copy."
+        : "Pick one to open it instead of creating a second copy."}</p>`;
+    similarEl.querySelectorAll(".gp-row").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const p = matches[+btn.dataset.i];
+        if (!p) return;
+        if (!selfServe) {
+          // Admin: this is a duplicate warning, not a join offer — swap the
+          // editor over to the project that already exists. close(true) tears
+          // down without stepping history, and the replacement adopts the
+          // entry this editor already owns.
+          close(true);
+          openProjectEditor(p, { historyOwned: true });
+          return;
+        }
+        btn.disabled = true;
+        statusEl.style.display = "";
+        statusEl.textContent = `Adding you to “${p.name}”…`;
+        try {
+          await joinProject(p._key || p.id);
+          statusEl.textContent = "Done — you're on the team ✓";
+          notify(`You're on “${p.name}”. You can edit it from your profile.`);
+          setTimeout(() => {
+            close();
+            if (typeof window.refreshOpenProfileAuth === "function") window.refreshOpenProfileAuth();
+          }, 700);
+        } catch (e) {
+          btn.disabled = false;
+          statusEl.textContent = e.message || "Couldn't join that project.";
+        }
+      });
+    });
+  };
+
   // A member who no longer matches the project's scope is FLAGGED, never
   // silently dropped (Faculty-scope-spec.md §4): editing a project's department
   // must not quietly delete people from its team.
@@ -3880,7 +4478,7 @@ function openProjectEditor(project, opts = {}) {
             ${i === 0 ? '<span class="pe-track-star" title="Primary track">★</span>' : ""}
             <span class="pe-track-name">${esc(t)}</span>
             ${i !== 0 ? `<button type="button" class="pe-track-makeprimary" data-i="${i}" title="Make primary">⤴</button>` : ""}
-            <button type="button" class="pe-track-remove" data-i="${i}" aria-label="Remove track">✕</button>
+            <button type="button" class="pe-track-remove" data-i="${i}" aria-label="Remove track">${ico("x", { size: 13 })}</button>
           </span>`
         ).join("")
       : `<span class="admin-picker-empty">No tracks yet — add at least one.</span>`;
@@ -4001,8 +4599,9 @@ function openProjectEditor(project, opts = {}) {
   enhanceSelectsIn(overlay);
 
   // The scope drives the picker, so every change to it re-scopes the pool, the
-  // notice and the out-of-scope flags on the team already listed.
-  const onScopeChange = () => { updateScopeNote(); renderTeam(); renderResults(searchEl.value); };
+  // notice and the out-of-scope flags on the team already listed — and the
+  // duplicate-name check, which only means anything within one cohort.
+  const onScopeChange = () => { updateScopeNote(); renderTeam(); renderResults(searchEl.value); renderSimilar(); };
   if (genderEl) genderEl.addEventListener("change", () => {
     // A campus that doesn't offer the selected department must not keep it
     // selected — fillDepartmentSelect drops it, which is exactly the prompt the
@@ -4015,6 +4614,23 @@ function openProjectEditor(project, opts = {}) {
     if (el) el.addEventListener(el.tagName === "SELECT" ? "change" : "input", onScopeChange);
   });
   updateScopeNote();
+
+  // Watch the name (and the category, which only re-ranks) for a project that
+  // already exists. Debounced so a fast typist runs the scan once, not once
+  // per keystroke.
+  if (isNew) {
+    const nameEl = overlay.querySelector(".pe-name");
+    let similarTimer = 0;
+    if (nameEl) {
+      nameEl.addEventListener("input", () => {
+        clearTimeout(similarTimer);
+        similarTimer = setTimeout(renderSimilar, 200);
+      });
+    }
+    const catSel = $("peCategorySel");
+    if (catSel) catSel.addEventListener("change", renderSimilar);
+    renderSimilar();
+  }
 
   renderTeam();
   searchEl.addEventListener("input", () => renderResults(searchEl.value));
@@ -4091,7 +4707,6 @@ function openProjectEditor(project, opts = {}) {
       description,
       repo,
       supervisor,
-      icon: project.icon || "",
       gender,
       department,
       classYear,
@@ -4138,11 +4753,23 @@ function openProjectEditor(project, opts = {}) {
       // identity at all). The server entry is strictly better on both counts.
 
       statusEl.textContent = isNew ? "Created ✓" : "Saved ✓";
-      // The API marked the cohort dirty; for an admin, flush it now so the
-      // project is on the grid as soon as the editor closes (same reasoning as
-      // the admin profile add — the cron publisher is once a day on Hobby).
-      const published = await publishNowScope({ gender, classYear, department });
+      // Both create and update now publish the cohort inline themselves and
+      // report it back, which is the only way a STUDENT's project ever
+      // reaches the grid — /api/admin/publish-now is admin-only, so the
+      // fallback below is a no-op for them by design. It stays for the admin
+      // because an older deploy of the route may not answer `published`.
+      const published = !!json.published || (await publishNowScope({ gender, classYear, department }));
       if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
+      // A student who just created their project should land looking at it
+      // with Edit unlocked, not at the empty tab they started from. Only for
+      // the creator: __myProjectId means "the project THIS account is on", and
+      // an admin filing someone else's project is not on it.
+      if (isNew && selfServe && json.projectId) {
+        window.__myProjectId = json.projectId;
+        if (typeof window.refreshOpenProfileAuth === "function") {
+          setTimeout(() => window.refreshOpenProfileAuth(), 700);
+        }
+      }
       setTimeout(close, 600);
     } catch (e) {
       statusEl.textContent = "Save failed: " + e.message;
@@ -4494,8 +5121,74 @@ function init() {
   const menuAdminEditBtn = $("menuAdminEditBtn");
   if (menuAdminEditBtn) menuAdminEditBtn.addEventListener("click", () => { closeUserMenu(); openAdminEditPicker(); });
 
+  wireAutoApproveToggle();
+
   initSubmissionForm();
   updateAuthUI();
+  // One request, once per page load, for the flag that decides which
+  // registration flow this site is running (see loadSiteSettings). Kicked off
+  // last so it never delays anything above it — every consumer reads
+  // window.__autoApprove at the moment it needs it, not at load.
+  loadSiteSettings();
+}
+
+/**
+ * The admin's auto-approve switch.
+ *
+ * Reads with a cache-buster: everyone else may see a 30-second-old value off
+ * the CDN, but the person holding the switch has to be looking at its real
+ * position. The write is /api/settings (admin-only, Admin SDK) — firestore.
+ * rules deny the document to every client, so there is exactly one way to
+ * move it.
+ */
+function wireAutoApproveToggle() {
+  const box = $("adminAutoApprove");
+  const note = $("adminAutoApproveNote");
+  if (!box) return;
+
+  const NOTE_ON =
+    "ON — a student's profile goes live the moment they save it, and they can add their own graduation project (join their team's, or create it).";
+  const NOTE_OFF =
+    "OFF — every new profile waits here for your approval, and graduation projects are added by you alone.";
+
+  const paint = (on, { busy = false, error = "" } = {}) => {
+    box.checked = !!on;
+    box.disabled = busy;
+    if (note) {
+      note.textContent = error || (busy ? "Saving…" : on ? NOTE_ON : NOTE_OFF);
+      note.classList.toggle("is-error", !!error);
+    }
+  };
+
+  paint(!!window.__autoApprove);
+  loadSiteSettings({ fresh: true }).then((on) => paint(on));
+
+  box.addEventListener("change", async () => {
+    if (!isAdmin) { paint(!!window.__autoApprove); return; }
+    const next = box.checked;
+    paint(next, { busy: true });
+    try {
+      const res = await fetch("/api/settings", {
+        method: "POST",
+        headers: await apiAuthHeaders(),
+        body: JSON.stringify({ autoApprove: next }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Couldn't save (${res.status})`);
+      // Re-read rather than trusting the echo, and refresh every derived bit
+      // of copy on the page with it.
+      const on = await loadSiteSettings({ fresh: true });
+      paint(on);
+      notify(on
+        ? "Auto-approve is ON — new profiles publish themselves."
+        : "Auto-approve is OFF — new profiles wait for your approval.");
+    } catch (e) {
+      // Snap back to what the server actually holds; a switch that stays
+      // where the user put it while the value didn't move is a lie.
+      const on = await loadSiteSettings({ fresh: true });
+      paint(on, { error: e.message || "Couldn't change the setting." });
+    }
+  });
 }
 
 if (document.readyState === "loading") {

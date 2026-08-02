@@ -53,7 +53,7 @@ export interface Student {
   claimed: boolean;
   // Denormalized card-level view of the ONE project this student is on —
   // kept in sync by the team-membership API route (server-side, Admin SDK)
-  // whenever a project's team or name/category/icon changes. This is what
+  // whenever a project's team, name or category changes. This is what
   // lets a profile page render its "Graduation project" tab off the SAME
   // Firestore read that fetched the student doc, rather than a second query
   // — the acceptance checklist (Rewrite-architecture-plan.md §10) requires
@@ -62,7 +62,6 @@ export interface Student {
     id: string;
     name: string;
     category: string;
-    icon?: string;
   };
   createdAt: number; // epoch ms
   updatedAt: number;
@@ -106,7 +105,6 @@ export interface Project {
   name: string;
   slug: string;
   category: string;
-  icon?: string;
   gender: Gender;
   classYear: string;
   department: string; // Department.id, FK
@@ -158,6 +156,28 @@ export interface Pending {
   updatedAt: number;
 }
 
+/**
+ * settings/site — the one document that decides how a student's own
+ * submission is handled. Server-written only (Admin SDK, /api/settings);
+ * firestore.rules denies clients both read and write, so the public copy
+ * travels over the cached GET on that route instead.
+ *
+ * `autoApprove: false` is the shipped behaviour and the default EVERY read
+ * falls back to, including a failed one: a submission that sits in the review
+ * queue when it didn't have to is an inconvenience, whereas an unreviewed
+ * profile published because a Firestore read blipped is not recoverable by
+ * the admin noticing later.
+ */
+export interface SiteSettings {
+  // ON  — a student's own profile goes live the moment they save it, and they
+  //       may create their own graduation project or join one in their cohort.
+  // OFF — every profile waits in `pending` for the admin, and projects are
+  //       created by the admin alone (the behaviour this site shipped with).
+  autoApprove: boolean;
+  updatedAt: number;
+  updatedByUid?: string;
+}
+
 export type ProjectAuditAction =
   | "create"
   | "edit"
@@ -205,4 +225,5 @@ export const COLLECTIONS = {
   profiles: "profiles",
   pending: "pending",
   projectAudit: "projectAudit",
+  settings: "settings",
 } as const;

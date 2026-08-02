@@ -154,7 +154,7 @@
         <!-- ===== MODE: HOME (landing / introduction) ===== -->
         <div id="mode-home" style="display:none;">
             <section class="home-hero">
-                <span class="home-badge">🎓 Graduation Yearbook Platform</span>
+                <span class="home-badge"><svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12.2V17c0 1.1 2.7 2.5 6 2.5s6-1.4 6-2.5v-4.8"/><path d="M22 10v5"/></svg> Graduation Yearbook Platform</span>
                 <h1 class="home-title">Al-Azhar Engineering<span class="home-title-accent">, class by class</span></h1>
                 <p class="home-tagline">
                     A permanent record of the students and graduates of the Faculty of
@@ -192,17 +192,17 @@
                 <h2 class="home-section-title">What you can do here</h2>
                 <div class="home-feature-grid">
                     <article class="home-feature">
-                        <div class="home-feature-icon">👤</div>
+                        <div class="home-feature-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
                         <h3>Your profile</h3>
                         <p>Sign in with Google and create a profile with your photo, tracks, skills and social links — yours to edit for as long as the site exists, not just the year you graduate.</p>
                     </article>
                     <article class="home-feature">
-                        <div class="home-feature-icon">📷</div>
+                        <div class="home-feature-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div>
                         <h3>Class Yearbook</h3>
                         <p>Browse students and graduates by department, class year, university and gender — every department across the Faculty of Engineering, not just one.</p>
                     </article>
                     <article class="home-feature">
-                        <div class="home-feature-icon">🚀</div>
+                        <div class="home-feature-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12.2V17c0 1.1 2.7 2.5 6 2.5s6-1.4 6-2.5v-4.8"/><path d="M22 10v5"/></svg></div>
                         <h3>Graduation Projects</h3>
                         <p>Publish your graduation project and team, with its thesis book, so the next cohort and recruiters can discover what you built — from any department.</p>
                     </article>
@@ -216,7 +216,11 @@
                 <div class="home-step-row">
                     <div class="home-step"><span class="home-step-n">1</span><p>Sign in with your Google account.</p></div>
                     <div class="home-step"><span class="home-step-n">2</span><p>Create your profile — or claim the one already there, if your class has been added.</p></div>
-                    <div class="home-step"><span class="home-step-n">3</span><p>An admin approves it once — then you're live.</p></div>
+                    <!-- Step 3 changes with settings/site.autoApprove — portal.js
+                         rewrites it (applyApprovalCopy). The markup carries the
+                         approval wording because that is the fail-closed default
+                         the whole system falls back to. -->
+                    <div class="home-step"><span class="home-step-n">3</span><p id="homeStep3">An admin approves it once — then you're live.</p></div>
                     <div class="home-step"><span class="home-step-n">4</span><p>Edit anytime; changes appear instantly.</p></div>
                 </div>
             </section>
@@ -249,7 +253,7 @@
                      Built/managed by buildFilterPanel() in script.js. -->
                 <div class="yearbook-search-row">
                     <div class="yearbook-search-wrapper">
-                        <span class="search-icon" aria-hidden="true">🔍</span>
+                        <span class="search-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7.5"/><line x1="21" y1="21" x2="16.7" y2="16.7"/></svg></span>
                         <input
                             type="search"
                             id="yearbookSearch"
@@ -363,7 +367,7 @@
                      Class / Track. Managed by buildProjectFilterPanel() in script.js. -->
                 <div class="yearbook-search-row">
                     <div class="yearbook-search-wrapper">
-                        <span class="search-icon" aria-hidden="true">🔍</span>
+                        <span class="search-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="11" cy="11" r="7.5"/><line x1="21" y1="21" x2="16.7" y2="16.7"/></svg></span>
                         <!-- The placeholder is kept short on purpose: a placeholder gets
                              no ellipsis, so the previous wording was simply cut mid-word
                              ("…studen") on every phone. The full phrasing lives on
@@ -422,13 +426,13 @@
             </button>
             <div class="portal-header">
                 <h2 class="portal-title" id="portalSubmitTitle">Create your profile</h2>
-                <p class="portal-subtitle" id="portalSubmitSubtitle">Fill in your details — your card goes live once an admin approves it ✅</p>
+                <p class="portal-subtitle" id="portalSubmitSubtitle">Fill in your details — your card goes live once an admin approves it</p>
                 <span class="profile-status-badge" id="profileStatusBadge" style="display:none;"></span>
             </div>
 
             <!-- Login gate (shown when signed out) -->
             <div id="submitLoginGate" class="glass-panel portal-gate">
-                <div class="gate-icon">🔒</div>
+                <div class="gate-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
                 <h3>Sign in first</h3>
                 <p>You need to sign in with your Google account before you can submit your data.</p>
                 <button id="gateLoginBtn" type="button" class="btn-primary portal-google-btn">
@@ -451,7 +455,7 @@
                         <h3 class="pv-name" id="pvName"></h3>
                         <p class="pv-meta" id="pvMeta"></p>
                     </div>
-                    <button type="button" class="btn-primary pv-edit-btn" id="pvEditBtn">✎ Edit profile</button>
+                    <button type="button" class="btn-primary pv-edit-btn" id="pvEditBtn"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Edit profile</button>
                 </div>
                 <div class="pv-section" id="pvTracksWrap"><span class="pv-label">Tracks</span><div class="chip-container" id="pvTracks"></div></div>
                 <div class="pv-section" id="pvSkillsWrap"><span class="pv-label">Skills</span><div class="chip-container" id="pvSkills"></div></div>
@@ -473,9 +477,9 @@
                     <div class="type-toggle-container" style="display:none;">
                         <div class="type-toggle">
                             <input type="radio" id="typeStudent" name="submissionType" value="student" checked>
-                            <label for="typeStudent">👤 Student</label>
+                            <label for="typeStudent"><svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> Student</label>
                             <input type="radio" id="typeProject" name="submissionType" value="project">
-                            <label for="typeProject">🚀 Project Team</label>
+                            <label for="typeProject"><svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12.2V17c0 1.1 2.7 2.5 6 2.5s6-1.4 6-2.5v-4.8"/><path d="M22 10v5"/></svg> Project Team</label>
                             <div class="toggle-slider"></div>
                         </div>
                     </div>
@@ -505,7 +509,7 @@
                         <div class="field-group">
                             <label for="inputName" class="field-label">Full Name <span class="required">*</span></label>
                             <input type="text" id="inputName" class="field-input" placeholder="e.g. Abdallah Shehawey" autocomplete="name" />
-                            <span class="field-hint">✎ Example: <em>Abdallah Shehawey</em> — as it should appear on the yearbook</span>
+                            <span class="field-hint">Example: <em>Abdallah Shehawey</em> — as it should appear on the yearbook</span>
                         </div>
 
                         <!-- Admin-only: the student's Gmail. Storing it lets the
@@ -569,7 +573,7 @@
                             <label class="field-label">Photo <span class="field-hint" style="display:inline; margin-left:5px;">(Optional)</span></label>
                             <div id="dropZone" class="drop-zone" role="button" tabindex="0" aria-label="Upload photo — click or drag and drop">
                                 <div class="drop-zone-idle" id="dropIdle">
-                                    <div class="drop-icon">📷</div>
+                                    <div class="drop-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="M21 15.5l-4.4-4.4L5 21"/></svg></div>
                                     <p class="drop-main">Drag &amp; Drop your photo here</p>
                                     <p class="drop-sub">or click to browse</p>
                                     <p class="drop-formats">JPG · JPEG · PNG · WEBP — max 5 MB</p>
@@ -578,7 +582,7 @@
                                     <img id="photoPreview" src="" alt="Preview" />
                                     <div class="preview-info">
                                         <span id="photoFileName" class="preview-filename"></span>
-                                        <button type="button" id="btnRemovePhoto" class="btn-remove" aria-label="Remove photo">✕ Remove</button>
+                                        <button type="button" id="btnRemovePhoto" class="btn-remove" aria-label="Remove photo"><svg class="ui-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg> Remove</button>
                                     </div>
                                 </div>
                             </div>
@@ -610,7 +614,7 @@
                                 </div>
                             </div>
                             <div id="trackChips" class="chip-container" aria-label="Selected tracks"></div>
-                            <span class="field-hint">✎ Pick from the list or add your own (e.g. <em>Cybersecurity</em>)</span>
+                            <span class="field-hint">Pick from the list or add your own (e.g. <em>Cybersecurity</em>)</span>
                         </div>
 
                         <div class="field-group">
@@ -634,7 +638,7 @@
                                 </div>
                             </div>
                             <div id="skillChips" class="chip-container" aria-label="Selected skills"></div>
-                            <span class="field-hint">✎ e.g. <em>C/C++, Python, Verilog, PCB Design, Linux</em></span>
+                            <span class="field-hint">e.g. <em>C/C++, Python, Verilog, PCB Design, Linux</em></span>
                         </div>
                         </div><!-- /Specialization card -->
 
@@ -651,7 +655,7 @@
                         <div class="field-group">
                             <label for="inputWhatsapp" class="field-label">WhatsApp</label>
                             <input type="tel" id="inputWhatsapp" class="field-input" placeholder="+2010XXXXXXXX" />
-                            <span class="field-hint">✎ Example: <em>+201501899476</em> — include country code</span>
+                            <span class="field-hint">Example: <em>+201501899476</em> — include country code</span>
                         </div>
                         <div class="field-group">
                             <label for="inputFacebook" class="field-label">Facebook</label>
@@ -699,7 +703,7 @@
                         <div class="field-group">
                             <label for="inputProjectName" class="field-label">Project Name <span class="required">*</span></label>
                             <input type="text" id="inputProjectName" class="field-input" placeholder="e.g. Autonomous Delivery Robot" />
-                            <span class="field-hint">✎ This is the project's title on its card and in its link — e.g. <em>/project/autonomous-delivery-robot</em></span>
+                            <span class="field-hint">This is the project's title on its card and in its link — e.g. <em>/project/autonomous-delivery-robot</em></span>
                         </div>
                         <div class="field-group">
                             <label for="inputCategory" class="field-label">Project Category <span class="required">*</span></label>
@@ -712,11 +716,10 @@
                             </select>
                             <input type="text" id="inputCategoryOther" class="field-input hidden" style="margin-top: 0.5rem;" placeholder="Type custom track (only one)..." />
                         </div>
-                        <div class="field-group">
-                            <label for="inputIcon" class="field-label">Project Icon (Emoji) <span class="required">*</span></label>
-                            <input type="text" id="inputIcon" class="field-input" placeholder="e.g. 📡, 🤖, 💻" />
-                            <span class="field-hint">✎ Example: <em>📡</em></span>
-                        </div>
+                        <!-- The "Project Icon (Emoji)" field lived here. A project's
+                             icon is now derived from its CATEGORY (script.js
+                             categoryIcon), so every project in a field wears the
+                             same mark and nobody has to invent one. -->
                         <div class="divider"><span>Team Members</span></div>
                         <div id="teamMembersList" class="team-list"></div>
                         <button type="button" id="btnAddMember" class="btn-secondary">+ Add Team Member</button>
@@ -732,12 +735,12 @@
                     <div id="uploadProgress" class="upload-progress hidden" style="margin-top: 1.5rem;">
                         <div class="upload-steps">
                             <div class="upload-step" id="step-photo">
-                                <span class="step-icon">📷</span>
+                                <span class="step-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>
                                 <span class="step-label">Uploading photo…</span>
                                 <span class="step-status" id="stepPhotoStatus"></span>
                             </div>
                             <div class="upload-step" id="step-code">
-                                <span class="step-icon">💾</span>
+                                <span class="step-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="20 6 9 17 4 12"/></svg></span>
                                 <span class="step-label">Submitting…</span>
                                 <span class="step-status" id="stepCodeStatus"></span>
                             </div>
@@ -748,7 +751,7 @@
                     </div>
 
                     <div id="firebaseSuccess" class="firebase-success hidden" style="margin-top: 1.5rem;">
-                        <div class="fs-icon">🎉</div>
+                        <div class="fs-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg></div>
                         <h3 class="fs-title">Submitted! It will appear once an admin approves it.</h3>
                     </div>
                 </form>
@@ -756,7 +759,7 @@
 
             <!-- Projects this signed-in user is a member of (filled by portal.js) -->
             <div id="myProjectsWrap" class="glass-panel" style="display:none; margin-top:1.5rem;">
-                <h3 class="my-projects-title">🚀 Projects you're part of</h3>
+                <h3 class="my-projects-title"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12.2V17c0 1.1 2.7 2.5 6 2.5s6-1.4 6-2.5v-4.8"/><path d="M22 10v5"/></svg> Projects you're part of</h3>
                 <div id="myProjectsList" class="my-projects-list"></div>
             </div>
         </div>
@@ -773,7 +776,7 @@
             </div>
 
             <div id="adminLoginGate" class="glass-panel portal-gate">
-                <div class="gate-icon">🛡️</div>
+                <div class="gate-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9.5 12.2l1.8 1.8 3.4-3.5"/></svg></div>
                 <h3>Admin only</h3>
                 <p id="adminGateMsg">Sign in with the administrator account to review submissions.</p>
                 <button id="adminGateLoginBtn" type="button" class="btn-primary portal-google-btn">
@@ -783,22 +786,34 @@
 
             <div id="adminPanel" style="display: none;">
                 <div class="admin-toolbar">
-                    <button id="adminAddBtn" type="button" class="btn-primary admin-add">➕ Add a student directly</button>
-                    <button id="adminAddProjBtn" type="button" class="btn-primary admin-add">➕ Add a graduation project</button>
+                    <button id="adminAddBtn" type="button" class="btn-primary admin-add"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add a student directly</button>
+                    <button id="adminAddProjBtn" type="button" class="btn-primary admin-add"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Add a graduation project</button>
                     <button id="adminRefreshBtn" type="button" class="btn-secondary admin-refresh">↻ Refresh</button>
                     <!-- Rewrite-architecture-plan.md §5.5: approving only marks the
                          cohort dirty; the public grid is a static R2 projection that
                          a publisher run rebuilds. Vercel Hobby caps its own cron at
                          once a DAY (see app/api/cron/publish), so without this button
                          an approved student could sit invisible for 24 hours. -->
-                    <button id="adminPublishBtn" type="button" class="btn-secondary admin-refresh">⬆ Publish now</button>
+                    <button id="adminPublishBtn" type="button" class="btn-secondary admin-refresh"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg> Publish now</button>
                 </div>
                 <p id="adminPublishStatus" class="admin-publish-status" hidden></p>
+                <!-- The one switch that changes how the whole site behaves for
+                     students. Written only through /api/settings (admin-only);
+                     firestore.rules deny the document to every client, so this
+                     control cannot be reproduced from a console. -->
+                <div class="admin-setting">
+                    <label class="admin-switch" for="adminAutoApprove">
+                        <input type="checkbox" id="adminAutoApprove" />
+                        <span class="admin-switch-track" aria-hidden="true"><span class="admin-switch-thumb"></span></span>
+                        <span class="admin-switch-label">Auto-approve new profiles</span>
+                    </label>
+                    <p id="adminAutoApproveNote" class="admin-setting-note">OFF — every new profile waits here for your approval, and graduation projects are added by you alone.</p>
+                </div>
                 <!-- Project documents awaiting attention. Hidden until there is
                      something in it — an empty queue is not news. -->
                 <div id="thesisQueue" class="th-queue" hidden></div>
                 <div id="pendingList" class="pending-list"></div>
-                <p id="pendingEmpty" class="pending-empty" style="display:none;">No pending submissions 🎉</p>
+                <p id="pendingEmpty" class="pending-empty" style="display:none;">Nothing waiting for review.</p>
             </div>
         </div>
 
@@ -845,10 +860,10 @@
                 </p>
                 <div class="footer-actions">
                     <button class="footer-btn footer-btn-primary" data-action="contact">
-                        <span aria-hidden="true">✉️</span> <span>Contact us</span>
+                        <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-9.4 6.3a2 2 0 0 1-2.2 0L2 7"/></svg> <span>Contact us</span>
                     </button>
                     <button class="footer-btn footer-btn-share" data-action="share" aria-label="Share this website">
-                        <span aria-hidden="true">🔗</span> <span>Share</span>
+                        <svg class="ui-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L11.8 5.2"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12.2 18.8"/></svg> <span>Share</span>
                     </button>
                 </div>
             </div>
@@ -883,7 +898,7 @@
                     <h2 class="fp-name" id="fpName"></h2>
                     <p class="fp-sub" id="fpSub"></p>
                 </div>
-                <button type="button" class="btn-primary fp-edit" id="fpEditBtn" style="display:none;">✎ Edit profile</button>
+                <button type="button" class="btn-primary fp-edit" id="fpEditBtn" style="display:none;"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Edit profile</button>
             </div>
 
             <!-- Tabs -->
@@ -935,7 +950,7 @@
     <div id="contactModal" class="contact-modal" style="display:none;" role="dialog" aria-modal="true" aria-label="Contact us">
         <div class="contact-card glass-panel">
             <button type="button" class="contact-close" id="contactClose" aria-label="Close">&times;</button>
-            <h3 class="contact-title">✉️ Send us a message</h3>
+            <h3 class="contact-title"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-9.4 6.3a2 2 0 0 1-2.2 0L2 7"/></svg> Send us a message</h3>
             <p class="contact-sub">Questions, complaints, or feedback — it goes straight to the team.</p>
             <form id="contactForm" novalidate>
                 <div class="field-group">

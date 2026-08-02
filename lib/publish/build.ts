@@ -92,7 +92,6 @@ function toProjectCard(id: string, p: Project, photoByStudentId: Map<string, str
     name: p.name,
     slug: p.slug,
     category: p.category,
-    icon: p.icon,
     department: p.department,
     tracks: p.tracks ?? [],
     memberCount: p.team?.length ?? 0,

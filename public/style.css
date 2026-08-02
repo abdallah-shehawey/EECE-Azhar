@@ -1898,6 +1898,48 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 }
 .admin-publish-status.is-error { color: #fca5a5; }
 
+/* ── Auto-approve switch ─────────────────────────────────────────────────
+   Given its own panel rather than a place in the toolbar: the buttons up
+   there each do one thing once, and this changes how the site behaves for
+   every student until it is changed back. The note under it always says what
+   the CURRENT position means, so the admin never has to remember which way is
+   which. */
+.admin-setting {
+    margin: 0.75rem 0 1rem;
+    padding: 0.85rem 1rem;
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+}
+.admin-switch { display: inline-flex; align-items: center; gap: 0.65rem; cursor: pointer; }
+.admin-switch input { position: absolute; opacity: 0; width: 0; height: 0; }
+.admin-switch-track {
+    position: relative; flex-shrink: 0;
+    width: 44px; height: 25px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid var(--card-border);
+    transition: background 0.18s, border-color 0.18s;
+}
+.admin-switch-thumb {
+    position: absolute; top: 2px; left: 2px;
+    width: 19px; height: 19px; border-radius: 50%;
+    background: var(--text-secondary);
+    transition: transform 0.18s, background 0.18s;
+}
+.admin-switch input:checked + .admin-switch-track {
+    background: rgba(34, 211, 238, 0.28);
+    border-color: var(--accent);
+}
+.admin-switch input:checked + .admin-switch-track .admin-switch-thumb {
+    transform: translateX(19px);
+    background: var(--accent);
+}
+.admin-switch input:focus-visible + .admin-switch-track { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.admin-switch input:disabled + .admin-switch-track { opacity: 0.55; }
+.admin-switch-label { font-weight: 700; color: var(--text-primary); }
+.admin-setting-note { margin: 0.5rem 0 0; font-size: 0.82rem; line-height: 1.5; color: var(--text-muted); }
+.admin-setting-note.is-error { color: #fca5a5; }
+
 /* ===== Campus tabs (Boys / Girls) — Faculty-scope-spec.md §2 =====
    The campus is the scope the whole section sits inside, not one filter among
    others, so it reads as a segmented control above the search row rather than
@@ -6319,6 +6361,54 @@ button.fp-edit {
 .admin-picker-dept { font-size: 0.78rem; color: var(--text-muted); }
 .admin-picker-empty { color: var(--text-muted); text-align: center; padding: 1rem; }
 
+/* ── Graduation-project chooser ──────────────────────────────────────────
+   The fork a student reaches once their card is live: join the project their
+   team already added, or create it. Two equal-weight choices, deliberately —
+   putting "join" first (and first in reading order) is the whole point, since
+   the failure this replaces is four people creating four copies of the same
+   project because none of them knew the others had. */
+.gp-chooser { max-width: 520px; }
+.gp-body { overflow-y: auto; display: flex; flex-direction: column; gap: 0.8rem; min-height: 0; }
+.gp-scope {
+    margin: 0; font-size: 0.78rem; font-weight: 600; letter-spacing: 0.01em;
+    color: var(--accent-light); background: rgba(34, 211, 238, 0.08);
+    border: 1px solid rgba(34, 211, 238, 0.22);
+    border-radius: 999px; padding: 0.35rem 0.75rem; align-self: flex-start;
+}
+.gp-modes { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+@media (max-width: 520px) { .gp-modes { grid-template-columns: 1fr; } }
+.gp-mode {
+    display: flex; flex-direction: column; gap: 0.3rem; text-align: left;
+    background: var(--card-bg); border: 1px solid var(--card-border);
+    border-radius: 14px; padding: 0.9rem; cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+.gp-mode:hover {
+    border-color: var(--border-accent, rgba(34, 211, 238, 0.55));
+    background: rgba(34, 211, 238, 0.06);
+    transform: translateY(-1px);
+}
+.gp-mode-icon { display: inline-flex; }
+.gp-mode-title { font-weight: 700; color: var(--text-primary); font-size: 0.95rem; line-height: 1.3; }
+.gp-mode-sub { font-size: 0.78rem; color: var(--text-muted); line-height: 1.4; }
+.gp-join { display: flex; flex-direction: column; gap: 0.6rem; min-height: 0; }
+/* Same collapse trap as .pe-results: an overflow:auto box that is a flex child
+   of a scrolling parent resolves min-height to 0 and clips its rows to
+   nothing. Pin the height and let the body scroll instead. */
+.gp-results { max-height: 46vh; flex-shrink: 0; }
+/* .gp-row-av inherits the shared category-mark styling below
+   (.admin-picker-av[class*="cat-"]) — it only needs the size bump. */
+.gp-row-av svg { width: 21px; height: 21px; }
+.gp-row.is-picked {
+    border-color: var(--accent);
+    background: rgba(34, 211, 238, 0.12);
+    box-shadow: 0 0 0 1px var(--accent) inset;
+}
+.gp-actions { display: flex; gap: 0.6rem; justify-content: flex-end; }
+.gp-actions[hidden] { display: none; }
+.gp-status { margin: 0; font-size: 0.82rem; color: var(--text-secondary); text-align: right; }
+.gp-status.is-error { color: #fca5a5; }
+
 /* ── Collaborative project editor — styled to read like the profile page:
    a wider panel with a gradient header banner + roomy, card-like fields. ── */
 .proj-editor {
@@ -6412,6 +6502,34 @@ button.fp-edit {
     background: rgba(251, 191, 36, 0.1);
     border-radius: 999px; padding: 0.15rem 0.5rem; white-space: nowrap;
 }
+
+/* A self-service project inherits its creator's cohort, so the three scope
+   selects are replaced by a statement of fact rather than asked for. */
+.pe-scope-fixed {
+    font-size: 0.8rem; line-height: 1.5; color: var(--text-secondary);
+    background: var(--glass-bg); border: 1px solid var(--card-border);
+    border-radius: 10px; padding: 0.5rem 0.7rem; margin: 0.5rem 0 0.2rem;
+}
+.pe-scope-fixed strong { color: var(--text-primary); }
+.pe-member-you {
+    font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em;
+    color: var(--accent-light); background: rgba(34, 211, 238, 0.12);
+    border-radius: 999px; padding: 0.1rem 0.42rem; margin-left: 0.35rem; vertical-align: middle;
+}
+
+/* ── "This might already exist" ──────────────────────────────────────────
+   Amber, like the out-of-scope flag above: it is a caution, not an error.
+   Nothing here blocks the save — two teams may legitimately land on similar
+   titles, and the form must not pretend otherwise. */
+.pe-similar {
+    border: 1px solid rgba(251, 191, 36, 0.3);
+    background: rgba(251, 191, 36, 0.06);
+    border-radius: 12px; padding: 0.6rem 0.7rem; margin: 0.5rem 0 0.2rem;
+    display: flex; flex-direction: column; gap: 0.45rem;
+}
+.pe-similar-head { margin: 0; font-size: 0.8rem; font-weight: 700; color: #fcd34d; line-height: 1.45; }
+.pe-similar-foot { margin: 0; font-size: 0.75rem; color: var(--text-secondary); line-height: 1.45; }
+.pe-similar-list { display: flex; flex-direction: column; gap: 0.35rem; }
 
 /* Track picker (multi-select chips) */
 .pe-tracks-selected { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem; }
@@ -7197,3 +7315,112 @@ button.fp-edit {
     .ic-panel { padding: 1.1rem 1rem 1rem; gap: 0.85rem; }
     .ic-actions .btn-primary, .ic-actions .btn-secondary { flex: 1 1 0; text-align: center; }
 }
+
+/* ════════════════════════════════════════════
+   UI ICONS — script.js's uiIcon() + the per-category project marks
+   ════════════════════════════════════════════
+
+   The site used emoji for every control (💾 Save, 📷, 🗑, ➕, ✎). Each one is
+   a colour bitmap from the reader's OS font, so a single toolbar mixed three
+   different drawing styles, none of them this site's, and none of them able
+   to follow the colour of the button they sat in. These are line icons on the
+   same 24-grid and stroke weight as the project-category marks, drawn in
+   `currentColor`.
+
+   `vertical-align` covers the inline parents; `flex-shrink` covers the flex
+   ones. Between them no parent had to change to take an icon. */
+.ui-icon {
+    flex-shrink: 0;
+    vertical-align: -0.18em;
+}
+/* Buttons that gained an icon: give the pair a gap without touching the
+   button classes themselves (they are shared with icon-less buttons). */
+.ui-icon + span,
+.btn-primary > .ui-icon,
+.btn-secondary > .ui-icon,
+.pc-btn > .ui-icon,
+.pd-hist-btn > .ui-icon,
+.admin-add > .ui-icon,
+.admin-refresh > .ui-icon,
+.fp-proj-edit > .ui-icon,
+.pv-edit-btn > .ui-icon,
+.fp-edit > .ui-icon {
+    margin-inline-end: 0.42em;
+}
+/* Decorative, oversized marks (empty states, gates, hero features) read as
+   part of the page's accent language rather than as body text. */
+.home-feature-icon,
+.gate-icon,
+.drop-icon,
+.fp-proj-empty-icon,
+.cs-clock,
+.gp-mode-icon {
+    color: var(--accent);
+    line-height: 1;
+}
+.fs-icon { color: #6ee7b7; line-height: 1; }
+.home-badge .ui-icon { vertical-align: -0.22em; margin-inline-end: 0.35em; }
+.search-icon { display: inline-flex; align-items: center; color: var(--text-muted); }
+.step-icon { display: inline-flex; align-items: center; justify-content: center; }
+.my-projects-title .ui-icon { color: var(--accent); margin-inline-end: 0.4em; }
+.contact-title .ui-icon { color: var(--accent); margin-inline-end: 0.4em; }
+/* The chip "remove" control is now a glyph, not a character — centre it. */
+.chip-x, .pe-remove, .pe-track-remove, .btn-remove-member {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* ── Project marks outside the grid ──────────────────────────────────────
+   The family colour used to be declared only under .project-card-icon, so
+   every OTHER place a project is listed (the profile tab, the admin picker,
+   the pending queue, the project chooser) fell back to plain text colour.
+   Declaring it as a custom property on the family class lets every container
+   pick the same colour up. The grid keeps its own longhand rules above —
+   they still win there, and they say the same thing. */
+.cat-digital     { --cat-stroke: #fcd34d; }
+.cat-embedded    { --cat-stroke: #6ee7b7; }
+.cat-network     { --cat-stroke: #67e8f9; }
+.cat-ai          { --cat-stroke: #c4b5fd; }
+.cat-robotics    { --cat-stroke: #fca5a5; }
+.cat-control     { --cat-stroke: #93c5fd; }
+.cat-comms       { --cat-stroke: #5eead4; }
+.cat-signal      { --cat-stroke: #bef264; }
+.cat-rf          { --cat-stroke: #7dd3fc; }
+.cat-power       { --cat-stroke: #fdba74; }
+.cat-biomedical  { --cat-stroke: #6ee7b7; }
+.cat-security    { --cat-stroke: #fca5a5; }
+.cat-software    { --cat-stroke: #a5b4fc; }
+.cat-civil       { --cat-stroke: #cbd5e1; }
+.cat-architecture{ --cat-stroke: #f0abfc; }
+.cat-mechanical  { --cat-stroke: #fda4af; }
+.cat-petroleum   { --cat-stroke: #d6d3d1; }
+
+.proj-icon,
+.my-project-icon,
+.pc-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: -0.22em;
+}
+.proj-icon svg,
+.my-project-icon svg,
+.pc-icon svg { width: 20px; height: 20px; stroke: var(--cat-stroke, currentColor); }
+
+/* A picker row's avatar slot, when it holds a category mark rather than a
+   photo or initials: a neutral disc so the coloured icon stays legible (the
+   default gradient is cyan, which swallowed the cyan families whole). */
+.admin-picker-av[class*="cat-"] {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid var(--card-border);
+}
+.admin-picker-av[class*="cat-"] svg {
+    width: 20px;
+    height: 20px;
+    stroke: var(--cat-stroke, currentColor);
+}
+/* The hero photo/cover pickers: the icon replaced a 16px emoji, so it needs
+   its own size — the button's font-size no longer decides anything. */
+.fp-cam svg { width: 17px; height: 17px; }
+.fp-avatar.fp-editable-img .fp-cam svg { width: 15px; height: 15px; }

@@ -545,3 +545,35 @@ describe("projectAudit — append-only", () => {
     );
   });
 });
+
+describe("settings — server-only, both directions", () => {
+  it("nobody can read settings/site — not anonymous, not a student, not the admin", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "settings/site"), { autoApprove: true, updatedAt: Date.now() });
+    });
+    const anon = testEnv.unauthenticatedContext();
+    const alice = testEnv.authenticatedContext("alice-uid");
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertFails(getDoc(doc(anon.firestore(), "settings/site")));
+    await assertFails(getDoc(doc(alice.firestore(), "settings/site")));
+    // The admin included on purpose: the flag reaches every client through the
+    // cached GET on /api/settings, so no browser needs this read at all — and
+    // an admin-readable document is one widening away from a student-readable
+    // one. Flipping it stays a single, audited path (POST /api/settings).
+    await assertFails(getDoc(doc(admin.firestore(), "settings/site")));
+  });
+
+  it("not even the admin can flip autoApprove from a client", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "settings/site"), { autoApprove: false, updatedAt: Date.now() });
+    });
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    const alice = testEnv.authenticatedContext("alice-uid");
+    // This is the whole point of the rule: auto-approve decides whether an
+    // unreviewed profile reaches the public yearbook, so it must not be
+    // reachable by anything that can run in a browser tab.
+    await assertFails(updateDoc(doc(admin.firestore(), "settings/site"), { autoApprove: true }));
+    await assertFails(updateDoc(doc(alice.firestore(), "settings/site"), { autoApprove: true }));
+    await assertFails(setDoc(doc(alice.firestore(), "settings/other"), { autoApprove: true }));
+  });
+});

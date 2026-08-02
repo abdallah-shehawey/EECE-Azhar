@@ -15,6 +15,73 @@ function escHtml(s) {
   );
 }
 
+/* ===== UI icon set =================================================
+ *
+ * One stroked, 24-grid line-icon system for every control on the site.
+ *
+ * It replaces the emoji the buttons used to carry (💾 Save, 📷, 🗑, ➕, ✎ …).
+ * Emoji were never really icons here: each one is a full-colour bitmap drawn
+ * by whatever font the reader's OS ships, so a single toolbar mixed Apple's
+ * glossy floppy disk, Noto's flat one and Segoe's outline — three visual
+ * languages in one row, none of them this site's. They also ignore
+ * `currentColor`, so an icon could not follow the button it sat in, and the
+ * user's own browser font override (which forces a family on everything)
+ * left some of them boxed or missing entirely.
+ *
+ * These inherit colour, scale with the text, and are all drawn on the same
+ * 24×24 grid at the same 1.9 stroke weight as PROJ_ICONS below — so a button
+ * icon and a project-card icon read as one family.
+ */
+const UI_ICON_PATHS = {
+  // A check, not a floppy disk. Nobody under thirty has saved to a diskette,
+  // and the glyph is the single most dated thing in the interface.
+  save: '<polyline points="20 6 9 17 4 12"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  check: '<polyline points="20 6 9 17 4 12"/>',
+  checkCircle: '<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>',
+  x: '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>',
+  pencil: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+  trash:
+    '<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>',
+  camera:
+    '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>',
+  eye: '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
+  users:
+    '<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/>',
+  // The graduation cap is this site's own subject matter — it stands in for
+  // the 🚀 that used to mean "graduation project" for no particular reason.
+  cap: '<path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12.2V17c0 1.1 2.7 2.5 6 2.5s6-1.4 6-2.5v-4.8"/><path d="M22 10v5"/>',
+  sparkle:
+    '<path d="M12 3l1.8 4.9L18.7 9.7 13.8 11.5 12 16.4l-1.8-4.9L5.3 9.7l4.9-1.8L12 3z"/><path d="M18.6 15.2l.7 1.9 1.9.7-1.9.7-.7 1.9-.7-1.9-1.9-.7 1.9-.7.7-1.9z"/>',
+  upload:
+    '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+  refresh:
+    '<polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10"/><path d="M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/>',
+  mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M22 7l-9.4 6.3a2 2 0 0 1-2.2 0L2 7"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7L11.8 5.2"/><path d="M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7L12.2 18.8"/>',
+  search: '<circle cx="11" cy="11" r="7.5"/><line x1="21" y1="21" x2="16.7" y2="16.7"/>',
+  lock: '<rect x="3" y="11" width="18" height="10" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
+  shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9.5 12.2l1.8 1.8 3.4-3.5"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+  history: '<path d="M3.2 12a8.8 8.8 0 1 0 2.9-6.5L3 8"/><polyline points="3 3.4 3 8 7.6 8"/><polyline points="12 7.6 12 12 15 13.8"/>',
+  alert: '<path d="M10.3 4L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 4a2 2 0 0 0-3.4 0z"/><line x1="12" y1="9.5" x2="12" y2="14"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="M21 15.5l-4.4-4.4L5 21"/>',
+  back: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+};
+
+/**
+ * Inline SVG for `name`. Returns "" for an unknown name rather than throwing,
+ * so a typo drops the decoration instead of blanking the label beside it.
+ */
+function uiIcon(name, { cls = "", size = 18 } = {}) {
+  const d = UI_ICON_PATHS[name];
+  if (!d) return "";
+  return `<svg class="ui-icon${cls ? " " + escHtml(cls) : ""}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
+}
+window.uiIcon = uiIcon;
+
 
 
 // ===== Markdown → HTML renderer (XSS-safe) =====
@@ -1283,7 +1350,7 @@ function initContactForm() {
         }),
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || `Error ${res.status}`);
-      if (status) { status.style.display = "block"; status.className = "contact-status ok"; status.textContent = "✓ Sent! We'll get back to you soon."; }
+      if (status) { status.style.display = "block"; status.className = "contact-status ok"; status.textContent = "Sent! We'll get back to you soon."; }
       form.reset();
       setTimeout(closeContactModal, 1600);
     } catch (err) {
@@ -1397,6 +1464,24 @@ let _fpEditing = false;
 // from onAuthStateChanged). Re-running openFullProfile with fromHistory keeps
 // the URL/history untouched but recomputes owner-only controls.
 window.refreshOpenProfileAuth = function () {
+  if (_openProfileStudent && currentMode === "profile") {
+    openFullProfile(_openProfileStudent, { fromHistory: true });
+  }
+};
+
+/**
+ * portal.js calls this once /api/settings answers. The project tab's empty
+ * state branches on auto-approve, and that answer arrives after first paint —
+ * a deep link to /profile/<id> renders the fail-closed version first and would
+ * otherwise keep showing "ask the admin" on a site where the student can add
+ * the project themselves.
+ *
+ * Only redraws on the way TO true (false is what was already drawn), and never
+ * over an open editor: _fpEditing means there is typing on that panel, and a
+ * re-render would take it away.
+ */
+window.onSiteSettingsResolved = function (autoApprove) {
+  if (!autoApprove || _fpEditing) return;
   if (_openProfileStudent && currentMode === "profile") {
     openFullProfile(_openProfileStudent, { fromHistory: true });
   }
@@ -1634,7 +1719,7 @@ function _renderFullProfileSync(student, opts = {}) {
       // on their own profile's copy.
       const canEdit = window.__isAdmin || (isOwnerViewing && viewerCanEditProject(p));
       const editBtn = canEdit
-        ? `<button type="button" class="fp-proj-edit" data-proj-key="${esc(p._key || "")}">✎ Edit project</button>`
+        ? `<button type="button" class="fp-proj-edit" data-proj-key="${esc(p._key || "")}">${uiIcon("pencil")} Edit project</button>`
         : "";
       // Project's own tracks (primary first) — project metadata, not member tracks.
       const tracks = projectTracks(p);
@@ -1704,7 +1789,7 @@ function _renderFullProfileSync(student, opts = {}) {
       projTabBtn.style.display = "";
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
-          <div class="fp-proj-empty-icon">⏳</div>
+          <div class="fp-proj-empty-icon">${uiIcon("clock", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">Loading Projects…</h4>
           <p class="fp-proj-empty-sub">Checking whether ${esc(student.name || "this student")} has a graduation project.</p>
         </div>`;
@@ -1723,6 +1808,23 @@ function _renderFullProfileSync(student, opts = {}) {
           window.openProjectEditor({ team: [{ name: student.name, leader: true }] }, { isNew: true });
         }
       });
+    } else if (isOwnerViewing && window.__autoApprove && !student._isNewProfile) {
+      // Auto-approve is on, so the owner adds it themselves — join the project
+      // a teammate already created, or create it. Both routes are behind
+      // window.openGpChooser (portal.js), which re-checks the flag, and the
+      // two API routes behind that check it again server-side.
+      projTabBtn.style.display = "";
+      projPanel.innerHTML = `
+        <div class="fp-proj-empty">
+          <div class="fp-proj-empty-icon">🚀</div>
+          <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
+          <p class="fp-proj-empty-sub">Add yours now — join the one a teammate already added, or create it if you're first.</p>
+          <button type="button" class="btn-primary fp-add-own-proj">${uiIcon("plus")} Add my graduation project</button>
+        </div>`;
+      const ownBtn = projPanel.querySelector(".fp-add-own-proj");
+      if (ownBtn) ownBtn.addEventListener("click", () => {
+        if (typeof window.openGpChooser === "function") window.openGpChooser({ student });
+      });
     } else if (isOwnerViewing) {
       // The owner gets an actionable nudge: message the developer with the
       // project's name/track + their own name, so the admin can add it. Once
@@ -1734,7 +1836,7 @@ function _renderFullProfileSync(student, opts = {}) {
           <div class="fp-proj-empty-icon">🚀</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
           <p class="fp-proj-empty-sub">Graduation projects are added by the admin. Want yours added? Send the project's name, track, and your name (as shown here) via Contact Developer — once it's added, you'll be able to edit it yourself.</p>
-          <button type="button" class="btn-primary fp-request-proj">✉️ Contact Developer</button>
+          <button type="button" class="btn-primary fp-request-proj">${uiIcon("mail")} Contact Developer</button>
         </div>`;
       const reqBtn = projPanel.querySelector(".fp-request-proj");
       if (reqBtn) reqBtn.addEventListener("click", () => {
@@ -2089,7 +2191,7 @@ function _renderProfileEditInline(student) {
       </div>
       <div class="fp-edit-actions">
         <button type="button" class="btn-secondary" id="fpeCancel">Cancel</button>
-        <button type="button" class="btn-primary" id="fpeSave">💾 Save profile</button>
+        <button type="button" class="btn-primary" id="fpeSave">${uiIcon("save")} Save profile</button>
       </div>
       <p class="fp-edit-status" id="fpeStatus" style="display:none;"></p>
     </div>`;
@@ -2147,7 +2249,7 @@ function _renderProfileEditInline(student) {
 
     const renderChips = () => {
       wrap.innerHTML = get().length
-        ? get().map((t, i) => `<span class="chip is-editable">${esc(t)}<button type="button" class="chip-x" data-i="${i}" aria-label="Remove">✕</button></span>`).join("")
+        ? get().map((t, i) => `<span class="chip is-editable">${esc(t)}<button type="button" class="chip-x" data-i="${i}" aria-label="Remove">${uiIcon("x", { size: 13 })}</button></span>`).join("")
         : `<span class="fp-muted">${esc(cfg.emptyChips)}</span>`;
       wrap.querySelectorAll(".chip-x").forEach((b) => b.addEventListener("click", () => {
         // Keep the typed query — removing a chip shouldn't reset the list.
@@ -2263,7 +2365,7 @@ function _renderProfileEditInline(student) {
     inp.type = "file"; inp.accept = "image/*"; inp.className = "fp-cam-input"; inp.style.display = "none";
     const btn = document.createElement("button");
     btn.type = "button"; btn.className = "fp-cam"; btn.setAttribute("aria-label", `Change ${kind}`);
-    btn.innerHTML = "📷";
+    btn.innerHTML = uiIcon("camera", { size: 16 });
     btn.addEventListener("click", (e) => { e.stopPropagation(); inp.click(); });
     inp.addEventListener("change", async () => {
       const file = inp.files && inp.files[0];
@@ -2402,10 +2504,23 @@ function _renderProfileEditInline(student) {
       department: (res.profile && res.profile.department) || fields.department,
       photo: fields.photo != null ? fields.photo : student.photo,
       cover: fields.cover != null ? fields.cover : student.cover,
+      // A brand-new card has just been created server-side; carry its real id
+      // and owner back onto the record so the re-render below is a live
+      // profile (Edit button, project tab) rather than the "__new__" seed.
+      ...(res.studentId ? { _key: res.studentId, id: res.studentId, _isNewProfile: false } : {}),
+      ...(window.__myUid ? { ownerUid: student.ownerUid || window.__myUid } : {}),
     });
     setTimeout(() => {
       openFullProfile(updated, { fromHistory: true });
       try { history.replaceState({ mode: "profile" }, "", modeToPath("profile")); } catch (_) {}
+      // Registration is finished and the card is live. The one thing still
+      // missing is the graduation project, and this is the moment they're
+      // already thinking about it — ask here rather than hoping they come
+      // back to the tab. portal.js only sets offerProject when auto-approve
+      // is on and they have no project yet.
+      if (res.offerProject && typeof window.openGpChooser === "function") {
+        setTimeout(() => window.openGpChooser({ student: updated }), 450);
+      }
     }, 500);
   });
 
@@ -2638,7 +2753,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
       del.className = "card-delete-btn";
       del.title = "Delete this student";
       del.setAttribute("aria-label", `Delete ${student.name}`);
-      del.textContent = "🗑";
+      del.innerHTML = uiIcon("trash", { size: 15 });
       del.addEventListener("click", (e) => {
         e.stopPropagation();
         window.adminDeleteStudent(student);
@@ -3506,9 +3621,18 @@ let currentProjectCat = "All";
 // This way every project gets an icon + colour, not just the original three.
 const PROJ_ICONS = {
   digital: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>`,
-  embedded: `<img src="icons/embedded_icon.png" alt="Embedded" class="proj-card-img-icon" />`,
-  network: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
-  ai: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="6" height="6" rx="1"/><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg>`,
+  // Was a full-colour PNG (icons/embedded_icon.png) — the one raster in a set
+  // of line icons, so it could not take the card's colour and looked pasted
+  // on next to its neighbours. A microcontroller with a firmware waveform
+  // running through it: same grid, same stroke, and distinct from `digital`,
+  // whose chip has a solid core.
+  embedded: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M7.5 13l2-3.2 2 4.4 2-3.2 1.5 2"/><path d="M9 1.5v2.5M15 1.5v2.5M9 20v2.5M15 20v2.5M1.5 9H4M1.5 15H4M20 9h2.5M20 15h2.5"/></svg>`,
+  // A topology, not a globe: the globe read as "the internet / a website",
+  // which is what `software` is for.
+  network: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.6"/><circle cx="5" cy="5" r="2.2"/><circle cx="19" cy="5" r="2.2"/><circle cx="12" cy="20.4" r="2.2"/><path d="M6.6 6.6l3.6 3.6M17.4 6.6l-3.6 3.6M12 14.6v3.6"/></svg>`,
+  // The old one was a second chip with a smaller core — indistinguishable
+  // from `digital` at 22px, which is the size it actually renders at.
+  ai: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.85 5.05L18.9 9.9l-5.05 1.85L12 16.8l-1.85-5.05L5.1 9.9l5.05-1.85L12 3z"/><path d="M18.4 15l.75 2.05 2.05.75-2.05.75-.75 2.05-.75-2.05-2.05-.75 2.05-.75.75-2.05z"/></svg>`,
   robotics: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 8V5M12 5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM2 13v2M22 13v2"/><circle cx="9" cy="13" r="1"/><circle cx="15" cy="13" r="1"/></svg>`,
   control: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`,
   comms: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.93 19.07A10 10 0 0 1 4.93 4.93M19.07 4.93a10 10 0 0 1 0 14.14M7.76 16.24a6 6 0 0 1 0-8.49M16.24 7.76a6 6 0 0 1 0 8.49"/><circle cx="12" cy="12" r="2"/></svg>`,
@@ -3563,6 +3687,12 @@ function categoryIcon(category) {
   const fam = categoryFamily(category);
   return { html: PROJ_ICONS[fam] || PROJ_ICONS.digital, family: fam };
 }
+// portal.js is an ES module and can't see this file's scope. Every list that
+// shows a project — the grid, the profile tab, the admin picker, the pending
+// queue, the project chooser — now draws its icon from HERE, so a category
+// looks the same everywhere it appears.
+window.categoryIcon = categoryIcon;
+window.categoryFamily = categoryFamily;
 
 // Display labels for category badges
 const CAT_LABELS = {
@@ -3657,7 +3787,7 @@ function renderProjects(animate = true) {
     comingSoonEl.className = "project-coming-soon";
     comingSoonEl.innerHTML = `
             <div class="cs-pulse-ring"></div>
-            <span class="cs-clock">🕐</span>
+            <span class="cs-clock">${uiIcon("clock", { size: 28 })}</span>
             <span class="cs-text">Coming Soon</span>
             <span class="cs-sub">Details will be announced shortly</span>
         `;
@@ -4151,7 +4281,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   const showHistory = !!window.__isAdmin;
   const historyBtnHtml = showHistory
     ? `<button type="button" class="pd-hist-btn" aria-expanded="false">
-         <span class="pd-hist-btn-icon">🕘</span> Edit history
+         ${uiIcon("clock")} Edit history
        </button>`
     : "";
 
@@ -4159,14 +4289,14 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // admin on every project, a member (uid in memberUids) on their own.
   const canEditProject = viewerCanEditProject(project);
   const editBtnHtml = canEditProject
-    ? `<button type="button" class="pd-hist-btn pd-edit-btn">✎ Edit project</button>`
+    ? `<button type="button" class="pd-hist-btn pd-edit-btn">${uiIcon("pencil")} Edit project</button>`
     : "";
   // Delete: admin only — deliberately NOT offered to a team member, who may
   // edit their project but not make it disappear. Same boundary firestore.rules
   // draws (`allow delete: if isAdmin()`), and the same one the yearbook card's
   // delete button draws for a student.
   const deleteBtnHtml = window.__isAdmin
-    ? `<button type="button" class="pd-hist-btn pd-del-btn">🗑 Delete</button>`
+    ? `<button type="button" class="pd-hist-btn pd-del-btn">${uiIcon("trash")} Delete</button>`
     : "";
   // Needs canEditProject: the team sees the empty Book / Proposal rows as an
   // invitation to upload, a visitor sees only what is actually published.
@@ -5671,7 +5801,7 @@ function shareSite() {
   } else if (navigator.clipboard?.writeText) {
     navigator.clipboard
       .writeText(canonical)
-      .then(() => showToast("🔗 Link copied to clipboard!"))
+      .then(() => showToast("Link copied to clipboard!"))
       .catch(() => showToast(canonical));
   } else {
     showToast(canonical);

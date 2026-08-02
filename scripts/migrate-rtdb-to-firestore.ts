@@ -266,7 +266,6 @@ async function main() {
         name: p.name,
         slug: slugify(p.name ?? oldKey),
         category: p.category ?? "",
-        icon: p.icon || undefined,
         gender: p.gender,
         classYear: String(p.classYear),
         department: p.department,
@@ -295,7 +294,7 @@ async function main() {
       for (const m of p.doc.team) {
         const entry = studentById.get(m.studentId);
         if (entry) {
-          entry.doc.graduationProject = { id: p.id, name: p.doc.name, category: p.doc.category, icon: p.doc.icon };
+          entry.doc.graduationProject = { id: p.id, name: p.doc.name, category: p.doc.category };
         }
       }
     }
