@@ -5750,33 +5750,24 @@ body.profile-active .container { display: none; }
 
 /* Cover banner + overlapping avatar */
 .fp-cover {
-    /* No cover photo → a slim decorative band. The 4:1 shape below is for
-       PHOTOS; giving the bare gradient the same height would hand every
-       profile without a cover a 420px slab of blue and nothing else. */
-    height: clamp(118px, 11vw, 165px);
+    /* ONE geometry, cover photo or not: LinkedIn's displayed banner, which is a
+       shallow strip (~1128 x 200) rather than the 4:1 its upload page asks for.
+       At this column width that lands at about 1132 x 200.
+       The ratio is deliberately the same number image-cropper.js frames with, so
+       the strip shows the whole crop and nothing gets trimmed a second time.
+       Two earlier attempts are worth not repeating: a fixed 130px height on a
+       full-width page (a ~14:1 slot that sliced every banner into a letterbox),
+       and a 4:1 band that came out 420px tall — a hero, not a header. */
+    aspect-ratio: 1584 / 280;
+    height: auto;
+    min-height: 104px;
+    max-height: 240px;
     border-radius: var(--radius-lg, 22px);
     background: var(--gradient-2);
     background-size: cover;
     background-position: center;
     position: relative;
     overflow: hidden;
-}
-/* A real cover photo (or one on its way in — is-loading is set the moment we
-   know the student has one, so the band doesn't jump when it lands): LinkedIn's
-   own cover geometry, 1584 × 396 = 4:1.
-   The old fixed 130px band, on a page that ran edge-to-edge, was roughly a 14:1
-   slot — every banner dropped into it was centre-cropped down to a letterbox
-   strip with its title sliced off. image-cropper.js now bakes the crop at
-   exactly this ratio and .fp-inner caps the column at 1180px, so 4:1 lands at
-   about 280px: the banner is shown whole, at the size Facebook and LinkedIn
-   show one. max-height is only a safety net for a viewport wider than the cap
-   could ever produce. */
-.fp-cover.is-loading,
-.fp-cover.has-cover {
-    aspect-ratio: 1584 / 396;
-    height: auto;
-    min-height: 140px;
-    max-height: 300px;
 }
 .fp-cover::after {
     content: '';
@@ -6093,13 +6084,11 @@ button.fp-edit {
    font / accessibility text sizes (no fixed heights on text, generous wrap). */
 @media (max-width: 600px) {
     .fp-inner { padding: 0 0.85rem 4rem; }
-    .fp-cover { height: clamp(110px, 26vw, 140px); }
-    /* Same 4:1 banner, but a phone is only ~390px wide — 4:1 there is a 97px
-       sliver. The floor keeps it a band you can actually see; the cost is a
-       small crop off the left/right of a 4:1 image, which keeps the centre
-       (where a banner's subject lives) intact. */
-    .fp-cover.is-loading,
-    .fp-cover.has-cover { min-height: 116px; max-height: 190px; }
+    /* A phone is only ~360px of content wide, where the desktop ratio would be
+       a 64px sliver. The floor keeps it a band you can see; the cost is a crop
+       off the left/right, which keeps the centre — where a banner's subject
+       lives — intact. Same value with or without a photo. */
+    .fp-cover { min-height: 92px; max-height: 150px; }
     .fp-header {
         flex-direction: column;
         align-items: center;
@@ -6137,9 +6126,7 @@ button.fp-edit {
 
 /* Extra-small phones (≤360px): tighten so nothing clips at 320px. */
 @media (max-width: 360px) {
-    .fp-cover { height: 104px; }
-    .fp-cover.is-loading,
-    .fp-cover.has-cover { height: auto; min-height: 104px; }
+    .fp-cover { min-height: 84px; }
     .fp-header { margin-top: -46px; }
     .fp-avatar { width: 78px; height: 78px; font-size: 1.5rem; border-width: 3px; }
     .fp-grid { grid-template-columns: 1fr; }   /* single column so values never truncate */
@@ -6175,7 +6162,12 @@ button.fp-edit {
 .edit-cover {
     display: block;
     width: 100%;
-    height: clamp(120px, 12vw, 160px);
+    /* The shape the profile renders, photo or not (see .fp-cover) — a preview in
+       a different aspect than the live page tells the student nothing. */
+    aspect-ratio: 1584 / 280;
+    height: auto;
+    min-height: 104px;
+    max-height: 240px;
     border: none;
     border-radius: var(--radius-lg, 22px);
     background: var(--gradient-2);
@@ -6185,15 +6177,6 @@ button.fp-edit {
     overflow: hidden;
     cursor: pointer;
     padding: 0;
-}
-/* Once a cover photo is set, the form previews it at the SHAPE the profile
-   renders (see .fp-cover) — a preview in a different aspect than the live page
-   means "looks fine here" tells the student nothing. */
-.edit-cover.has-cover {
-    aspect-ratio: 1584 / 396;
-    height: auto;
-    min-height: 130px;
-    max-height: 300px;
 }
 .edit-cover::after {
     content: '';
@@ -6262,8 +6245,7 @@ button.fp-edit {
 .edit-avatar:hover .edit-avatar-cam { filter: brightness(1.12); }
 
 @media (max-width: 600px) {
-    .edit-cover { height: clamp(110px, 26vw, 140px); }
-    .edit-cover.has-cover { min-height: 112px; max-height: 190px; }
+    .edit-cover { min-height: 92px; max-height: 150px; }
     .edit-avatar { width: 92px; height: 92px; bottom: -48px; }
     .edit-profile-head { margin-bottom: 56px; }
 }

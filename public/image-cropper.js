@@ -33,11 +33,15 @@
   // crop never becomes the step that loses resolution.
   var PRESETS = {
     cover: {
-      aspect: 1584 / 396, // LinkedIn's cover geometry, and what .fp-cover renders
+      // The shape .fp-cover renders — LinkedIn's DISPLAYED banner (a shallow
+      // ~1128 x 200 strip), not the 4:1 its upload page asks for. Framing at the
+      // displayed shape is the whole point: whatever is inside this frame is
+      // what the profile shows, with no second crop on the way there.
+      aspect: 1584 / 280,
       outWidth: 1584,
       round: false,
       title: "Position your cover photo",
-      recommended: "1584 × 396",
+      recommended: "1584 × 280",
       frameMaxWidth: "",
     },
     avatar: {
