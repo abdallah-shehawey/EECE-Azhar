@@ -1868,12 +1868,18 @@ function initSubmissionForm() {
     return nm.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join("").toUpperCase() || "?";
   }
 
-  function applyPhoto(file) {
-    if (!file || !file.type.startsWith("image/")) return;
-    if (file.size > 5 * 1024 * 1024) {
+  async function applyPhoto(rawFile) {
+    if (!rawFile || !rawFile.type.startsWith("image/")) return;
+    if (rawFile.size > 5 * 1024 * 1024) {
       showValidation(["Photo must be under 5 MB."]);
       return;
     }
+    // Crop to the circle the card and the profile actually draw, with the user
+    // choosing which part survives. Cancelling (null) keeps the current photo.
+    const file = typeof window.cropImageForUpload === "function"
+      ? await window.cropImageForUpload(rawFile, "avatar")
+      : rawFile;
+    if (!file) return;
     formState.photoFile = file;
     const reader = new FileReader();
     reader.onload = (e) => {
@@ -1908,12 +1914,18 @@ function initSubmissionForm() {
       editCover.classList.remove("has-cover");
     }
   }
-  function applyCover(file) {
-    if (!file || !file.type.startsWith("image/")) return;
-    if (file.size > 5 * 1024 * 1024) {
+  async function applyCover(rawFile) {
+    if (!rawFile || !rawFile.type.startsWith("image/")) return;
+    if (rawFile.size > 5 * 1024 * 1024) {
       showValidation(["Cover photo must be under 5 MB."]);
       return;
     }
+    // Same LinkedIn 4:1 frame the banner is rendered at, so the part the user
+    // frames here is the part the profile shows. Cancelling keeps the old one.
+    const file = typeof window.cropImageForUpload === "function"
+      ? await window.cropImageForUpload(rawFile, "cover")
+      : rawFile;
+    if (!file) return;
     formState.coverFile = file;
     const reader = new FileReader();
     reader.onload = (e) => setEditCoverImage(e.target.result);
@@ -1924,8 +1936,14 @@ function initSubmissionForm() {
   dropZone.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") photoInput.click();
   });
-  photoInput.addEventListener("change", () => {
-    if (photoInput.files.length) applyPhoto(photoInput.files[0]);
+  photoInput.addEventListener("change", async () => {
+    if (!photoInput.files.length) return;
+    const file = photoInput.files[0];
+    // Clear the input before the (awaited) cropper runs: the pending file lives
+    // in formState from here on, and a stale selection would stop the SAME file
+    // being re-picked after a cancel — the picker would just look dead.
+    photoInput.value = "";
+    await applyPhoto(file);
   });
   dropZone.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -1946,8 +1964,11 @@ function initSubmissionForm() {
   // cover uploads a cover banner. Both feed the existing upload pipeline.
   if (editAvatar) editAvatar.addEventListener("click", () => photoInput.click());
   if (editCover) editCover.addEventListener("click", () => coverInput && coverInput.click());
-  if (coverInput) coverInput.addEventListener("change", () => {
-    if (coverInput.files.length) applyCover(coverInput.files[0]);
+  if (coverInput) coverInput.addEventListener("change", async () => {
+    if (!coverInput.files.length) return;
+    const file = coverInput.files[0];
+    coverInput.value = "";   // same reason as photoInput above
+    await applyCover(file);
   });
   // Keep avatar initials current as the name is typed (before a photo is set).
   if ($("inputName")) $("inputName").addEventListener("input", () => {

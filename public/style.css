@@ -5746,13 +5746,33 @@ body.profile-active .container { display: none; }
 
 /* Cover banner + overlapping avatar */
 .fp-cover {
-    height: 130px;
+    /* No cover photo → a slim decorative band. The 4:1 shape below is for
+       PHOTOS; giving the bare gradient the same height would hand every
+       profile without a cover a 420px slab of blue and nothing else. */
+    height: clamp(118px, 11vw, 165px);
     border-radius: var(--radius-lg, 22px);
     background: var(--gradient-2);
     background-size: cover;
     background-position: center;
     position: relative;
     overflow: hidden;
+}
+/* A real cover photo (or one on its way in — is-loading is set the moment we
+   know the student has one, so the band doesn't jump when it lands): LinkedIn's
+   own cover geometry, 1584 × 396 = 4:1.
+   The profile page is edge-to-edge, so the old fixed 130px band made an 1800px
+   wide slot roughly 14:1 — every banner dropped into it was centre-cropped down
+   to a letterbox strip with its title sliced off. image-cropper.js now bakes the
+   crop at exactly this ratio, so at 4:1 the banner is shown whole. The cap only
+   engages on very wide viewports, where the alternative is a 470px hero eating
+   the screen; it costs a small symmetrical top/bottom trim, which is what
+   LinkedIn's desktop banner does too. */
+.fp-cover.is-loading,
+.fp-cover.has-cover {
+    aspect-ratio: 1584 / 396;
+    height: auto;
+    min-height: 140px;
+    max-height: min(420px, 40vh);
 }
 .fp-cover::after {
     content: '';
@@ -6069,7 +6089,13 @@ button.fp-edit {
    font / accessibility text sizes (no fixed heights on text, generous wrap). */
 @media (max-width: 600px) {
     .fp-inner { padding: 0 0.85rem 4rem; }
-    .fp-cover { height: clamp(120px, 34vw, 150px); }
+    .fp-cover { height: clamp(110px, 26vw, 140px); }
+    /* Same 4:1 banner, but a phone is only ~390px wide — 4:1 there is a 97px
+       sliver. The floor keeps it a band you can actually see; the cost is a
+       small crop off the left/right of a 4:1 image, which keeps the centre
+       (where a banner's subject lives) intact. */
+    .fp-cover.is-loading,
+    .fp-cover.has-cover { min-height: 116px; max-height: 190px; }
     .fp-header {
         flex-direction: column;
         align-items: center;
@@ -6107,7 +6133,9 @@ button.fp-edit {
 
 /* Extra-small phones (≤360px): tighten so nothing clips at 320px. */
 @media (max-width: 360px) {
-    .fp-cover { height: 112px; }
+    .fp-cover { height: 104px; }
+    .fp-cover.is-loading,
+    .fp-cover.has-cover { height: auto; min-height: 104px; }
     .fp-header { margin-top: -46px; }
     .fp-avatar { width: 78px; height: 78px; font-size: 1.5rem; border-width: 3px; }
     .fp-grid { grid-template-columns: 1fr; }   /* single column so values never truncate */
@@ -6143,7 +6171,7 @@ button.fp-edit {
 .edit-cover {
     display: block;
     width: 100%;
-    height: 150px;
+    height: clamp(120px, 12vw, 160px);
     border: none;
     border-radius: var(--radius-lg, 22px);
     background: var(--gradient-2);
@@ -6153,6 +6181,15 @@ button.fp-edit {
     overflow: hidden;
     cursor: pointer;
     padding: 0;
+}
+/* Once a cover photo is set, the form previews it at the SHAPE the profile
+   renders (see .fp-cover) — a preview in a different aspect than the live page
+   means "looks fine here" tells the student nothing. */
+.edit-cover.has-cover {
+    aspect-ratio: 1584 / 396;
+    height: auto;
+    min-height: 130px;
+    max-height: 300px;
 }
 .edit-cover::after {
     content: '';
@@ -6221,7 +6258,8 @@ button.fp-edit {
 .edit-avatar:hover .edit-avatar-cam { filter: brightness(1.12); }
 
 @media (max-width: 600px) {
-    .edit-cover { height: 120px; }
+    .edit-cover { height: clamp(110px, 26vw, 140px); }
+    .edit-cover.has-cover { min-height: 112px; max-height: 190px; }
     .edit-avatar { width: 92px; height: 92px; bottom: -48px; }
     .edit-profile-head { margin-bottom: 56px; }
 }
@@ -7012,4 +7050,150 @@ button.fp-edit {
     .th-drop { padding: 1.1rem 0.8rem; }
     .th-nudge { align-items: flex-start; }
     .th-actions .th-btn { flex: 1 1 auto; text-align: center; }
+}
+
+/* ============================================================================
+   Image cropper (image-cropper.js)
+
+   Shown between "user picked a file" and "the file is uploaded", for both the
+   4:1 cover banner and the 1:1 avatar. The frame is the exact shape the
+   profile renders, so what is framed here is what the profile shows — the
+   whole point of the dialog.
+   ========================================================================== */
+.ic-overlay {
+    position: fixed;
+    inset: 0;
+    /* Above the profile/project overlays (1500-1600) — it is opened FROM them. */
+    z-index: 1900;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1.5rem 1rem;
+    overflow-y: auto;
+    background: rgba(1, 8, 14, 0);
+    backdrop-filter: blur(0px);
+    transition: background 0.25s ease, backdrop-filter 0.25s ease;
+    /* Before it opens and while it fades out the node is still in the DOM for a
+       moment; a full-screen fixed layer must not eat clicks meant for the page. */
+    pointer-events: none;
+}
+.ic-overlay.is-open {
+    background: rgba(1, 8, 14, 0.82);
+    backdrop-filter: blur(8px);
+    pointer-events: auto;
+}
+.ic-panel {
+    position: relative;
+    width: 100%;
+    max-width: 720px;
+    max-height: 92vh;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+    padding: 1.4rem 1.5rem 1.3rem;
+    border-radius: var(--radius-lg, 22px);
+    background: rgba(3, 16, 26, 0.96);
+    border: 1px solid rgba(34, 211, 238, 0.25);
+    box-shadow:
+        0 30px 80px rgba(0, 0, 0, 0.6),
+        0 0 0 1px rgba(34, 211, 238, 0.12),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transform: translateY(24px) scale(0.97);
+    opacity: 0;
+    transition: transform 0.25s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.25s ease;
+}
+.ic-overlay.is-open .ic-panel { transform: translateY(0) scale(1); opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+    .ic-panel, .ic-overlay { transition: none; }
+}
+
+.ic-head { display: flex; flex-direction: column; gap: 0.25rem; }
+.ic-title { margin: 0; font-size: 1.15rem; font-weight: 700; color: var(--text-primary); }
+.ic-sub { margin: 0; font-size: 0.85rem; color: var(--text-secondary); }
+
+.ic-stage { display: flex; justify-content: center; }
+.ic-frame {
+    position: relative;
+    width: 100%;
+    overflow: hidden;
+    border-radius: var(--radius-md, 14px);
+    background:
+        repeating-conic-gradient(rgba(255, 255, 255, 0.05) 0% 25%, transparent 0% 50%) 50% / 20px 20px;
+    border: 1px solid rgba(34, 211, 238, 0.3);
+    cursor: grab;
+    touch-action: none;      /* the frame owns the drag/pinch, not the page */
+    user-select: none;
+}
+.ic-frame:focus-visible { outline: 2px solid var(--accent, #22d3ee); outline-offset: 3px; }
+.ic-frame.is-dragging { cursor: grabbing; }
+.ic-frame.ic-round { border-radius: 50%; }
+.ic-img {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    max-width: none;         /* the JS sets an exact pixel size; don't fight it */
+    transform-origin: center;
+    pointer-events: none;
+    -webkit-user-drag: none;
+}
+/* Rule-of-thirds guides, only while the image is actually being moved. */
+.ic-thirds {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.15s ease;
+    background:
+        linear-gradient(to right, transparent calc(33.33% - 1px), rgba(255, 255, 255, 0.35) calc(33.33% - 1px), rgba(255, 255, 255, 0.35) 33.33%, transparent 33.33%),
+        linear-gradient(to right, transparent calc(66.66% - 1px), rgba(255, 255, 255, 0.35) calc(66.66% - 1px), rgba(255, 255, 255, 0.35) 66.66%, transparent 66.66%),
+        linear-gradient(to bottom, transparent calc(33.33% - 1px), rgba(255, 255, 255, 0.35) calc(33.33% - 1px), rgba(255, 255, 255, 0.35) 33.33%, transparent 33.33%),
+        linear-gradient(to bottom, transparent calc(66.66% - 1px), rgba(255, 255, 255, 0.35) calc(66.66% - 1px), rgba(255, 255, 255, 0.35) 66.66%, transparent 66.66%);
+}
+.ic-frame.is-dragging .ic-thirds { opacity: 1; }
+
+.ic-controls { display: flex; align-items: center; gap: 0.6rem; }
+.ic-zbtn {
+    flex: 0 0 auto;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-primary);
+    font-size: 1.05rem;
+    line-height: 1;
+    cursor: pointer;
+}
+.ic-zbtn:hover { background: rgba(255, 255, 255, 0.12); }
+.ic-zoom {
+    flex: 1 1 auto;
+    min-width: 0;
+    accent-color: var(--accent, #22d3ee);
+    cursor: pointer;
+}
+.ic-reset {
+    flex: 0 0 auto;
+    padding: 0.35rem 0.8rem;
+    border-radius: 99px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.ic-reset:hover { background: rgba(255, 255, 255, 0.12); color: var(--text-primary); }
+
+.ic-note { margin: 0; font-size: 0.78rem; color: var(--text-muted); }
+.ic-note.is-warn { color: var(--warning, #fbbf24); }
+
+.ic-actions { display: flex; justify-content: flex-end; gap: 0.7rem; }
+.ic-actions .btn-primary, .ic-actions .btn-secondary { width: auto; padding: 0.6rem 1.2rem; }
+
+@media (max-width: 600px) {
+    .ic-overlay { padding: 1rem 0.7rem; }
+    .ic-panel { padding: 1.1rem 1rem 1rem; gap: 0.85rem; }
+    .ic-actions .btn-primary, .ic-actions .btn-secondary { flex: 1 1 0; text-align: center; }
 }

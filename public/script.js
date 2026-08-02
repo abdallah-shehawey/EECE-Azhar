@@ -2245,18 +2245,45 @@ function _renderProfileEditInline(student) {
     btn.type = "button"; btn.className = "fp-cam"; btn.setAttribute("aria-label", `Change ${kind}`);
     btn.innerHTML = "📷";
     btn.addEventListener("click", (e) => { e.stopPropagation(); inp.click(); });
-    inp.addEventListener("change", () => {
+    inp.addEventListener("change", async () => {
       const file = inp.files && inp.files[0];
       if (!file || !file.type.startsWith("image/")) return;
       // The upload pipeline (window.uploadProfileImage) compresses to WebP before
       // sending, so big phone photos are fine — they shrink dramatically. Only
       // reject files so large that decoding them into a canvas could hang/OOM.
       if (file.size > 25 * 1024 * 1024) { alert("Image is too large (over 25 MB). Please pick a smaller one."); inp.value = ""; return; }
-      imgState[kind === "cover" ? "coverFile" : "photoFile"] = file;
-      const url = URL.createObjectURL(file);
-      if (kind === "cover") host.style.backgroundImage = `url("${url}")`;
-      else host.style.backgroundImage = `url("${url}")`;
+      // Let the user choose WHICH part of the photo is kept, at the exact shape
+      // the profile renders (4:1 banner / 1:1 circle). The file that comes back
+      // IS the crop, so nothing is left for `background-size: cover` to decide.
+      // Cancelling returns null — keep whatever image was already there.
+      let picked = file;
+      if (typeof window.cropImageForUpload === "function") {
+        picked = await window.cropImageForUpload(file, kind === "cover" ? "cover" : "avatar");
+      }
+      // Always clear the input: without it, re-picking the same file after a
+      // cancel fires no `change` event and the picker looks dead.
+      inp.value = "";
+      if (!picked) return;
+      imgState[kind === "cover" ? "coverFile" : "photoFile"] = picked;
+      const url = URL.createObjectURL(picked);
+      // The read-only render preloads the saved cover off-DOM and applies it
+      // when it decodes; on a slow connection that can land AFTER this pick and
+      // paint the old banner over the new preview. Bumping the token is exactly
+      // how openFullProfile supersedes a stale load (see its _coverToken race
+      // guard) — the in-flight one now returns without touching the element.
+      host._coverToken = (host._coverToken || 0) + 1;
+      // .fp-avatar carries no background-size of its own (the read-only render
+      // uses the `background` shorthand), so a bare backgroundImage preview
+      // tiled the picture at full size. Set the sizing explicitly for both
+      // hosts, and drop the initials text the photo is replacing — text nodes
+      // only, since the camera button and file input are children too.
+      host.style.backgroundImage = `url("${url}")`;
+      host.style.backgroundSize = "cover";
+      host.style.backgroundPosition = "center";
+      host.style.backgroundRepeat = "no-repeat";
+      Array.from(host.childNodes).forEach((n) => { if (n.nodeType === 3) host.removeChild(n); });
       host.classList.add("has-img");
+      if (kind === "cover") host.classList.add("has-cover");
     });
     host.appendChild(inp); host.appendChild(btn);
   };

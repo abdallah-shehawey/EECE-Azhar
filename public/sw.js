@@ -27,7 +27,11 @@
 // script.js/portal.js still sends one and then saves ITS OWN guess onto the
 // student record, so the card would point at a key the server never wrote —
 // a broken photo that survives until the next save. The old bundles must go.
-const CACHE_VERSION = "eece-v8";
+// v9: image-cropper.js joined the shell, and script.js/portal.js now REQUIRE it
+// (every picked photo is cropped to the profile's own aspect before upload).
+// A cached v8 pair next to a fresh index.html would keep uploading uncropped
+// files into the new 4:1 banner — the exact letterboxing this replaced.
+const CACHE_VERSION = "eece-v9";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -42,6 +46,7 @@ const PRECACHE_URLS = [
   "./script.js",
   "./portal.js",
   "./thesis-upload.js",
+  "./image-cropper.js",
   "./vendor/purify.min.js",
   "./manifest.webmanifest",
   "./font/PoetsenOne-Regular.woff2",

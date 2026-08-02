@@ -961,6 +961,9 @@
 
     <script src="vendor/purify.min.js"></script>
     <script src="thesis-upload.js"></script>
+    <!-- Classic script, loaded before both consumers: script.js (classic) and
+         portal.js (module) hand every picked photo to window.cropImageForUpload. -->
+    <script src="image-cropper.js"></script>
     <script src="script.js"></script>
     <script type="module" src="portal.js"></script>
 </body>
