@@ -20,7 +20,7 @@ const FROM = `${SITE_NAME} <onboarding@resend.dev>`;
 // for local runs and matches public/index.html's canonical URL.
 const SITE_URL = process.env.VERCEL_PROJECT_PRODUCTION_URL
   ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
-  : "https://eece57-azhar.vercel.app";
+  : "https://azhar-engineers.vercel.app";
 // script.js:modeToPath — the admin panel is a real route, not a hash.
 const ADMIN_URL = `${SITE_URL}/admin`;
 

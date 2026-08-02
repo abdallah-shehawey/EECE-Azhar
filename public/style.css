@@ -5874,8 +5874,21 @@ body.profile-active .container { display: none; }
    centered button). Overrides the bulky .btn-primary sizing.
    Scoped to button: the inline editor FORM is also class "fp-edit" (the
    flex-column block above), and it must not inherit pill padding, 0.82rem
-   text, or white-space: nowrap. */
+   text, or white-space: nowrap.
+
+   The traffic runs the other way too, and that half was missing: `.fp-edit`
+   above sets `display:flex; flex-direction:column; gap:1.1rem`, which this
+   BUTTON also matches. While the button held nothing but a text node there
+   was a single anonymous flex item and the column direction was invisible.
+   Adding an icon gave it a second item — and the pill stretched into a tall
+   oval with the pencil stacked over the label. Restate the axis here; do not
+   rely on the button having exactly one child. */
 button.fp-edit {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 0;
     align-self: flex-end;
     margin: 0 0 0.5rem auto;     /* auto-left pushes it to the far right */
     width: auto;
@@ -6398,7 +6411,8 @@ button.fp-edit {
 .gp-results { max-height: 46vh; flex-shrink: 0; }
 /* .gp-row-av inherits the shared category-mark styling below
    (.admin-picker-av[class*="cat-"]) — it only needs the size bump. */
-.gp-row-av svg { width: 21px; height: 21px; }
+.gp-row-av svg,
+.gp-row-av .proj-card-img-icon { width: 21px; height: 21px; }
 .gp-row.is-picked {
     border-color: var(--accent);
     background: rgba(34, 211, 238, 0.12);
@@ -6530,6 +6544,21 @@ button.fp-edit {
 .pe-similar-head { margin: 0; font-size: 0.8rem; font-weight: 700; color: #fcd34d; line-height: 1.45; }
 .pe-similar-foot { margin: 0; font-size: 0.75rem; color: var(--text-secondary); line-height: 1.45; }
 .pe-similar-list { display: flex; flex-direction: column; gap: 0.35rem; }
+
+/* The Documents slot while the project is still being created. Deliberately
+   quiet — it is a placeholder for the real drop zones the save swaps in, not
+   a warning. */
+.pe-docs-later {
+    display: flex; align-items: flex-start; gap: 0.6rem;
+    border: 1px dashed var(--card-border);
+    border-radius: 12px; padding: 0.7rem 0.8rem;
+    background: rgba(255, 255, 255, 0.02);
+}
+.pe-docs-later > .ui-icon { color: var(--accent); margin-top: 0.1rem; }
+.pe-docs-later div { display: flex; flex-direction: column; gap: 0.2rem; min-width: 0; }
+.pe-docs-later strong { font-size: 0.85rem; color: var(--text-primary); }
+.pe-docs-later span { font-size: 0.78rem; color: var(--text-muted); line-height: 1.5; }
+.pe-docs-later em { font-style: normal; font-weight: 600; color: var(--text-secondary); }
 
 /* Track picker (multi-select chips) */
 .pe-tracks-selected { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem; }
@@ -7407,6 +7436,13 @@ button.fp-edit {
 .proj-icon svg,
 .my-project-icon svg,
 .pc-icon svg { width: 20px; height: 20px; stroke: var(--cat-stroke, currentColor); }
+/* `embedded` is a PNG, not an SVG (see PROJ_ICONS — the owner asked for the
+   original mark back). Any container that sizes an svg must size the raster
+   next to it, or it falls back to .proj-card-img-icon's 36px card size and
+   blows the row open. */
+.proj-icon .proj-card-img-icon,
+.my-project-icon .proj-card-img-icon,
+.pc-icon .proj-card-img-icon { width: 20px; height: 20px; }
 
 /* A picker row's avatar slot, when it holds a category mark rather than a
    photo or initials: a neutral disc so the coloured icon stays legible (the
@@ -7420,6 +7456,7 @@ button.fp-edit {
     height: 20px;
     stroke: var(--cat-stroke, currentColor);
 }
+.admin-picker-av[class*="cat-"] .proj-card-img-icon { width: 20px; height: 20px; }
 /* The hero photo/cover pickers: the icon replaced a 16px emoji, so it needs
    its own size — the button's font-size no longer decides anything. */
 .fp-cam svg { width: 17px; height: 17px; }

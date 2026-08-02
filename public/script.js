@@ -1793,14 +1793,29 @@ function _renderFullProfileSync(student, opts = {}) {
           <h4 class="fp-proj-empty-title">Loading Projects…</h4>
           <p class="fp-proj-empty-sub">Checking whether ${esc(student.name || "this student")} has a graduation project.</p>
         </div>`;
-    } else if (window.__isAdmin && !student._isNewProfile) {
+    } else if (student._isNewProfile) {
+      // The card does not exist yet — this is the registration form, reached
+      // through /profile/__new__/edit. Nothing downstream can attach a project
+      // to a student who has no id, so neither CTA below is honest here. Say
+      // what actually happens next, and which of the two it will be depends on
+      // the same flag the real branches read.
       projTabBtn.style.display = "";
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
-          <div class="fp-proj-empty-icon">🚀</div>
+          <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
+          <h4 class="fp-proj-empty-title">Save Your Profile First</h4>
+          <p class="fp-proj-empty-sub">${window.__autoApprove
+            ? "Fill in the About tab and hit Save — you'll be asked for your graduation project straight after, and you can join your team's or create it."
+            : "Fill in the About tab and hit Save. Graduation projects are added by the admin; once yours is added you'll be able to edit it from here."}</p>
+        </div>`;
+    } else if (window.__isAdmin) {
+      projTabBtn.style.display = "";
+      projPanel.innerHTML = `
+        <div class="fp-proj-empty">
+          <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Added Yet</h4>
           <p class="fp-proj-empty-sub">Create this student's graduation project and add their team.</p>
-          <button type="button" class="btn-primary fp-add-proj">+ Add Graduation Project</button>
+          <button type="button" class="btn-primary fp-add-proj">${uiIcon("plus")} Add Graduation Project</button>
         </div>`;
       const addBtn = projPanel.querySelector(".fp-add-proj");
       if (addBtn) addBtn.addEventListener("click", () => {
@@ -1808,7 +1823,7 @@ function _renderFullProfileSync(student, opts = {}) {
           window.openProjectEditor({ team: [{ name: student.name, leader: true }] }, { isNew: true });
         }
       });
-    } else if (isOwnerViewing && window.__autoApprove && !student._isNewProfile) {
+    } else if (isOwnerViewing && window.__autoApprove) {
       // Auto-approve is on, so the owner adds it themselves — join the project
       // a teammate already created, or create it. Both routes are behind
       // window.openGpChooser (portal.js), which re-checks the flag, and the
@@ -1816,7 +1831,7 @@ function _renderFullProfileSync(student, opts = {}) {
       projTabBtn.style.display = "";
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
-          <div class="fp-proj-empty-icon">🚀</div>
+          <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
           <p class="fp-proj-empty-sub">Add yours now — join the one a teammate already added, or create it if you're first.</p>
           <button type="button" class="btn-primary fp-add-own-proj">${uiIcon("plus")} Add my graduation project</button>
@@ -1833,7 +1848,7 @@ function _renderFullProfileSync(student, opts = {}) {
       projTabBtn.style.display = "";
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
-          <div class="fp-proj-empty-icon">🚀</div>
+          <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
           <p class="fp-proj-empty-sub">Graduation projects are added by the admin. Want yours added? Send the project's name, track, and your name (as shown here) via Contact Developer — once it's added, you'll be able to edit it yourself.</p>
           <button type="button" class="btn-primary fp-request-proj">${uiIcon("mail")} Contact Developer</button>
@@ -1856,7 +1871,7 @@ function _renderFullProfileSync(student, opts = {}) {
       projTabBtn.style.display = "";
       projPanel.innerHTML = `
         <div class="fp-proj-empty">
-          <div class="fp-proj-empty-icon">🚀</div>
+          <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
           <p class="fp-proj-empty-sub">${esc(student.name || "This student")} hasn't added a graduation project yet.</p>
         </div>`;
@@ -3621,15 +3636,15 @@ let currentProjectCat = "All";
 // This way every project gets an icon + colour, not just the original three.
 const PROJ_ICONS = {
   digital: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3"/></svg>`,
-  // Was a full-colour PNG (icons/embedded_icon.png) — the one raster in a set
-  // of line icons, so it could not take the card's colour and looked pasted
-  // on next to its neighbours. A microcontroller with a firmware waveform
-  // running through it: same grid, same stroke, and distinct from `digital`,
-  // whose chip has a solid core.
-  embedded: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2.5"/><path d="M7.5 13l2-3.2 2 4.4 2-3.2 1.5 2"/><path d="M9 1.5v2.5M15 1.5v2.5M9 20v2.5M15 20v2.5M1.5 9H4M1.5 15H4M20 9h2.5M20 15h2.5"/></svg>`,
-  // A topology, not a globe: the globe read as "the internet / a website",
-  // which is what `software` is for.
-  network: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.6"/><circle cx="5" cy="5" r="2.2"/><circle cx="19" cy="5" r="2.2"/><circle cx="12" cy="20.4" r="2.2"/><path d="M6.6 6.6l3.6 3.6M17.4 6.6l-3.6 3.6M12 14.6v3.6"/></svg>`,
+  // Embedded and network keep the marks the site has always used. They were
+  // briefly redrawn as line icons for consistency with the rest of the set;
+  // the owner asked for the originals back, so these two are FIXED — treat
+  // them as the site's identity for those tracks, not as a style choice to
+  // be revisited. The PNG is a raster and therefore ignores --cat-stroke;
+  // .proj-card-img-icon's filter is what tints it, and every container that
+  // can show a category mark sizes that class alongside its svg rule.
+  embedded: `<img src="icons/embedded_icon.png" alt="" class="proj-card-img-icon" />`,
+  network: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
   // The old one was a second chip with a smaller core — indistinguishable
   // from `digital` at 22px, which is the size it actually renders at.
   ai: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.85 5.05L18.9 9.9l-5.05 1.85L12 16.8l-1.85-5.05L5.1 9.9l5.05-1.85L12 3z"/><path d="M18.4 15l.75 2.05 2.05.75-2.05.75-.75 2.05-.75-2.05-2.05-.75 2.05-.75.75-2.05z"/></svg>`,
@@ -4265,7 +4280,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     const isLeader = m.leader;
     let avatarHtml;
     if (student && student.photo) {
-      avatarHtml = `<img class="pd-member-av" src="${esc(r2PhotoUrl(student.photo))}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" /><span class="pd-member-av pd-member-initials" style="display:none;background:${esc(avatarColor(student))}">${initials}</span>`;
+      avatarHtml = `<img class="pd-member-av" src="${esc(r2PhotoUrl(student.photo))}" alt="" loading="lazy" data-fallback="next" /><span class="pd-member-av pd-member-initials" style="display:none;background:${esc(avatarColor(student))}">${initials}</span>`;
     } else {
       avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${esc(avatarColor(student || memberStudentId(m) || m.name))}">${initials}</span>`;
     }
@@ -5445,6 +5460,31 @@ function goBackFromPortal() {
   }
 }
 window.goBackFromPortal = goBackFromPortal;
+
+/* ===== Broken-image fallbacks =====
+ *
+ * Three images carried `onerror="this.style.display='none'…"` attributes,
+ * which is the same inline-handler pattern the CSP below was written to
+ * forbid — so the browser blocked every one of them and the fallback never
+ * ran: a photo whose R2 object had gone missing sat there as a broken-image
+ * glyph instead of collapsing to the initials underneath. Declared with
+ * `data-fallback` and handled here instead.
+ *
+ * Capture phase, and on `document` rather than `window`: `error` does not
+ * bubble, so a listener on an ancestor only ever sees it on the way down.
+ * Delegated for the same reason as the clicks below — these images are drawn
+ * into panels that re-render.
+ */
+document.addEventListener("error", (e) => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.dataset.fallback) return;
+  img.style.display = "none";
+  // "next" reveals the sibling standing by (the initials avatar); "hide" just
+  // takes the image out of the flow.
+  if (img.dataset.fallback === "next" && img.nextElementSibling) {
+    img.nextElementSibling.style.display = "flex";
+  }
+}, true);
 
 /* ===== Declarative click actions =====
  *

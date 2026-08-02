@@ -1507,8 +1507,11 @@ function hydrateProfileForm() {
   } else {
     // Create mode — clean slate (keep Google name prefill via updateAuthUI).
     if (titleEl) titleEl.textContent = "Create your profile";
-    if (subEl) subEl.textContent = "Fill in your details — your card goes live once an admin approves it";
-    if (btnLabel) btnLabel.textContent = "⚡ Create profile";
+    // Not a literal: this subtitle is one of the two strings applyApprovalCopy
+    // owns, and hardcoding it here re-promised admin approval on every entry
+    // into create mode even with auto-approve on (whichever ran last won).
+    applyApprovalCopy(!!window.__autoApprove);
+    if (btnLabel) btnLabel.innerHTML = `${ico("plus")} Create profile`;
     if (badge) badge.style.display = "none";
     formState.coverFile = null;
     formState.coverPath = "";
@@ -3199,7 +3202,7 @@ function renderPending() {
         // sees exactly how the card will look once live.
         const ini = (d.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
         const avatar = photo
-          ? `<div class="student-photo-wrap"><img class="student-photo" src="${photo}" alt="" onerror="this.style.display='none'"></div>`
+          ? `<div class="student-photo-wrap"><img class="student-photo" src="${photo}" alt="" data-fallback="hide"></div>`
           : `<div class="student-photo-wrap"><div class="student-avatar" style="background:${esc(d.color || "var(--gradient-2)")}">${esc(ini)}</div></div>`;
         const previewTracks = trackList.map((t) => `<span class="student-track">${esc(t)}</span>`).join("");
         const cardPreview = `
@@ -3214,7 +3217,7 @@ function renderPending() {
           </div>`;
         body = `
           <div class="pc-student">
-            ${photo ? `<img class="pc-photo" src="${photo}" alt="" onerror="this.style.display='none'">` : ""}
+            ${photo ? `<img class="pc-photo" src="${photo}" alt="" data-fallback="hide">` : ""}
             <div class="pc-fields">
               <div class="pc-name">${esc(d.name)}</div>
               <div class="pc-meta">${esc([
@@ -3680,7 +3683,10 @@ function cohortIsComplete(c) {
 }
 
 function cohortLabel(c) {
-  return [CAMPUS_WORD[c.gender] || c.gender, deptName(c.department) || c.department, `class of ${c.classYear}`]
+  const s = c || {};
+  // Each part drops out on its own when absent — a half-known cohort must read
+  // as a shorter label, never as "class of undefined".
+  return [CAMPUS_WORD[s.gender] || s.gender, deptName(s.department) || s.department, s.classYear ? `class of ${s.classYear}` : ""]
     .filter(Boolean)
     .join(" · ");
 }
@@ -4030,6 +4036,30 @@ function openProjectEditor(project, opts = {}) {
   let team = (Array.isArray(project.team) ? project.team : Object.values(project.team || {}))
     .map((m) => ({ name: m.name, leader: !!m.leader, key: m.studentId || m.key || "", uid: m.uid || "" }));
 
+  // Campus / department / class year are the admin's alone — on an edit as
+  // much as on a create, because /api/projects/[id]/update only applies those
+  // three for an admin caller and silently drops them from anyone else. Three
+  // live selects the server ignores are worse than none, so a locked scope is
+  // STATED instead of asked for. The selects stay in the DOM, hidden: they are
+  // still what the save reads.
+  const scopeLocked = selfServe || !isAdmin;
+  // One source for that fact. The stated label used to come from opts.cohort
+  // while the hidden selects came from `project`, so a caller that set one and
+  // not the other got a form promising a cohort it would then refuse to save
+  // ("Pick the campus"). Fold the fallback into `project` up front and let
+  // everything downstream — label, selects, save — read the same fields.
+  if (scopeLocked) {
+    const fb = (isNew ? (opts.cohort || selfCohort() || {}) : {});
+    project = Object.assign({}, project, {
+      gender: project.gender || fb.gender || "",
+      department: project.department || fb.department || "",
+      classYear: project.classYear || fb.classYear || "",
+    });
+  }
+  const lockedCohort = {
+    gender: project.gender, department: project.department, classYear: project.classYear,
+  };
+
   // Defaults for the hierarchy fields — everyone here is Al-Azhar Engineering,
   // but department and class year are never assumed: a blank value leaves the
   // select on its "Select…" placeholder so a new project across ANY department
@@ -4137,8 +4167,8 @@ function openProjectEditor(project, opts = {}) {
              from the caller's own card whatever the request says), so the
              student is shown the scope instead of being asked for it. The
              selects stay in the DOM, hidden: they are what the save reads. -->
-        ${selfServe ? `<p class="pe-scope-fixed">This project is filed under your cohort — <strong>${esc(cohortLabel(opts.cohort || selfCohort()))}</strong>.</p>` : ""}
-        <div class="pe-grid pe-grid-scope"${selfServe ? " hidden" : ""}>
+        ${scopeLocked ? `<p class="pe-scope-fixed">This project is filed under ${isNew ? "your cohort" : "the cohort"} — <strong>${esc(cohortLabel(lockedCohort))}</strong>.${isAdmin ? "" : " Only an admin can move it."}</p>` : ""}
+        <div class="pe-grid pe-grid-scope"${scopeLocked ? " hidden" : ""}>
           <div>
             <label class="field-label">Campus <span class="required" aria-hidden="true">*</span></label>
             <select id="peGenderSel" class="field-input pe-gender">
@@ -4165,12 +4195,26 @@ function openProjectEditor(project, opts = {}) {
         <input type="url" class="field-input pe-repo" value="${esc(project.repo || "")}" placeholder="https://github.com/…" />
 
         ${window.Thesis ? window.Thesis.nudgeHtml(project) : ""}
-        <!-- Uploading a document needs a project id to attach it to, which a
-             project being created for the first time does not have yet. The
-             admin's own add flow has always shown the empty drop zones here;
-             a student's first-ever project should not open on three upload
-             boxes it cannot use. Create it, then come back and add the book. -->
-        ${window.Thesis && !(selfServe && isNew) ? window.Thesis.renderSection(project, { isAdmin }) : ""}
+        <!-- Uploading a document needs a project id to attach it to, and a
+             project being created for the first time does not have one yet:
+             /api/thesis/sign takes a projectId and checks membership on it.
+             So the slot is SHOWN on create (it is part of the form, and
+             hiding it made people think their project could never carry a
+             book) but it is inert, and the save below reopens the editor on
+             the real project with these boxes live. That reopen is the whole
+             reason this can be honest rather than a dead promise.
+             This used to render live drop zones for the admin's add flow —
+             they looked usable and every drop failed. -->
+        ${window.Thesis && !isNew ? window.Thesis.renderSection(project, { isAdmin }) : ""}
+        ${isNew ? `
+        <label class="field-label" style="margin-top:0.6rem;">Documents</label>
+        <div class="pe-docs-later">
+          ${ico("folder", { size: 20 })}
+          <div>
+            <strong>Book, proposal and presentation</strong>
+            <span>They attach to the project itself, so they open as soon as it exists. Hit <em>Create project</em> and the upload boxes appear right here.</span>
+          </div>
+        </div>` : ""}
 
         <label class="field-label" style="margin-top:0.6rem;">Team</label>
         <div class="pe-team"></div>
@@ -4231,7 +4275,11 @@ function openProjectEditor(project, opts = {}) {
   if (!opts.historyOwned) history.pushState({ projectEditor: true }, "", location.href);
   const onPop = () => { close(true); };
   window.addEventListener("popstate", onPop);
-  const close = (fromPop = false) => {
+  // `keepEntry` hands the pushed entry to a replacement overlay instead of
+  // popping it — the create → "now upload the book" swap. Popping here would
+  // be worse than untidy: history.back() is QUEUED, so the replacement's own
+  // pushState lands first and the queued pop then closes it on sight.
+  const close = (fromPop = false, keepEntry = false) => {
     if (_closed) return;
     _closed = true;
     if (thCtx.abortAll) thCtx.abortAll(); // don't leave an XHR running into a dead UI
@@ -4239,7 +4287,7 @@ function openProjectEditor(project, opts = {}) {
     overlay.remove();
     // If we still own the pushed entry (button/ESC close, not a real back),
     // pop it so history stays clean.
-    if (!fromPop && history.state && history.state.projectEditor) history.back();
+    if (!fromPop && !keepEntry && history.state && history.state.projectEditor) history.back();
   };
 
   // Read the yearbook live on every render: the Firebase fetch may still be in
@@ -4440,8 +4488,22 @@ function openProjectEditor(project, opts = {}) {
     const matches = pool.filter((s) => s.name && foldName(s.name).includes(nq));
     const rows = matches.filter((s) => !onTeam.has(norm(s.name))).slice(0, 12);
     const allOnTeam = matches.length > 0 && rows.length === 0;
-    const outOfScope = !matches.length &&
-      students.filter((s) => s.name && foldName(s.name).includes(nq) && s.gender === currentScope().gender).length;
+    // Students of that name who exist but sit OUTSIDE this cohort. Reported
+    // even when `matches` is non-empty: two accounts sharing a name across two
+    // cohorts used to render "Already on the team." with no hint that a second
+    // one existed at all, which reads as the search being broken. Say where
+    // they are instead — the cohort lock is deliberate, so it can be explained.
+    const inPool = new Set(pool.map((s) => s._key || s.name));
+    const elsewhere = students.filter((s) =>
+      s.name && foldName(s.name).includes(nq) && !inPool.has(s._key || s.name));
+    const whereBits = (s) => [
+      CAMPUS_LABEL[s.gender] || s.gender,
+      deptName(s.department) || s.department,
+      s.classYear ? `class of ${s.classYear}` : "",
+    ].filter(Boolean).join(" · ");
+    const elsewhereNote = elsewhere.length === 1
+      ? `${esc(elsewhere[0].name)} is in ${esc(whereBits(elsewhere[0]))}, not this project's cohort.`
+      : `${elsewhere.length} other students by that name are in different cohorts.`;
     resultsEl.innerHTML = rows.map((s, i) => `<button type="button" class="admin-picker-row" data-i="${i}">
       ${avatarHtml(s, s.name)}
       <span class="admin-picker-meta">
@@ -4451,8 +4513,9 @@ function openProjectEditor(project, opts = {}) {
     </button>`).join("")
       || `<p class="admin-picker-empty">${
            !students.length ? "Loading the yearbook…"
+           : allOnTeam && elsewhere.length ? `Already on the team. ${elsewhereNote} A project can only include students from its own cohort.`
            : allOnTeam ? "Already on the team."
-           : outOfScope ? "Nobody by that name in this project's cohort — they're from another department or class year."
+           : elsewhere.length ? `${elsewhereNote} A project can only include students from its own cohort.`
            : "No student in this cohort matches that name."
          }</p>`;
     resultsEl.querySelectorAll(".admin-picker-row").forEach((btn) => btn.addEventListener("click", () => {
@@ -4769,6 +4832,22 @@ function openProjectEditor(project, opts = {}) {
         if (typeof window.refreshOpenProfileAuth === "function") {
           setTimeout(() => window.refreshOpenProfileAuth(), 700);
         }
+      }
+      // The other half of the .pe-docs-later promise: the project now has an
+      // id, so reopen the SAME editor on it in edit mode, where the document
+      // sections are real. Built from the payload we just sent rather than
+      // from a refetch — the R2 projection is eventually consistent and a
+      // lookup here would race it — and with no documents, which is exactly
+      // true of a project one request old. `historyOwned` because this overlay
+      // already owns the history entry; the replacement inherits it instead of
+      // pushing a second one (see close()'s keepEntry).
+      if (isNew && json.projectId) {
+        const created = Object.assign({}, payload, { _key: json.projectId, id: json.projectId });
+        setTimeout(() => {
+          close(false, true);
+          openProjectEditor(created, { focusDoc: "thesis", historyOwned: true });
+        }, 600);
+        return;
       }
       setTimeout(close, 600);
     } catch (e) {

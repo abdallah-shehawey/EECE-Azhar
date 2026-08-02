@@ -12,15 +12,21 @@
     <title>Azhar Engineers — the people and projects of Al-Azhar Engineering</title>
     <meta name="description" content="A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built." />
     <meta name="author" content="Abdallah Shehawey" />
-    <link rel="canonical" href="https://eece57-azhar.vercel.app/" />
+    <!-- azhar-engineers.vercel.app is the site's address. eece57-azhar.vercel.app
+         is an older alias on the SAME deployment and still resolves, so nobody's
+         saved link breaks; pointing the canonical here is what tells crawlers and
+         link-preview scrapers that the two are one page under one name, and that
+         this is the name. There can only be one canonical — listing both would
+         make neither authoritative. -->
+    <link rel="canonical" href="https://azhar-engineers.vercel.app/" />
 
     <!-- ===== Open Graph (Facebook / WhatsApp / Telegram / LinkedIn) ===== -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Azhar Engineers" />
     <meta property="og:title" content="Azhar Engineers — the people and projects of Al-Azhar Engineering" />
     <meta property="og:description" content="A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built." />
-    <meta property="og:url" content="https://eece57-azhar.vercel.app/" />
-    <meta property="og:image" content="https://eece57-azhar.vercel.app/icons/og-image.png" />
+    <meta property="og:url" content="https://azhar-engineers.vercel.app/" />
+    <meta property="og:image" content="https://azhar-engineers.vercel.app/icons/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Azhar Engineers — the people and projects of Al-Azhar Engineering" />
@@ -30,7 +36,7 @@
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Azhar Engineers — the people and projects of Al-Azhar Engineering" />
     <meta name="twitter:description" content="A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built." />
-    <meta name="twitter:image" content="https://eece57-azhar.vercel.app/icons/og-image.png" />
+    <meta name="twitter:image" content="https://azhar-engineers.vercel.app/icons/og-image.png" />
 
     <link rel="preload" href="font/PoetsenOne-Regular.woff2" as="font" type="font/woff2" crossorigin />
     <!-- Preload logos as WebP for fast first paint -->
@@ -728,7 +734,7 @@
                     <div id="validationErrors" class="validation-box hidden" role="alert" aria-live="polite"></div>
 
                     <button type="submit" id="btnGenerate" class="btn-primary">
-                        <span class="btn-label">⚡ Submit for Approval</span>
+                        <span class="btn-label"><svg class="ui-icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg> Submit for Approval</span>
                         <span class="btn-glow"></span>
                     </button>
 
