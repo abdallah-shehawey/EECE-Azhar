@@ -5760,7 +5760,6 @@ body.profile-active .container { display: none; }
        and a 4:1 band that came out 420px tall — a hero, not a header. */
     aspect-ratio: 1584 / 280;
     height: auto;
-    min-height: 104px;
     max-height: 240px;
     border-radius: var(--radius-lg, 22px);
     background: var(--gradient-2);
@@ -6084,11 +6083,24 @@ button.fp-edit {
    font / accessibility text sizes (no fixed heights on text, generous wrap). */
 @media (max-width: 600px) {
     .fp-inner { padding: 0 0.85rem 4rem; }
-    /* A phone is only ~360px of content wide, where the desktop ratio would be
-       a 64px sliver. The floor keeps it a band you can see; the cost is a crop
-       off the left/right, which keeps the centre — where a banner's subject
-       lives — intact. Same value with or without a photo. */
-    .fp-cover { min-height: 92px; max-height: 150px; }
+    /* A phone is only ~360px of content wide, where the strip's own ratio would
+       be a 64px sliver — too thin to sit an avatar against. So the height is set
+       outright here, the same value with or without a photo.
+       NOT with min-height: an aspect-ratio TRANSFERS a min-height into a
+       min-width (92 x 5.66 = 520px), which silently made the banner wider than
+       the phone and pushed its right-hand side off the screen. Dropping the
+       ratio and stating the height is what keeps the box inside the viewport. */
+    .fp-cover { aspect-ratio: auto; height: 92px; }
+    /* But the floor makes the BOX taller than the banner's shape, and filling it
+       would crop ~30% off the left and right — which on a banner is the middle
+       of someone's name. Fit the whole thing instead; the strip either side is
+       the page's own background (the photo replaces the gradient, so there is no
+       colour to clash with), which reads as a framed banner, not a broken one. */
+    .fp-cover.has-cover {
+        background-size: contain;
+        background-repeat: no-repeat;
+        background-position: center;
+    }
     .fp-header {
         flex-direction: column;
         align-items: center;
@@ -6126,7 +6138,7 @@ button.fp-edit {
 
 /* Extra-small phones (≤360px): tighten so nothing clips at 320px. */
 @media (max-width: 360px) {
-    .fp-cover { min-height: 84px; }
+    .fp-cover { height: 84px; }
     .fp-header { margin-top: -46px; }
     .fp-avatar { width: 78px; height: 78px; font-size: 1.5rem; border-width: 3px; }
     .fp-grid { grid-template-columns: 1fr; }   /* single column so values never truncate */
@@ -6166,7 +6178,6 @@ button.fp-edit {
        a different aspect than the live page tells the student nothing. */
     aspect-ratio: 1584 / 280;
     height: auto;
-    min-height: 104px;
     max-height: 240px;
     border: none;
     border-radius: var(--radius-lg, 22px);
@@ -6245,7 +6256,10 @@ button.fp-edit {
 .edit-avatar:hover .edit-avatar-cam { filter: brightness(1.12); }
 
 @media (max-width: 600px) {
-    .edit-cover { min-height: 92px; max-height: 150px; }
+    /* Height stated outright, never min-height — see .fp-cover above: with an
+       aspect-ratio, a min-height becomes a min-width and overflows the phone. */
+    .edit-cover { aspect-ratio: auto; height: 92px; }
+    .edit-cover.has-cover { background-size: contain; background-repeat: no-repeat; }
     .edit-avatar { width: 92px; height: 92px; bottom: -48px; }
     .edit-profile-head { margin-bottom: 56px; }
 }

@@ -1240,8 +1240,12 @@ function openContactModal() {
   modal.style.display = "flex";
   const status = document.getElementById("cfStatus");
   if (status) { status.style.display = "none"; status.textContent = ""; }
-  const msg = document.getElementById("cfMessage");
-  if (msg) setTimeout(() => msg.focus(), 50);
+  // Focus the FIRST field, not the message box. Landing the caret in the
+  // textarea skipped the two fields above it — people typed the message, sent
+  // it, and we got a complaint with nobody to answer. Focus follows the reading
+  // order: name → email → message.
+  const first = document.getElementById("cfName");
+  if (first) setTimeout(() => first.focus(), 50);
 }
 function closeContactModal() {
   const modal = document.getElementById("contactModal");
@@ -1470,7 +1474,16 @@ function _renderFullProfileSync(student, opts = {}) {
   //                           like the avatar/yearbook photos. On total failure we
   //                           fall back to the gradient instead of a blank box.
   const cover = document.getElementById("fpCover");
-  if (cover) {
+  if (cover && _fpEditing && cover._previewUrl) {
+    // Mid-edit with a cover already picked: a re-render (a fresh Firebase
+    // payload landing, say) must not wipe the preview back to the saved image —
+    // the picked FILE is still queued in the editor, so reverting the picture
+    // reads as "my upload was lost". Cancel/Save both clear _fpEditing, and the
+    // branch below then repaints from the record as usual.
+    cover.style.backgroundImage = `url("${cover._previewUrl}")`;
+    cover.classList.remove("is-loading");
+    cover.classList.add("has-cover");
+  } else if (cover) {
     cover.classList.remove("is-loading", "has-cover");
     cover.style.backgroundImage = "";
     if (student.cover) {
@@ -1491,8 +1504,10 @@ function _renderFullProfileSync(student, opts = {}) {
         img.onload = () => {
           if (cover._coverToken !== token) return;
           cover.style.backgroundImage = `url("${url}")`;
-          cover.style.backgroundSize = "cover";
-          cover.style.backgroundPosition = "center";
+          // Sizing/position deliberately left to the stylesheet: .fp-cover fills
+          // the strip on a desktop but has to LETTERBOX on a phone (where the
+          // band is floored taller than the banner's own shape), and an inline
+          // `cover` here would out-rank that media query and crop the sides off.
           cover.classList.remove("is-loading");
           cover.classList.add("has-cover");
         };
@@ -1919,6 +1934,11 @@ function _knownSkillPoolJS() {
 function _renderProfileEditInline(student) {
   const about = document.getElementById("fpAbout");
   if (!about) return;
+  // Fresh editing session: forget any cover preview a previous one left behind,
+  // or a re-render during THIS session would resurrect an image the user
+  // already cancelled (see the _previewUrl branch in openFullProfile).
+  const coverEl = document.getElementById("fpCover");
+  if (coverEl) coverEl._previewUrl = null;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // Working copy of the editable fields.
@@ -2272,15 +2292,20 @@ function _renderProfileEditInline(student) {
       // how openFullProfile supersedes a stale load (see its _coverToken race
       // guard) — the in-flight one now returns without touching the element.
       host._coverToken = (host._coverToken || 0) + 1;
+      if (kind === "cover") host._previewUrl = url;
       // .fp-avatar carries no background-size of its own (the read-only render
       // uses the `background` shorthand), so a bare backgroundImage preview
-      // tiled the picture at full size. Set the sizing explicitly for both
-      // hosts, and drop the initials text the photo is replacing — text nodes
-      // only, since the camera button and file input are children too.
+      // tiled the picture at full size — set the sizing inline for it. The
+      // cover is left to the stylesheet on purpose (see the loader above: the
+      // phone breakpoint letterboxes, and an inline value would beat it).
+      // Also drop the initials text the photo is replacing — text nodes only,
+      // since the camera button and file input are children too.
       host.style.backgroundImage = `url("${url}")`;
-      host.style.backgroundSize = "cover";
-      host.style.backgroundPosition = "center";
-      host.style.backgroundRepeat = "no-repeat";
+      if (kind !== "cover") {
+        host.style.backgroundSize = "cover";
+        host.style.backgroundPosition = "center";
+        host.style.backgroundRepeat = "no-repeat";
+      }
       Array.from(host.childNodes).forEach((n) => { if (n.nodeType === 3) host.removeChild(n); });
       host.classList.add("has-img");
       if (kind === "cover") host.classList.add("has-cover");
