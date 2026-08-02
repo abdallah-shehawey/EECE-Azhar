@@ -5686,13 +5686,17 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 body.profile-active .container { display: none; }
 
 .fp-inner {
-    /* Match .container: full page width, same 48px side gutter — the profile
-       page used to be capped at 980px and centered, leaving big dead margins
-       on anything wider than a tablet while every other section (yearbook,
-       projects) already goes edge-to-edge. */
-    max-width: none;
+    /* A centred column, the way Facebook and LinkedIn lay a profile out —
+       roughly LinkedIn's own 1128px of content once the gutter is taken off.
+       This deliberately reverses the earlier "match .container, go edge-to-edge"
+       decision: a yearbook GRID genuinely wants every pixel of a wide screen,
+       but a profile is a document, and stretching it to 1800px is what made the
+       cover banner impossible — either a 14:1 letterbox that sliced the image
+       up, or a 420px hero that swallowed the screen. Capping the column makes
+       the 4:1 banner land at a normal ~280px, with no crop either way. */
+    max-width: 1180px;
     margin: 0 auto;
-    padding: 0 3rem 4rem;
+    padding: 0 1.5rem 4rem;
 }
 
 .fp-back {
@@ -5760,19 +5764,19 @@ body.profile-active .container { display: none; }
 /* A real cover photo (or one on its way in — is-loading is set the moment we
    know the student has one, so the band doesn't jump when it lands): LinkedIn's
    own cover geometry, 1584 × 396 = 4:1.
-   The profile page is edge-to-edge, so the old fixed 130px band made an 1800px
-   wide slot roughly 14:1 — every banner dropped into it was centre-cropped down
-   to a letterbox strip with its title sliced off. image-cropper.js now bakes the
-   crop at exactly this ratio, so at 4:1 the banner is shown whole. The cap only
-   engages on very wide viewports, where the alternative is a 470px hero eating
-   the screen; it costs a small symmetrical top/bottom trim, which is what
-   LinkedIn's desktop banner does too. */
+   The old fixed 130px band, on a page that ran edge-to-edge, was roughly a 14:1
+   slot — every banner dropped into it was centre-cropped down to a letterbox
+   strip with its title sliced off. image-cropper.js now bakes the crop at
+   exactly this ratio and .fp-inner caps the column at 1180px, so 4:1 lands at
+   about 280px: the banner is shown whole, at the size Facebook and LinkedIn
+   show one. max-height is only a safety net for a viewport wider than the cap
+   could ever produce. */
 .fp-cover.is-loading,
 .fp-cover.has-cover {
     aspect-ratio: 1584 / 396;
     height: auto;
     min-height: 140px;
-    max-height: min(420px, 40vh);
+    max-height: 300px;
 }
 .fp-cover::after {
     content: '';
