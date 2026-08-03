@@ -529,6 +529,33 @@ function deptDisplayName(id) {
 }
 window.deptDisplayName = deptDisplayName;
 
+// The department's official abbreviation ("EECE"). Every meta line on the site
+// is a one-liner — name · department · class year — and the full department
+// name is up to 41 characters, which is longer than everything else on the row
+// put together: it wrapped the profile subtitle, the quick card and the About
+// grid's Department tile onto three lines each. Those lines use the short form
+// instead. Falls back to the full name (then the raw id) so a department seeded
+// without a `short`, or a pre-migration record carrying the old full string,
+// still renders something.
+function deptShortName(id) {
+  if (!id) return "";
+  const d = DEPARTMENTS_MAP[id];
+  return d ? (d.short || d.nameEn || id) : id;
+}
+window.deptShortName = deptShortName;
+
+// The abbreviation with the full name on hover / for screen readers, so
+// shortening a meta line never actually costs the visitor the information.
+// Returns HTML — callers must NOT re-escape it.
+function deptAbbrHtml(id) {
+  const short = deptShortName(id);
+  if (!short) return "";
+  const full = deptDisplayName(id);
+  const title = full && full !== short ? ` title="${escHtml(full)}"` : "";
+  return `<abbr class="dept-abbr"${title}>${escHtml(short)}</abbr>`;
+}
+window.deptAbbrHtml = deptAbbrHtml;
+
 // Legacy projects only carried a short `category` key (Digital/Embedded/Network).
 // A graduation project's TRACK set is a project-level attribute (what the project
 // is about), independent of which tracks its members happen to belong to. Each
@@ -1161,13 +1188,14 @@ function openPhotoModal(student) {
   }
 
   // ── Institution meta (university · department · class year) ──
+  // Bits are individually escaped because the department is an <abbr>.
   let metaHtml = "";
   const metaBits = [
-    student.university || "Al-Azhar University",
-    deptDisplayName(student.department),
-    student.classYear ? `Class of ${student.classYear}` : "",
+    esc(student.university || "Al-Azhar University"),
+    deptAbbrHtml(student.department),
+    student.classYear ? esc(`Class of ${student.classYear}`) : "",
   ].filter(Boolean);
-  if (metaBits.length) metaHtml = `<p class="modal-meta">${esc(metaBits.join(" · "))}</p>`;
+  if (metaBits.length) metaHtml = `<p class="modal-meta">${metaBits.join(" · ")}</p>`;
 
   // Skills are NOT shown in the quick card modal — they live on the full profile.
   const skillsHtml = "";
@@ -1620,10 +1648,28 @@ function _renderFullProfileSync(student, opts = {}) {
     }
   }
   setEl("fpName", student.name || "");
-  setEl("fpSub", [deptDisplayName(student.department), student.classYear ? `Class of ${student.classYear}` : ""].filter(Boolean).join(" · "));
+  // The subtitle sits directly under the name, so it carries the abbreviation
+  // (the full name is spelled out in the About grid a few rows below).
+  setHtml("fpSub", [deptAbbrHtml(student.department), student.classYear ? esc(`Class of ${student.classYear}`) : ""].filter(Boolean).join(" · "));
   setEl("fpUniversity", SITE_UNIVERSITY);
   setEl("fpFaculty", SITE_FACULTY);
-  setEl("fpDepartment", deptDisplayName(student.department) || "—");
+  // The About grid is the one place on the site that still writes the
+  // department out in full — it is the spec sheet, and a visitor from outside
+  // the faculty should be able to read what "EECE" stands for somewhere. It
+  // goes UNDER the abbreviation as the quiet line, and the tooltip carries it
+  // too (the quiet line is dropped on phones, where it cost three wrapped
+  // lines — see .fp-info-sub in style.css).
+  const deptShort = deptShortName(student.department);
+  const deptFull = deptDisplayName(student.department);
+  setEl("fpDepartment", deptShort || "—");
+  const deptEl = document.getElementById("fpDepartment");
+  if (deptEl) deptEl.title = deptFull && deptFull !== deptShort ? deptFull : "";
+  const deptFullEl = document.getElementById("fpDepartmentFull");
+  if (deptFullEl) {
+    const showFull = deptFull && deptFull !== deptShort;
+    deptFullEl.textContent = showFull ? deptFull : "";
+    deptFullEl.style.display = showFull ? "" : "none";
+  }
   setEl("fpClassYear", student.classYear || "—");
 
   const chips = (arr, cls) => {
@@ -1730,11 +1776,11 @@ function _renderFullProfileSync(student, opts = {}) {
         : "";
       // Hierarchy line from the project's own metadata (with safe fallbacks).
       const metaBits = [
-        SITE_UNIVERSITY,
-        deptDisplayName(p.department),
-        p.classYear,
+        esc(SITE_UNIVERSITY),
+        deptAbbrHtml(p.department),
+        esc(p.classYear || ""),
       ].filter(Boolean);
-      const metaHtml = `<p class="fp-proj-meta">${esc(metaBits.join(" · "))}</p>`;
+      const metaHtml = `<p class="fp-proj-meta">${metaBits.join(" · ")}</p>`;
       // Project name (if set)
       const nameHtml = p.name ? `<h3 class="fp-proj-name">${esc(p.name)}</h3>` : "";
       // Supervisor + repo + documents — same block the project detail modal uses.
@@ -2570,6 +2616,8 @@ function initFullProfile() {
   });
 }
 function setEl(id, t) { const el = document.getElementById(id); if (el) el.textContent = t; }
+// Same, for a line built out of already-escaped pieces (e.g. a department <abbr>).
+function setHtml(id, html) { const el = document.getElementById(id); if (el) el.innerHTML = html; }
 function fpBlock(wrapId, innerId, html) {
   const wrap = document.getElementById(wrapId), inner = document.getElementById(innerId);
   if (inner) inner.innerHTML = html;
@@ -4265,11 +4313,11 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // The Supervisor / repo / documents rectangle is built further down: it needs
   // canEditProject, which isn't known yet at this point.
 
-  // Meta line
+  // Meta line (bits pre-escaped — the department renders as an <abbr>)
   const metaBits = [
-    SITE_UNIVERSITY,
-    deptDisplayName(project.department),
-    project.classYear,
+    esc(SITE_UNIVERSITY),
+    deptAbbrHtml(project.department),
+    esc(project.classYear || ""),
   ].filter(Boolean);
 
   // Team members: photo only. The name isn't printed — it rides on title/aria-label
@@ -4342,7 +4390,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
           <span class="pd-icon cat-${catKey}">${iconObj.html}</span>
           <div class="pd-header-text">
             <span class="pd-cat-label">${esc(catLabel)}</span>
-            <span class="pd-meta">${esc(metaBits.join(" · "))}</span>
+            <span class="pd-meta">${metaBits.join(" · ")}</span>
           </div>
         </div>
         ${tracksHtml}

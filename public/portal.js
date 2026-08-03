@@ -467,6 +467,13 @@ function deptName(id) {
   return typeof window.deptDisplayName === "function" ? window.deptDisplayName(id) : id;
 }
 
+// The same, but the department's abbreviation ("EECE") — for the one-line meta
+// rows where the full name is longer than everything else on the row put
+// together. Falls back to the full name.
+function deptShort(id) {
+  return typeof window.deptShortName === "function" ? window.deptShortName(id) : deptName(id);
+}
+
 /*
  * Optimistic auth paint. Firebase restoring the session is async, so on a refresh
  * the header would briefly show a skeleton before the avatar reappears. We cached
@@ -1620,7 +1627,7 @@ function renderProfileView() {
     }
   }
   setText("pvName", p.name || "");
-  const metaBits = [deptName(p.department), p.university, p.classYear ? `Class of ${p.classYear}` : ""].filter(Boolean);
+  const metaBits = [deptShort(p.department), p.university, p.classYear ? `Class of ${p.classYear}` : ""].filter(Boolean);
   setText("pvMeta", metaBits.join(" · "));
 
   // Status pill in the name row
@@ -3222,7 +3229,7 @@ function renderPending() {
               <div class="pc-name">${esc(d.name)}</div>
               <div class="pc-meta">${esc([
                 d.gender === "female" ? "Girls" : d.gender === "male" ? "Boys" : "",
-                deptName(d.department),
+                deptShort(d.department),
                 d.classYear ? "Class of " + d.classYear : "",
               ].filter(Boolean).join(" · "))}</div>
               <div class="chip-container">${tracks}</div>
@@ -4510,7 +4517,7 @@ function openProjectEditor(project, opts = {}) {
       ${avatarHtml(s, s.name)}
       <span class="admin-picker-meta">
         <span class="admin-picker-name">${esc(s.name)}</span>
-        <span class="admin-picker-dept">${esc(deptName(s.department) || s.department || "")}</span>
+        <span class="admin-picker-dept" title="${esc(deptName(s.department) || "")}">${esc(deptShort(s.department) || s.department || "")}</span>
       </span>
     </button>`).join("")
       || `<p class="admin-picker-empty">${
