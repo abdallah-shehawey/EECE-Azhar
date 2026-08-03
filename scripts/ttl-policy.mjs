@@ -18,12 +18,23 @@
 // ttls update` needs the gcloud SDK installed; this talks to the same REST API
 // directly with the service account already in .env.local.
 //
-// NOTE ON CREDENTIALS: reading and writing a field's TTL config needs
-// `datastore.indexes.update` on the project. The Firebase Admin SDK service
-// account usually has it via "Firebase Admin SDK Administrator Service Agent",
-// but a narrowed key will answer 403 — in which case do it once by hand:
-// Firebase console -> Firestore -> TTL -> Create policy -> collection group
-// `rateLimits`, field `expiresAt`.
+// STATUS ON THIS PROJECT (checked 2026-08-03): --set CANNOT work, and neither
+// can the console. TTL is a Blaze-plan feature; this project is on Spark, so
+// the PATCH answers:
+//
+//     403: Project eece-azhar-6f18d has billing disabled. Please enable it.
+//
+// The Cloud console surfaces the same failure as "Missing or insufficient
+// permissions" and only shows the real reason behind "View details", which is
+// what makes this worth writing down. It is NOT a narrowed service-account
+// key: the project owner's own account gets the identical refusal.
+//
+// The cleanup therefore lives in code — lib/rate-limit-sweep.server.ts, run
+// from /api/cron/publish. If the project is ever moved to Blaze, `--set` here
+// will start working and the sweep becomes a harmless no-op.
+//
+// GET still works on any plan, so this script remains useful for confirming
+// which of the two mechanisms is in play.
 
 import { JWT } from 'google-auth-library';
 

@@ -99,7 +99,7 @@ class FakeQuery {
   ) {}
 
   where(field: string, op: string, value: unknown): FakeQuery {
-    if (op !== "==" && op !== "array-contains") {
+    if (op !== "==" && op !== "array-contains" && op !== "<") {
       throw new Error(`fake-firestore: unsupported operator "${op}" — add it deliberately`);
     }
     return new FakeQuery(this.store, this.path, [...this.filters, [field, op, value]], this.lim);
@@ -115,6 +115,16 @@ class FakeQuery {
       rows = rows.filter(([, doc]) => {
         const actual = readPath(doc, field);
         if (op === "==") return actual === value;
+        if (op === "<") {
+          // Firestore compares timestamps, not the JS objects they arrive as —
+          // and `clone()` has already turned any stored Date into its ISO
+          // string, so normalise both sides to a number before comparing.
+          const ms = (v: unknown) =>
+            v instanceof Date ? v.getTime() : typeof v === "string" ? Date.parse(v) : Number(v);
+          const a = ms(actual);
+          const b = ms(value);
+          return Number.isFinite(a) && Number.isFinite(b) && a < b;
+        }
         return Array.isArray(actual) && actual.includes(value);
       });
     }

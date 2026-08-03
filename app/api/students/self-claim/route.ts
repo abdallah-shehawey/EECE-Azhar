@@ -80,27 +80,58 @@ export async function POST(request: Request) {
   // be the only path: every sign-in read the entire students collection, so a
   // few visitors who aren't students at all could burn the day's whole
   // Firestore read quota between them, and the publish pipeline then failed
-  // for everyone. Rate-limited because it is the expensive branch, and
-  // self-healing because each pass rewrites what it finds in normalized form,
-  // so the collection converges on the fast path above and this stops running.
+  // for everyone.
+  //
+  // Gated on a one-time marker, because the rate limit alone was a mitigation
+  // and not the fix. The fast path finds nothing for a caller with NO card —
+  // which is exactly the non-student visitor this is meant to protect against
+  // — so control fell through to the full scan for that whole population, on
+  // every sign-in, capped only at 5 per 10 minutes each. The scan is
+  // self-healing: one complete pass leaves every stored email normalized, and
+  // from then on the indexed query above can find anything this could. So the
+  // pass that achieves that records the fact, and nobody pays for it again.
+  //
+  // `docs.length < PAGE` is what proves the pass was complete — a pass that
+  // stopped early (or repaired more than one batch could hold) must not claim
+  // the collection is clean.
   if (!match) {
-    if (!(await rateLimit(`selfClaimScan_${user.uid}`, 5, 10 * 60 * 1000))) {
-      return NextResponse.json({ error: "Too many attempts. Try again shortly." }, { status: 429 });
-    }
-    const studentsSnap = await adminDb.collection("students").get();
-    const repairs = adminDb.batch();
-    let repairCount = 0;
-    for (const d of studentsSnap.docs) {
-      const s = d.data() as Student;
-      const normalized = normalizeEmail(s.email);
-      if (s.email && s.email !== normalized && repairCount < 400) {
-        repairs.update(d.ref, { email: normalized });
-        repairCount++;
+    const markerRef = adminDb.collection("meta").doc("emailNormalization");
+    const marker = await markerRef.get();
+
+    if (!marker.exists || marker.data()?.done !== true) {
+      if (!(await rateLimit(`selfClaimScan_${user.uid}`, 5, 10 * 60 * 1000))) {
+        return NextResponse.json({ error: "Too many attempts. Try again shortly." }, { status: 429 });
       }
-      if (!match && isFreeMatch(s)) match = d;
-    }
-    if (repairCount > 0) {
-      await repairs.commit().catch((err) => console.warn("self-claim: email normalization repair failed", err));
+      const studentsSnap = await adminDb.collection("students").get();
+      const repairs = adminDb.batch();
+      let repairCount = 0;
+      let unrepaired = 0;
+      for (const d of studentsSnap.docs) {
+        const s = d.data() as Student;
+        const normalized = normalizeEmail(s.email);
+        if (s.email && s.email !== normalized) {
+          if (repairCount < 400) {
+            repairs.update(d.ref, { email: normalized });
+            repairCount++;
+          } else {
+            unrepaired++;
+          }
+        }
+        if (!match && isFreeMatch(s)) match = d;
+      }
+      if (repairCount > 0) {
+        await repairs.commit().catch((err) => {
+          console.warn("self-claim: email normalization repair failed", err);
+          unrepaired += repairCount;
+        });
+      }
+      // Only claim completion when this pass really did leave nothing behind.
+      // If it didn't, the next sign-in runs it again and finishes the job.
+      if (unrepaired === 0) {
+        await markerRef
+          .set({ done: true, completedAt: Date.now(), scanned: studentsSnap.size, repaired: repairCount })
+          .catch((err) => console.warn("self-claim: could not record the normalization marker", err));
+      }
     }
   }
 

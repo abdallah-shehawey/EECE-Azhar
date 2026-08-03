@@ -16,11 +16,14 @@ export async function rateLimit(bucketKey: string, max: number, windowMs: number
     const snap = await tx.get(ref);
     const cur = snap.data() as { start: number; count: number } | undefined;
     if (!cur || now - cur.start > windowMs) {
-      // `expiresAt` exists for a Firestore TTL policy on the `rateLimits`
-      // collection (see README — it has to be enabled once in the console or
-      // via gcloud; the field alone does nothing). Without it this collection
-      // only ever grows: one document per IP that has ever touched the public
-      // contact form, kept forever to enforce a ten-minute window.
+      // `expiresAt` is what makes a finished window collectable. The field
+      // alone deletes nothing — Firestore's own TTL would, but that is a
+      // Blaze-only feature and this project runs on Spark ("403: Project
+      // eece-azhar-6f18d has billing disabled"), so the cron sweeps the
+      // collection instead: lib/rate-limit-sweep.server.ts. Without either,
+      // this collection only ever grows: one document per IP that has ever
+      // touched the public contact form, kept forever to enforce a ten-minute
+      // window.
       tx.set(ref, { start: now, count: 1, expiresAt: new Date(now + windowMs * 2) });
       return true;
     }
