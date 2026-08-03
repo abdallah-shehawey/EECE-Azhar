@@ -34,6 +34,14 @@ firebase-debug.log
 firestore-debug.log
 ui-debug.log
 
+# This checkout lives on an NTFS/FUSE mount, where deleting a file another
+# process still has open does not remove it — the kernel renames it to
+# .fuse_hidden<inode><counter> and keeps it until that process exits. Killing a
+# dev server or an emulator while its log is being written leaves one behind,
+# and it shows up as an untracked file whose name matches no other rule (the
+# emulator's own log IS ignored above; the hidden rename is not).
+.fuse_hidden*
+
 # firebase emulator export (npm run emu --export-on-exit)
 /seed/
 
