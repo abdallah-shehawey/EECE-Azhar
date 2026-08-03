@@ -91,9 +91,10 @@ export async function POST(request: Request) {
   // from then on the indexed query above can find anything this could. So the
   // pass that achieves that records the fact, and nobody pays for it again.
   //
-  // `docs.length < PAGE` is what proves the pass was complete — a pass that
-  // stopped early (or repaired more than one batch could hold) must not claim
-  // the collection is clean.
+  // `unrepaired === 0` is what proves the pass was complete. A pass that found
+  // more than one batch could hold, or whose commit failed, must not claim the
+  // collection is clean — it leaves the marker unwritten and the next sign-in
+  // finishes the job.
   if (!match) {
     const markerRef = adminDb.collection("meta").doc("emailNormalization");
     const marker = await markerRef.get();
