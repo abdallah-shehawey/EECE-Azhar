@@ -5,6 +5,7 @@ import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
 import { syncTeamDenormalization, resolveMemberUids } from "@/lib/projects/team-sync.server";
 import { appendProjectAudit, diffProject, resolveActor } from "@/lib/projects/audit.server";
+import { SelfServeError, cohortOf, resolveTeamForUpdate } from "@/lib/projects/self-serve.server";
 import type { Gender, Project, ProjectTeamMember } from "@/lib/schema";
 
 // Any team member OR the admin may call this — requireProjectMember is the
@@ -44,7 +45,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     team?: ProjectTeamMember[];
   };
 
-  const nextTeam = body.team ?? existing.team ?? [];
+  // The team is the one field a request cannot simply assert. An admin's is
+  // taken as written (they pick the scope and the team, and can see and undo
+  // what they did); a member's is re-read from Firestore and cohort-checked,
+  // exactly as /api/projects/create does — see resolveTeamForUpdate for what
+  // taking it verbatim allowed.
+  let nextTeam: ProjectTeamMember[];
+  if (callerIsAdmin) {
+    nextTeam = body.team ?? existing.team ?? [];
+  } else {
+    try {
+      nextTeam = await resolveTeamForUpdate(body.team, existing.team ?? [], cohortOf(existing));
+    } catch (err) {
+      if (err instanceof SelfServeError) return NextResponse.json({ error: err.message }, { status: err.status });
+      throw err;
+    }
+  }
   const memberUids = await resolveMemberUids(nextTeam);
 
   const updates: Partial<Project> = {

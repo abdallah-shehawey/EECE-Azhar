@@ -4479,14 +4479,22 @@ function openProjectEditor(project, opts = {}) {
     if (!nq) { resultsEl.innerHTML = ""; return; }
     const students = getStudents();
     const pool = candidatePool();
-    const onTeam = new Set(team.map((m) => norm(m.name)));
+    // Who is already on the team, by CARD ID — never by name. This faculty has
+    // students who share a full name (three Abdallahs), and a name-keyed check
+    // made the second of any such pair impossible to add: you picked one, then
+    // searched for the other and the picker answered "Already on the team."
+    // about a different person entirely, with no way past it. Ids are what the
+    // save sends and what the server resolves, so they are what this must ask.
+    // A legacy entry with no id can't hide anyone (and can't be saved either —
+    // the payload drops keyless members).
+    const onTeam = new Set(team.map((m) => m.key).filter(Boolean));
     // Match on name first, THEN drop those already on this team. Keeping the two
     // steps apart lets the empty state say WHY nobody is listed: still loading,
     // everyone matched is already a member, nobody in this cohort by that name,
     // or a match that exists only outside the scope. (There is no
     // one-project-per-student limit — a student can be on many projects.)
     const matches = pool.filter((s) => s.name && foldName(s.name).includes(nq));
-    const rows = matches.filter((s) => !onTeam.has(norm(s.name))).slice(0, 12);
+    const rows = matches.filter((s) => !onTeam.has(s._key)).slice(0, 12);
     const allOnTeam = matches.length > 0 && rows.length === 0;
     // Students of that name who exist but sit OUTSIDE this cohort. Reported
     // even when `matches` is non-empty: two accounts sharing a name across two

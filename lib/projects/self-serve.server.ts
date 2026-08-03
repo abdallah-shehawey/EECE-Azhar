@@ -12,7 +12,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/admin";
 import { getSiteSettings } from "@/lib/settings.server";
 import type { AuthedUser } from "@/lib/auth/require-admin.server";
-import type { Project, Student } from "@/lib/schema";
+import type { Project, ProjectTeamMember, Student } from "@/lib/schema";
 
 export class SelfServeError extends Error {
   constructor(
@@ -123,4 +123,94 @@ export async function resolveCohortMembers(
     out.set(snap.id, student);
   }
   return out;
+}
+
+/**
+ * The team a non-admin member's edit is allowed to produce.
+ *
+ * /api/projects/create resolves its team this way already; /api/projects/[id]/
+ * update used to take `team` from the request verbatim, which made the editor's
+ * cohort-scoped member picker a client-side courtesy rather than a rule. A
+ * hand-built update could name any studentId on the site with any display
+ * name, and syncTeamDenormalization would then stamp that project onto the
+ * named student's card — overwriting the graduation project they are actually
+ * on. Same permission, same enforcement, so the two cannot drift.
+ *
+ * Two deliberate asymmetries with create:
+ *
+ *  - The cohort checked against is the PROJECT's, not the caller's. A member
+ *    edits the team of the project they are on, wherever an admin filed it.
+ *  - Only NEWLY added members are cohort-checked. Faculty-scope-spec.md §4:
+ *    an edit must never silently drop a member who no longer matches the
+ *    scope, and refusing the whole save would be worse — it would freeze a
+ *    team an admin had legitimately assembled across cohorts, or one whose
+ *    scope was moved after the fact. Existing members are kept as stored.
+ *
+ * Names and uids always come from the stored student docs, never the request.
+ */
+export async function resolveTeamForUpdate(
+  requested: ProjectTeamMember[] | undefined,
+  existingTeam: ProjectTeamMember[],
+  cohort: Cohort
+): Promise<ProjectTeamMember[]> {
+  if (!Array.isArray(requested)) return existingTeam;
+
+  const existingById = new Map(existingTeam.map((m) => [m.studentId, m]));
+  const wanted: string[] = [];
+  for (const m of requested) {
+    const id = String(m?.studentId ?? "");
+    if (id && !wanted.includes(id)) wanted.push(id);
+  }
+
+  // memberUids is derived from the team, so a team of nobody is a project no
+  // one — not even the person who just did it — can open the editor on again;
+  // only an admin could undo it. The editor refuses this client-side already
+  // ("Add at least one team member"), which is exactly why the server has to.
+  if (wanted.length === 0) {
+    throw new SelfServeError(400, "A project needs at least one team member.");
+  }
+
+  const snaps = await Promise.all(wanted.map((id) => adminDb.collection("students").doc(id).get()));
+  const resolved = new Map<string, ProjectTeamMember>();
+
+  for (const [i, snap] of snaps.entries()) {
+    const id = wanted[i];
+    const wasOnTeam = existingById.has(id);
+
+    // The card is gone. Someone already on the team keeps their entry — their
+    // name on this project is the last true thing known about them, and an
+    // admin deleting a card must not make the team unable to save. A NEW
+    // member with no card is simply not a person this site knows.
+    if (!snap.exists) {
+      if (wasOnTeam) {
+        resolved.set(id, existingById.get(id)!);
+        continue;
+      }
+      throw new SelfServeError(400, "One of the team members isn't on the yearbook any more.");
+    }
+
+    const student = snap.data() as Student;
+    if (!wasOnTeam && !sameCohort(cohortOf(student), cohort)) {
+      throw new SelfServeError(
+        400,
+        `${student.name} isn't in this project's cohort — a team is one campus, one department and one class year.`
+      );
+    }
+
+    resolved.set(id, {
+      studentId: id,
+      name: student.name,
+      leader: false,
+      ...(student.ownerUid ? { uid: student.ownerUid } : {}),
+    });
+  }
+
+  // Exactly one leader: the one this request named if they are on the resulting
+  // team, else whoever already held it, else the first member. A team that
+  // drops its own leader must not end up with none.
+  const requestedLeader = requested.find((m) => m?.leader && resolved.has(String(m.studentId)))?.studentId;
+  const keptLeader = existingTeam.find((m) => m.leader && resolved.has(m.studentId))?.studentId;
+  const leaderId = String(requestedLeader ?? keptLeader ?? wanted[0] ?? "");
+
+  return wanted.map((id) => ({ ...resolved.get(id)!, leader: id === leaderId }));
 }
