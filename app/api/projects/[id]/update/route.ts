@@ -6,6 +6,7 @@ import { publishScopeInline } from "@/lib/publish/inline.server";
 import { syncTeamDenormalization, resolveMemberUids } from "@/lib/projects/team-sync.server";
 import { appendProjectAudit, diffProject, resolveActor } from "@/lib/projects/audit.server";
 import { SelfServeError, cohortOf, resolveTeamForUpdate } from "@/lib/projects/self-serve.server";
+import { PROJECT_LIMITS, cleanBody, cleanLine, cleanTracks } from "@/lib/projects/content";
 import type { Gender, Project, ProjectTeamMember } from "@/lib/schema";
 
 // Any team member OR the admin may call this — requireProjectMember is the
@@ -63,13 +64,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const memberUids = await resolveMemberUids(nextTeam);
 
+  // `?? existing` keeps a field the request didn't mention; a field it DID
+  // mention is bounded before it is stored, because all of these are copied
+  // into the public cohort shard (lib/projects/content.ts).
   const updates: Partial<Project> = {
-    name: body.name ?? existing.name,
-    category: body.category ?? existing.category,
-    tracks: body.tracks ?? existing.tracks,
-    description: body.description ?? existing.description,
-    repo: body.repo ?? existing.repo,
-    supervisor: body.supervisor ?? existing.supervisor,
+    name: body.name === undefined ? existing.name : cleanLine(body.name, PROJECT_LIMITS.name) || existing.name,
+    category: body.category === undefined ? existing.category : cleanLine(body.category, PROJECT_LIMITS.category),
+    tracks: body.tracks === undefined ? existing.tracks : cleanTracks(body.tracks),
+    description:
+      body.description === undefined ? existing.description : cleanBody(body.description, PROJECT_LIMITS.description),
+    repo: body.repo === undefined ? existing.repo : cleanLine(body.repo, PROJECT_LIMITS.repo),
+    supervisor:
+      body.supervisor === undefined ? existing.supervisor : cleanLine(body.supervisor, PROJECT_LIMITS.supervisor),
     team: nextTeam,
     memberUids,
     memberStudentIds: nextTeam.map((m) => m.studentId),

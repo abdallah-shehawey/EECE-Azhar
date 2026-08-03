@@ -3419,42 +3419,36 @@ async function adminDeleteStudent(student) {
     // by the shard/enrichment path — never the name or the uid.
     const studentId = student._key;
 
-    // ownerUid must come from the LIVE doc, not from `student`. The record the
-    // grid hands us is the published R2 shard card (lib/manifest.ts
-    // StudentCard), and that deliberately carries no ownerUid — so reading it
-    // off `student` was undefined for anyone deleted straight from the grid,
-    // the profiles/{uid} pointer survived the delete, and the account was left
-    // pointing at a student doc that no longer exists. (`npm run doctor`
-    // reports exactly that as "points at student …, which no longer exists".)
-    // Falls back to the passed-in value for an already-enriched record.
-    let ownerUid = student.ownerUid || "";
-    let scopeSrc = student;
-    try {
-      const snap = await getDoc(doc(db, "students", studentId));
-      if (snap.exists()) {
-        const live = snap.data() || {};
-        ownerUid = live.ownerUid || ownerUid;
-        // The scope fields DO reach the grid (fetchFirebaseData stamps gender
-        // and classYear onto every shard card, and department is on the card
-        // itself) — prefer the live doc anyway, so the cohort we republish is
-        // the one the record actually belonged to at delete time.
-        scopeSrc = { ...student, ...live };
-      }
-    } catch (e) {
-      console.warn("Could not read the live student doc before delete:", e.message);
-    }
+    // One server call, not three client writes.
+    //
+    // This used to delete profiles/{ownerUid} and students/{id} from here and
+    // republish. It could not do the part that actually matters: taking the
+    // person off the graduation project teams they were on. That left a dead
+    // studentId in the project's `team`, so the public card drew a member with
+    // no photo and a profile link to nowhere — and it BROKE the project for
+    // its own team, because the next save batched an update() onto a card that
+    // no longer existed and Firestore failed the batch.
+    //
+    // /api/admin/students/delete does all of it against the stored documents,
+    // reassigns the leadership if the deleted student held it, writes an audit
+    // entry per project, and republishes every cohort it touched — including a
+    // project filed in a different one.
+    const res = await fetch("/api/admin/students/delete", {
+      method: "POST",
+      headers: await apiAuthHeaders(),
+      body: JSON.stringify({ studentId }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Delete failed (${res.status})`);
 
-    const ops = [];
-    // The live /profiles pointer (if this person signed in) is keyed by ownerUid.
-    if (ownerUid) ops.push(deleteDoc(doc(db, "profiles", ownerUid)).catch(() => {}));
-    ops.push(deleteDoc(doc(db, "students", studentId)));
-    await Promise.all(ops);
-    const scope = { gender: scopeSrc.gender, classYear: scopeSrc.classYear, department: scopeSrc.department };
-    await markDirtyScope(scope);
-    // Same reason as the admin add: a deleted student who stays on the grid
-    // reads as "the delete didn't work". Publish the cohort before refetching.
-    const published = await publishNowScope(scope);
-    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
+    // A team the delete emptied is a project only an admin can open again —
+    // say so now rather than letting it be discovered later.
+    if (json.emptiedProjects && json.emptiedProjects.length) {
+      notify(`"${json.emptiedProjects.join('", "')}" now has no team members left.`);
+    }
+    // The route publishes every affected cohort itself, so the refetch must
+    // bypass the manifest's 60s browser cache.
+    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: true });
   } catch (err) {
     console.error("Delete failed:", err);
     notify("Delete failed: " + err.message);

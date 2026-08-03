@@ -17,7 +17,6 @@
     "deploy:indexes": "tsx scripts/deploy-indexes.ts",
     "publish:all": "tsx scripts/publish.ts --scope=all",
     "budget": "tsx scripts/budget-check.ts",
-    "e2e": "tsx scripts/run-e2e.ts",
     "doctor": "tsx scripts/doctor.ts",
     "preview:emails": "tsx --conditions=react-server scripts/preview-emails.ts",
     "no-profile-emails": "tsx scripts/list-no-profile-emails.ts"

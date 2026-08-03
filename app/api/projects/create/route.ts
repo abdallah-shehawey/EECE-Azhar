@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { AuthError, isAdmin, requireUser } from "@/lib/auth/require-admin.server";
+import { PROJECT_LIMITS, cleanBody, cleanLine, cleanTracks } from "@/lib/projects/content";
 import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
@@ -53,7 +54,10 @@ export async function POST(request: Request) {
     team?: ProjectTeamMember[];
   };
 
-  if (!body.name) return NextResponse.json({ error: "Missing name" }, { status: 400 });
+  // Bounded before anything is stored — every one of these lands in the public
+  // cohort shard (lib/projects/content.ts).
+  const name = cleanLine(body.name, PROJECT_LIMITS.name);
+  if (!name) return NextResponse.json({ error: "Missing name" }, { status: 400 });
 
   let gender: Gender | undefined = body.gender;
   let department = body.department;
@@ -107,20 +111,20 @@ export async function POST(request: Request) {
   const now = Date.now();
 
   const project: Project = {
-    name: body.name,
-    slug: body.name
+    name,
+    slug: name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
       .replace(/^-+|-+$/g, ""),
-    category: body.category ?? "",
+    category: cleanLine(body.category, PROJECT_LIMITS.category),
     gender,
     classYear,
     department,
-    tracks: body.tracks ?? [],
+    tracks: cleanTracks(body.tracks),
     sortOrder: now,
-    description: body.description ?? "",
-    repo: body.repo,
-    supervisor: body.supervisor,
+    description: cleanBody(body.description, PROJECT_LIMITS.description),
+    repo: cleanLine(body.repo, PROJECT_LIMITS.repo),
+    supervisor: cleanLine(body.supervisor, PROJECT_LIMITS.supervisor),
     team,
     memberUids,
     memberStudentIds: team.map((m) => m.studentId),
