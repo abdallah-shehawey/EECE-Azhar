@@ -31,7 +31,11 @@
 // (every picked photo is cropped to the profile's own aspect before upload).
 // A cached v8 pair next to a fresh index.html would keep uploading uncropped
 // files into the new 4:1 banner — the exact letterboxing this replaced.
-const CACHE_VERSION = "eece-v9";
+// v10: profiles gained an @handle line (index.html markup + style.css), and
+// the student quick card's x moved onto the card corner. A cached v9
+// index.html has no #fpHandle for the fresh script.js to write into, so the
+// handle silently never appears for anyone still on the old shell.
+const CACHE_VERSION = "eece-v10";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.

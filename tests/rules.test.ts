@@ -546,6 +546,80 @@ describe("projectAudit — append-only", () => {
   });
 });
 
+describe("usernames — the uniqueness constraint is unreachable from a browser", () => {
+  it("nobody can read a reservation — not anonymous, not a student, not the admin", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "usernames/ahmed"), {
+        handle: "ahmed",
+        studentId: "s1",
+        primary: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+    });
+    const anon = testEnv.unauthenticatedContext();
+    const alice = testEnv.authenticatedContext("alice-uid");
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+    await assertFails(getDoc(doc(anon.firestore(), "usernames/ahmed")));
+    await assertFails(getDoc(doc(alice.firestore(), "usernames/ahmed")));
+    await assertFails(getDoc(doc(admin.firestore(), "usernames/ahmed")));
+    // The `list` is the one that would matter most: it maps every handle on
+    // the site to a student doc id in a single unauthenticated query.
+    await assertFails(getDocs(collection(anon.firestore(), "usernames")));
+  });
+
+  it("nobody can claim, steal or free a handle from a client", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "usernames/ahmed"), {
+        handle: "ahmed",
+        studentId: "s1",
+        uid: "bob-uid",
+        primary: true,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      });
+    });
+    const alice = testEnv.authenticatedContext("alice-uid");
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+
+    // Claiming a free handle directly would let a card carry a handle no
+    // reservation backs — the constraint only holds while every claim goes
+    // through the transaction in lib/students/username.server.ts.
+    await assertFails(
+      setDoc(doc(alice.firestore(), "usernames/free-one"), { handle: "free-one", studentId: "s2", primary: true })
+    );
+    // Pointing somebody else's handle at your own record.
+    await assertFails(updateDoc(doc(alice.firestore(), "usernames/ahmed"), { studentId: "s2" }));
+    // Freeing it so it can be re-claimed a moment later.
+    await assertFails(deleteDoc(doc(alice.firestore(), "usernames/ahmed")));
+    // The admin is denied too, for the same reason as settings/site: an
+    // admin-writable path here is one widening away from a student-writable
+    // one, and the server route already covers every legitimate admin edit.
+    await assertFails(updateDoc(doc(admin.firestore(), "usernames/ahmed"), { studentId: "s2" }));
+    await assertFails(deleteDoc(doc(admin.firestore(), "usernames/ahmed")));
+  });
+
+  it("an owner still cannot set `username` on their own student card", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/s1"), {
+        name: "Alice",
+        slug: "alice",
+        username: "alice",
+        ownerUid: "alice-uid",
+        claimed: true,
+      });
+    });
+    const alice = testEnv.authenticatedContext("alice-uid");
+    // `username` is absent from the owner's allowlist on purpose: a card that
+    // could name its own handle would drift from the reservation that makes
+    // the handle unique. Renames go through /api/students/self-submit.
+    await assertFails(updateDoc(doc(alice.firestore(), "students/s1"), { username: "taken-by-someone" }));
+    // The fields that ARE self-service still work — this must not have
+    // tightened anything else on the way past.
+    await assertSucceeds(updateDoc(doc(alice.firestore(), "students/s1"), { name: "Alice B", updatedAt: Date.now() }));
+  });
+});
+
 describe("settings — server-only, both directions", () => {
   it("nobody can read settings/site — not anonymous, not a student, not the admin", async () => {
     await seed(async (db) => {

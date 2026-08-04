@@ -43,6 +43,15 @@ export interface Student {
   tracks: string[];
   sortOrder: number;
   slug: string; // decorative URL segment, ignored on read — §4.2
+  // The handle the student picks for themselves, rendered as "@handle" on
+  // their profile and resolvable as /profile/{username}. Unique across the
+  // faculty, and — like `slug` and `email` — written ONLY by the server
+  // (lib/students/username.server.ts): a client that could set it directly
+  // would be able to bypass the reservation that makes it unique at all,
+  // which is why it is absent from the owner's allowlist in firestore.rules.
+  // Optional in the type because records written before it existed have none;
+  // every write path assigns one, so in practice a live card always has it.
+  username?: string;
   photo?: string; // R2 key (bucket-relative) or a bare filename at bucket root
   cover?: string;
   color?: string; // CSS gradient, avatar-placeholder fallback
@@ -230,8 +239,34 @@ export interface ProjectAuditEntry {
   to?: Record<string, unknown>;
 }
 
+/**
+ * usernames/{handle} — the reservation that makes Student.username unique.
+ *
+ * A uniqueness constraint Firestore does not have, built the way Firestore
+ * builds one: the value itself is the document id, so claiming it is a
+ * create-if-absent inside a transaction rather than a query whose result is
+ * stale the instant it returns. Two students saving the same handle in the
+ * same second cannot both win.
+ *
+ * A handle a student has moved OFF is NOT deleted, only demoted
+ * (`primary: false`). Profile links get shared, and releasing the old handle
+ * would let the next person to claim it inherit that traffic — pointing a
+ * link someone posted at a completely different student. Aliases keep
+ * /profile/{oldHandle} resolving to the person it was shared for, and they
+ * stay owned by that student, so nobody else can take them either.
+ */
+export interface UsernameReservation {
+  handle: string; // == doc id, already normalized (lower-case)
+  studentId: string; // Student doc id (or, before approval, the pending id that becomes it)
+  uid?: string; // the account that claimed it, when there is one
+  primary: boolean; // false once the student has moved to a newer handle
+  createdAt: number;
+  updatedAt: number;
+}
+
 export const COLLECTIONS = {
   students: "students",
+  usernames: "usernames",
   departments: "departments",
   projects: "projects",
   profiles: "profiles",

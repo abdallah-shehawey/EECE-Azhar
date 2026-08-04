@@ -2511,6 +2511,11 @@ function initSubmissionForm() {
       uid: currentUser.uid,
       email: currentUser.email || "",
       name: data.name,
+      // Whatever the SERVER settled on, never what was typed — it normalises
+      // ("Ahmed Ali" → "ahmed-ali") and may hand out a different handle
+      // entirely when the requested one is spoken for. An in-memory copy of
+      // the request would show the student a handle they do not have.
+      username: data.username || "",
       gender: data.gender,
       photo: data.photo || "",
       cover: data.cover || "",
@@ -2555,6 +2560,15 @@ function initSubmissionForm() {
    * project yet and is allowed to pick one — the caller opens the chooser
    * once its own re-render has settled.
    */
+  /* An API error that remembers WHICH field it is about, so the editor can put
+   * the message under that input and focus it instead of dropping every
+   * failure into one status line at the bottom of the form. */
+  function saveError(json, status) {
+    const err = new Error((json && json.error) || `Save failed (${status})`);
+    if (json && json.field) err.field = json.field;
+    return err;
+  }
+
   async function saveStudentProfile(data) {
     if (!currentUser) throw new Error("You must sign in first.");
 
@@ -2575,6 +2589,7 @@ function initSubmissionForm() {
         body: JSON.stringify({
           studentId: adminEditTarget ? adminEditTarget._key : undefined,
           name: data.name,
+          username: data.username || "",
           gender: data.gender,
           classYear: data.classYear,
           department: data.department,
@@ -2593,7 +2608,10 @@ function initSubmissionForm() {
         }),
       });
       const json = await res.json().catch(() => null);
-      if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Save failed (${res.status})`);
+      if (!res.ok || !json || !json.success) throw saveError(json, res.status);
+      // The server owns the handle it settled on — carry it back so the caller
+      // renders the stored value rather than the requested one.
+      if (json.student && json.student.username) data.username = json.student.username;
       if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: json.published });
       // Say which of the two actually happened. A saved-but-not-yet-published
       // card is fine; an admin staring at a yearbook that doesn't have it and
@@ -2614,6 +2632,7 @@ function initSubmissionForm() {
       headers: await apiAuthHeaders(),
       body: JSON.stringify({
         name: data.name,
+        username: data.username || "",
         // Sent even for an existing card, and ignored by the route in that
         // case — scope is admin-only once a record exists (firestore.rules
         // pins it, and the route applies the same list).
@@ -2629,7 +2648,16 @@ function initSubmissionForm() {
       }),
     });
     const json = await res.json().catch(() => null);
-    if (!res.ok || !json) throw new Error((json && json.error) || `Save failed (${res.status})`);
+    if (!res.ok || !json) throw saveError(json, res.status);
+    // Whatever handle the server settled on is the one that exists — a
+    // requested handle that was taken comes back as a different one. `base`
+    // was built from the REQUEST before the fetch, so it has to be corrected
+    // here or the in-memory profile below shows a handle nobody owns.
+    const savedHandle = (json.student && json.student.username) || json.username || "";
+    if (savedHandle) {
+      data.username = savedHandle;
+      base.username = savedHandle;
+    }
 
     if (json.live) {
       myProfile = {
@@ -2698,6 +2726,12 @@ function initSubmissionForm() {
     const data = {
       type: "student",
       name: cleanText(f.name),
+      // Passed through untouched — validation and normalisation are the
+      // server's (lib/students/username.server.ts), and a second copy of those
+      // rules here is a second thing to keep in sync. Falls back to the stored
+      // handle so a save from a form WITHOUT the field (the submission form)
+      // can't blank it.
+      username: f.username != null ? String(f.username) : (base.username || ""),
       // Normalized (not just cleaned) for the admin-typed case — the
       // auto-claim match against a signed-in account's email is exact, so a
       // casing mismatch here would silently break that student's claim.
@@ -2756,7 +2790,10 @@ function initSubmissionForm() {
         offerProject: !!saved.offerProject,
       };
     } catch (err) {
-      return { ok: false, error: err.message || "Save failed." };
+      // `field` lets the editor point at the input that was rejected instead
+      // of dropping "That username is taken" into a status line the person has
+      // already scrolled past.
+      return { ok: false, error: err.message || "Save failed.", field: err.field || "" };
     }
   };
 

@@ -1187,7 +1187,10 @@ function openPhotoModal(student) {
     };
 
     modal.addEventListener("click", (e) => {
-      if (e.target === modal || e.target.className === "photo-modal-close") {
+      // classList, not className ===: the exact-string test broke the moment
+      // the × carried a second class, and it is now nested inside the card
+      // rather than being a direct child of this overlay.
+      if (e.target === modal || e.target.classList.contains("photo-modal-close")) {
         modal.closeModal();
       }
     });
@@ -1295,9 +1298,14 @@ function openPhotoModal(student) {
   }
 
   modal.setAttribute("aria-label", `${student.name} — details`);
+  // The × lives INSIDE the card, in its corner — the same place the project
+  // detail card puts it (.pd-close). It used to be a child of the full-screen
+  // overlay, so it sat in the corner of the VIEWPORT: on a laptop that is a
+  // long way from the card it closes, and on a phone it reads as belonging to
+  // the page behind rather than to the card on top.
   modal.innerHTML = `
-        <span class="photo-modal-close" role="button" tabindex="0" aria-label="Close">&times;</span>
         <div class="photo-modal-content">
+            <span class="photo-modal-close" role="button" tabindex="0" aria-label="Close">&times;</span>
             ${photoHtml}
             <h3>${esc(student.name)}</h3>
             ${leaderBadgeHtml}
@@ -1527,7 +1535,16 @@ function findStudentById(id) {
   // 2) The record's own stored, uniqueness-checked slug (lib/schema.ts).
   const bySlug = students.find((s) => s.slug && s.slug === id);
   if (bySlug) return bySlug;
-  // 3) "<slug>-<uidPrefix>" — legacy links that carry the uid tail.
+  // 3) The student's chosen handle. Safe for the same reason `slug` is —
+  // lib/students/username.server.ts reserves it transactionally, so it
+  // addresses exactly one person. Checked AFTER slug so a handle someone
+  // picked can never shadow a URL already in circulation; the backfill seeds
+  // every handle FROM the slug, so for anyone who has not renamed themselves
+  // the two branches answer identically anyway.
+  const lower = String(id).toLowerCase();
+  const byUsername = students.find((s) => s.username && s.username === lower);
+  if (byUsername) return byUsername;
+  // 4) "<slug>-<uidPrefix>" — legacy links that carry the uid tail.
   const m = id.match(/-([a-z0-9]{6})$/i);
   if (m) {
     const byUid = students.find((s) => s.ownerUid && s.ownerUid.slice(0, 6) === m[1]);
@@ -1707,6 +1724,16 @@ function _renderFullProfileSync(student, opts = {}) {
     }
   }
   setEl("fpName", student.name || "");
+  // The handle, when there is one. Rendered for everybody — the owner and any
+  // visitor — because it is how you refer to this person, which is not
+  // owner-only information. Hidden rather than blank when a record predates
+  // handles: an empty "@" reads as data that failed to load.
+  const handleEl = document.getElementById("fpHandle");
+  if (handleEl) {
+    const handle = String(student.username || "").trim();
+    handleEl.textContent = handle ? `@${handle}` : "";
+    handleEl.style.display = handle ? "" : "none";
+  }
   // The subtitle sits directly under the name, so it carries the abbreviation
   // (the full name is spelled out in the About grid a few rows below).
   setHtml("fpSub", [deptAbbrHtml(student.department), student.classYear ? esc(`Class of ${student.classYear}`) : ""].filter(Boolean).join(" · "));
@@ -2182,6 +2209,7 @@ function _renderProfileEditInline(student) {
   const canEditScope = !!(student._adminManaged || student._isNewProfile);
   const st = {
     name: student.name || "",
+    username: student.username || "",
     gender: student.gender || "",
     department: student.department || "",
     classYear: student.classYear || "",
@@ -2224,6 +2252,16 @@ function _renderProfileEditInline(student) {
       <div class="fp-edit-field fp-edit-name">
         <label>Full name</label>
         <input type="text" class="field-input" id="fpeName" value="${esc(st.name)}" />
+      </div>
+      <div class="fp-edit-field">
+        <label for="fpeUsername">Username <span class="fp-muted">— your handle and profile link</span></label>
+        <div class="fp-handle-input">
+          <span class="fp-handle-at" aria-hidden="true">@</span>
+          <input type="text" class="field-input" id="fpeUsername" value="${esc(st.username)}"
+            placeholder="${esc(st.username || "your-name")}" autocapitalize="off" autocorrect="off"
+            spellcheck="false" maxlength="32" aria-describedby="fpeUsernameHint" />
+        </div>
+        <p class="fp-handle-hint" id="fpeUsernameHint">Letters, numbers, and . _ - — 3 to 32 characters.</p>
       </div>
       ${student._adminManaged ? `
       <div class="fp-edit-field">
@@ -2322,6 +2360,84 @@ function _renderProfileEditInline(student) {
     const sel = document.getElementById(selId), oth = document.getElementById(otherId);
     if (sel && oth) sel.addEventListener("change", () => { oth.classList.toggle("hidden", sel.value !== "__other"); if (sel.value === "__other") oth.focus(); });
   });
+  // ── Username: tell them it's taken while they type, not after they save ──
+  //
+  // Purely advisory. The save still has to be allowed to refuse — the answer
+  // this renders was true when the request returned and the handle can be
+  // claimed a second later, so /api/students/self-submit stays the authority
+  // (lib/students/username.server.ts). What this buys is that the common case
+  // — a name somebody else already has — is discovered while the field is
+  // still under the cursor.
+  const _uInput = document.getElementById("fpeUsername");
+  const _uHint = document.getElementById("fpeUsernameHint");
+  if (_uInput && _uHint) {
+    const DEFAULT_HINT = "Letters, numbers, and . _ - — 3 to 32 characters.";
+    const original = String(st.username || "").toLowerCase();
+    let seq = 0; // only the newest reply may paint — replies can land out of order
+    let timer = null;
+
+    const setHint = (text, state) => {
+      _uHint.textContent = text;
+      _uHint.className = `fp-handle-hint${state ? ` is-${state}` : ""}`;
+    };
+
+    // Typed straight into the field rather than only normalised on save: a
+    // person who types "Ahmed Ali" should watch it become "ahmed-ali" and know
+    // that is the handle they are getting, not find out afterwards.
+    // The trailing-separator trim is not cosmetic: "Ahmed Taha!!" collapses to
+    // "ahmed-taha-", which validateUsername rejects ("start and end with a
+    // letter or a number"). Without it the field showed a handle, called it
+    // available, and then the save refused the very value it had offered.
+    const canonicalise = (raw) =>
+      String(raw || "").trim().replace(/^@+/, "").toLowerCase()
+        .replace(/[^a-z0-9._-]+/g, "-")
+        .replace(/[._-]{2,}/g, "-")
+        .slice(0, 32)
+        .replace(/^[._-]+|[._-]+$/g, "");
+
+    const check = async () => {
+      const value = canonicalise(_uInput.value);
+      if (!value) return setHint(DEFAULT_HINT, "");
+      if (value === original) return setHint("This is your current username.", "ok");
+      if (value.length < 3) return setHint("A bit longer — at least 3 characters.", "error");
+
+      const mine = ++seq;
+      setHint("Checking…", "");
+      try {
+        const headers = typeof window.apiAuthHeaders === "function" ? await window.apiAuthHeaders() : null;
+        if (!headers) return setHint(DEFAULT_HINT, "");
+        // An admin editing someone else's card has to be told about THAT
+        // record's handle, not their own — the route only honours this for a
+        // verified admin, so passing it is safe from any caller.
+        const target = student._adminManaged && student._key && student._key !== "__new__"
+          ? `&studentId=${encodeURIComponent(student._key)}` : "";
+        const res = await fetch(`/api/students/username-check?u=${encodeURIComponent(value)}${target}`, { headers });
+        const json = await res.json().catch(() => null);
+        if (mine !== seq) return; // superseded by a later keystroke
+        if (!json) return setHint(DEFAULT_HINT, "");
+        if (json.available) return setHint(`@${json.handle} is available.`, "ok");
+        setHint(json.suggestion ? `${json.error} How about @${json.suggestion}?` : (json.error || "Try another one."), "error");
+      } catch (_) {
+        // Offline or a blip — say nothing rather than accuse them of a
+        // collision the server never reported.
+        if (mine === seq) setHint(DEFAULT_HINT, "");
+      }
+    };
+
+    _uInput.addEventListener("input", () => {
+      clearTimeout(timer);
+      setHint(DEFAULT_HINT, "");
+      timer = setTimeout(check, 400);
+    });
+    _uInput.addEventListener("blur", () => {
+      // Normalise what they see to what will actually be stored.
+      const canon = canonicalise(_uInput.value);
+      if (canon !== _uInput.value) _uInput.value = canon;
+      clearTimeout(timer);
+      check();
+    });
+  }
+
   // Changing the campus re-scopes the department list (and drops a department the
   // new campus doesn't offer, which is the prompt to pick a real one).
   const _genderSel = document.getElementById("fpeGender");
@@ -2560,6 +2676,11 @@ function _renderProfileEditInline(student) {
     if (typeof window.saveProfileInline !== "function") return fail("Editor unavailable — please reload.");
     const fields = {
       name: document.getElementById("fpeName").value.trim(),
+      // Sent as typed — the server normalises and validates it, and is the only
+      // thing that may decide a handle is free (username.server.ts). Sending it
+      // even when unchanged is harmless: ensureUsername treats "same as current"
+      // as a no-op rather than a rename.
+      username: (document.getElementById("fpeUsername") || {}).value || "",
       // Scope fields ride along only when this editor is allowed to change them
       // (admin add/edit); for an owner they stay exactly as they are, which is
       // also all firestore.rules would accept.
@@ -2602,7 +2723,18 @@ function _renderProfileEditInline(student) {
 
     statusEl.textContent = "Saving…";
     const res = await window.saveProfileInline(fields);
-    if (!res.ok) return fail(res.error || "Save failed.");
+    if (!res.ok) {
+      // A rejected handle belongs under the handle field, where the person can
+      // act on it — not only in the status line at the foot of a form they may
+      // have scrolled past.
+      if (res.field === "username") {
+        const uEl = document.getElementById("fpeUsername");
+        const uHint = document.getElementById("fpeUsernameHint");
+        if (uHint) { uHint.textContent = res.error; uHint.className = "fp-handle-hint is-error"; }
+        if (uEl) { uEl.focus(); uEl.select(); }
+      }
+      return fail(res.error || "Save failed.");
+    }
     statusEl.textContent = res.live ? "Saved ✓" : "Submitted for approval ✓";
 
     // Save succeeded — clean up replaced images from Cloudflare (best-effort).
@@ -4160,7 +4292,10 @@ function projectDetailsHtml(project, viewer) {
       <span class="pd-detail-icon">${isGh ? PD_ICON_GITHUB : PD_ICON_LINK}</span>
       <span class="pd-detail-label">${isGh ? "GitHub" : "Repository"}</span>
       ${project.repo
-        ? `<a href="${esc(repoHref(project.repo))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link">${esc(repoLabel(project.repo))}</a>`
+        // title, because the phone layout clamps this to one line with an
+        // ellipsis (style.css @600px) — the full path has to stay reachable
+        // without following the link.
+        ? `<a href="${esc(repoHref(project.repo))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link" title="${esc(repoLabel(project.repo))}">${esc(repoLabel(project.repo))}</a>`
         : `<span class="pd-detail-val pd-detail-none">Not linked yet</span>`}
     </div>`;
 

@@ -186,6 +186,28 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // ---- usernames — the uniqueness constraint, server-only ---------------
+
+    // usernames/{handle} is what makes students/{id}.username unique
+    // (lib/students/username.server.ts): the handle IS the doc id, so claiming
+    // one is a transactional create-if-absent rather than a query whose answer
+    // is stale by the time it is acted on.
+    //
+    // WRITE IS DENIED TO EVERYONE, and that is the whole mechanism rather than
+    // an extra precaution. A client that could write here could reserve a
+    // handle without taking it off whoever holds it, or free somebody else's
+    // — either one dissolves the constraint. It is also why `username` is
+    // absent from the owner's allowlist on students/{id} above: the two would
+    // drift the moment a card could carry a handle no reservation backs.
+    //
+    // READ is denied too. The front end never reads this collection — it asks
+    // /api/students/username-check, which is rate-limited and signed-in — and
+    // an open `list` here would hand out every handle mapped to its student
+    // doc id in one query. Nothing secret, but nothing anyone needs either.
+    match /usernames/{handle} {
+      allow read, write: if false;
+    }
+
     // ---- projectAudit — append-only, tamper-evident ---------------------
 
     match /projectAudit/{projectId}/entries/{entryId} {

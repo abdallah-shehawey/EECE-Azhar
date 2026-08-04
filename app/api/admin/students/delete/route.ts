@@ -5,6 +5,7 @@ import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
 import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
 import { resolveMemberUids } from "@/lib/projects/team-sync.server";
+import { releaseUsernames } from "@/lib/students/username.server";
 import type { Project, ProjectTeamMember, Student } from "@/lib/schema";
 
 /**
@@ -91,6 +92,12 @@ export async function POST(request: Request) {
 
   // The card and the account pointer go last: while they existed, everything
   // above could still be re-read and re-run if it failed halfway.
+  // Every handle this card holds — its current one plus any alias it kept from
+  // an earlier rename — goes back to the pool. Aliases exist to stop a shared
+  // profile link resolving to the wrong person; once there is no profile left
+  // behind the link, holding the name serves nobody.
+  await releaseUsernames(studentId);
+
   const batch = adminDb.batch();
   if (student.ownerUid) batch.delete(adminDb.collection("profiles").doc(student.ownerUid));
   batch.delete(ref);

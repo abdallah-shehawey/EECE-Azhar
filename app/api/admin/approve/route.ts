@@ -5,6 +5,7 @@ import { markDirty } from "@/lib/publish-queue.server";
 import { copyObject, deleteObject, headObject, permanentKey, stagingKey } from "@/lib/photo-upload/staging.server";
 import { R2_KEYS } from "@/lib/r2-keys";
 import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
+import { ensureUsername } from "@/lib/students/username.server";
 import type { Department, Gender, Pending, Student } from "@/lib/schema";
 
 // Approves a `pending` submission (Rewrite-architecture-plan.md §5). The
@@ -36,6 +37,7 @@ export async function POST(request: Request) {
 
   const payload = pending.payload as {
     name: string;
+    username?: string;
     gender: Gender;
     department: string;
     classYear: string;
@@ -94,8 +96,22 @@ export async function POST(request: Request) {
   // The pendingId becomes the students/{id} doc id below, so it's already
   // known here and can be excluded from its own slug-collision check.
   const slug = await computeUniqueSlug(payload.name, pendingId);
+  // /api/students/self-submit already reserved this handle against the pending
+  // doc's id — which is the id being created here — so the normal case is
+  // simply re-asserting a reservation this record already owns. Passing it as
+  // `current` rather than `desired` is what makes that a no-op instead of a
+  // rename, and it means an approval can never be blocked by a handle: the
+  // admin is not the person who could fix it, and a submission they cannot
+  // approve is worse than a student who gets "-2" on the end.
+  const username = await ensureUsername({
+    current: payload.username,
+    name: payload.name,
+    studentId: pendingId,
+    uid: pending.submittedByUid,
+  });
   const student: Student = {
     name: payload.name,
+    username,
     gender: payload.gender,
     classYear: payload.classYear,
     department: payload.department,

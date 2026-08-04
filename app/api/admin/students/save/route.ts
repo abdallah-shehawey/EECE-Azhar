@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
 import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
+import { UsernameError, ensureUsername } from "@/lib/students/username.server";
 import type { Gender, Student } from "@/lib/schema";
 
 // The admin "add a student card" / "edit a student's card" editor used to
@@ -25,6 +26,7 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as {
     studentId?: string; // present => edit; absent => new card
     name?: string;
+    username?: string;
     gender?: Gender;
     department?: string;
     classYear?: string;
@@ -67,8 +69,29 @@ export async function POST(request: Request) {
   const ownerUid = body.ownerUid || existing?.ownerUid || "";
   const email = normalizeEmail(body.email ?? existing?.email ?? "");
 
+  // An admin editing someone else's card may set their handle too, and gets
+  // the same "taken" answer a student would — being an admin does not make a
+  // handle free, it would just take it off whoever holds it. Resolved before
+  // the batch so a rejected handle leaves the card exactly as it was.
+  let username: string;
+  try {
+    username = await ensureUsername({
+      desired: body.username,
+      current: existing?.username,
+      name,
+      studentId: ref.id,
+      uid: ownerUid || undefined,
+    });
+  } catch (err) {
+    if (err instanceof UsernameError) {
+      return NextResponse.json({ error: err.message, field: "username" }, { status: 400 });
+    }
+    throw err;
+  }
+
   const student: Student = {
     name,
+    username,
     gender: body.gender,
     classYear: body.classYear,
     department: body.department,

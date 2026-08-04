@@ -1461,6 +1461,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 }
 
 .photo-modal-content {
+    position: relative;   /* the × is pinned to this card's corner, not the viewport's */
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -1516,19 +1517,34 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     margin-bottom: 0;
 }
 
+/* Same pill the project detail card uses (.pd-close) — one close affordance
+   across the site, in the corner of the thing it closes. As a viewport-corner
+   × it was both far from the card on a laptop and ambiguous on a phone, where
+   it looked like it belonged to the page underneath. */
 .photo-modal-close {
     position: absolute;
-    top: 30px;
-    right: 40px;
-    font-size: 40px;
-    color: white;
+    top: 0.75rem;
+    right: 0.75rem;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 50%;
+    width: 36px;
+    height: 36px;
+    font-size: 1.3rem;
+    line-height: 1;
+    color: var(--text-secondary);
     cursor: pointer;
-    opacity: 0.7;
-    transition: opacity 0.2s;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 0.2s, color 0.2s, transform 0.15s;
+    z-index: 3;
 }
 
 .photo-modal-close:hover {
-    opacity: 1;
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--text-primary);
+    transform: scale(1.08);
 }
 
 .photo-modal-content .student-track-container {
@@ -1568,9 +1584,13 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         width: 200px;
         height: 200px;
     }
+    /* Rides the card's own corner here too — the ONLY thing the narrow layout
+       changes is making room for it above the avatar, which sits centred and
+       would otherwise meet the pill on the narrowest screens. */
+    .photo-modal-content { padding-top: 56px; }
     .photo-modal-close {
-        top: 15px;
-        right: 20px;
+        top: 0.6rem;
+        right: 0.6rem;
     }
 }
 
@@ -3470,6 +3490,40 @@ body.reader-open .proj-detail-overlay {
     }
     .pd-foot { padding: 0.8rem 1.1rem 1.2rem; }
     .pd-name { font-size: 1.25rem; }
+
+    /* ── The footer was eating the card ──────────────────────────────────
+       Measured on a 390x844 phone: the pinned footer took 398px of a 776px
+       panel, the description was pressed onto its 8rem floor and clipped a
+       line mid-glyph, and the panel's own "safety valve" scroll — the one the
+       desktop rule says never engages — was engaged, so the card had a
+       scrolling box inside a scrolling panel.
+
+       Almost all of it was one row. `repoLabel` already shortens a GitHub URL
+       to owner/repo, but a long repo name still wrapped to FIVE lines, and
+       .pd-detail is a centred flex row with no min-width, so nothing stopped
+       it. One line with an ellipsis gives ~100px straight back to the
+       description, which grows into it on its own (flex: 1 1 auto). The whole
+       value is still one tap away, and stays in the title for a long-press.
+
+       Left alone on desktop: 700px of panel fits these rows without wrapping,
+       and truncating a link that has room to be read helps nobody. */
+    .pd-detail { align-items: flex-start; min-width: 0; }
+    .pd-detail-icon, .pd-detail-label { margin-top: 0.05rem; }
+    .pd-repo-link,
+    .pd-detail-val {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        overflow-wrap: normal;
+    }
+    /* Tighter document pills, so "PRESENTATION" and its two buttons hold one
+       line instead of the label taking a row of its own. */
+    .pd-detail-doc { gap: 0.4rem; }
+    .pd-detail-doc .pd-detail-label { padding: 0.15rem 0.4rem; letter-spacing: 0.02em; }
+    .pd-doc-links { gap: 0.25rem; }
+    .pd-doc-link { font-size: 0.7rem; padding: 0.18rem 0.45rem; }
+    .pd-details { gap: 0.45rem; padding: 0.7rem 0.8rem; margin: 0.8rem 0 0.75rem; }
     /* Same sideways strip, slightly smaller faces. */
     .pd-member { width: 46px; height: 46px; }
     .proj-detail-overlay { padding: 1rem 0.5rem; }
@@ -5963,7 +6017,48 @@ body.profile-active .container { display: none; }
     font-weight: 700;
     color: var(--text-primary);
 }
+/* The handle, between the name and the department line. Deliberately quieter
+   than both: it is an identifier you copy, not a heading you read. Monospace
+   digits keep "@ahmed-2" from looking like a typo of "@ahmed". */
+.fp-handle {
+    margin: 0.15rem 0 0;
+    color: var(--accent);
+    font-size: 0.95rem;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    overflow-wrap: anywhere;
+}
 .fp-sub { margin: 0.2rem 0 0; color: var(--text-secondary); font-size: 0.95rem; }
+
+/* ── Username field in the profile editor ── */
+/* The "@" is part of the control, not the value: it is rendered beside the
+   input so nobody types it into the field and then wonders why the handle
+   they got has no "@" on it. */
+.fp-handle-input {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+.fp-handle-at {
+    flex: 0 0 auto;
+    font-size: 1.05rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    line-height: 1;
+}
+.fp-handle-input .field-input { flex: 1 1 auto; min-width: 0; }
+
+.fp-handle-hint {
+    margin: 0.35rem 0 0;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+    /* Reserve the line. Without it the whole form jumps a row every time the
+       hint changes between "Checking…" and an answer, which on a phone moves
+       the field out from under the thumb mid-type. */
+    min-height: 1.15em;
+}
+.fp-handle-hint.is-ok { color: #4ade80; }
+.fp-handle-hint.is-error { color: #fca5a5; }
 /* Compact "Edit profile" pill, pinned to the right of the header (not a big
    centered button). Overrides the bulky .btn-primary sizing.
    Scoped to button: the inline editor FORM is also class "fp-edit" (the

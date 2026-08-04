@@ -28,6 +28,13 @@ export interface StudentCard {
   id: string;
   name: string;
   slug: string;
+  // The student's own handle, rendered as "@handle" under their name. On the
+  // card rather than left to the profile's on-open Firestore top-up for the
+  // same reason `social` is: the profile paints from this shard first, so a
+  // handle that only arrived with the top-up would pop in a beat later under
+  // a name that was already on screen. It is also what lets findStudentById
+  // resolve /profile/{username} without a round trip.
+  username?: string;
   photo?: string;
   department: string;
   tracks: string[];

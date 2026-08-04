@@ -56,6 +56,10 @@ function toStudentCard(id: string, s: Student): StudentCard {
     id,
     name: s.name,
     slug: s.slug,
+    // Omitted entirely for a record written before handles existed, rather
+    // than mirrored as "" — the profile renders the line only when there is
+    // one, and an empty string would draw a bare "@".
+    ...(s.username ? { username: s.username } : {}),
     photo: s.photo,
     department: s.department,
     tracks: s.tracks ?? [],

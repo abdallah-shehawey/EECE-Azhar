@@ -6,6 +6,7 @@ import { publishScopeInline } from "@/lib/publish/inline.server";
 import { rateLimit } from "@/lib/rate-limit.server";
 import { getSiteSettings } from "@/lib/settings.server";
 import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
+import { UsernameError, ensureUsername, releaseUsernames } from "@/lib/students/username.server";
 import { isPersistableImageKey } from "@/lib/upload-keys";
 import type { Department, Gender, Pending, SocialLinks, Student } from "@/lib/schema";
 
@@ -78,6 +79,22 @@ function cleanSocial(v: unknown): SocialLinks {
   return out;
 }
 
+/** ensureUsername with its one EXPECTED failure — the handle is somebody
+ * else's — turned into the 400 the editor renders under the field. Anything
+ * else thrown is a real fault and must not be reported as a typo. */
+async function resolveUsername(
+  args: Parameters<typeof ensureUsername>[0]
+): Promise<{ handle: string; error: null } | { handle: null; error: NextResponse }> {
+  try {
+    return { handle: await ensureUsername(args), error: null };
+  } catch (err) {
+    if (err instanceof UsernameError) {
+      return { handle: null, error: NextResponse.json({ error: err.message, field: "username" }, { status: 400 }) };
+    }
+    throw err;
+  }
+}
+
 export async function POST(request: Request) {
   let user;
   try {
@@ -93,6 +110,7 @@ export async function POST(request: Request) {
 
   const body = (await request.json().catch(() => ({}))) as {
     name?: string;
+    username?: string;
     gender?: Gender;
     department?: string;
     classYear?: string;
@@ -150,8 +168,24 @@ export async function POST(request: Request) {
   // lives in and stay the admin's. Same boundary, enforced twice.
   if (ownedDoc) {
     const existing = ownedDoc.data() as Student;
+    // A queued submission reserved its handle under the PENDING doc's id (the
+    // id it was going to become). This account has a live card under a
+    // different id, so that reservation is now a stranger holding the handle
+    // its own owner is about to ask for. Hand it back before claiming.
+    if (openPending) await releaseUsernames(openPending.id);
+    // Before the batch: a rejected handle must leave the record untouched, not
+    // half-saved with the old one still on it.
+    const { handle, error } = await resolveUsername({
+      desired: body.username,
+      current: existing.username,
+      name,
+      studentId: ownedDoc.id,
+      uid: user.uid,
+    });
+    if (error) return error;
     const updates: Partial<Student> = {
       name,
+      username: handle,
       tracks,
       skills,
       social,
@@ -231,6 +265,20 @@ export async function POST(request: Request) {
   // a field the portal named differently.
   if (!settings.autoApprove) {
     const ref = openPending ? openPending.ref : adminDb.collection("pending").doc();
+    // Reserved NOW, not at approval. The queue can hold a submission for days,
+    // and two students who both picked "ahmed" while it sat there would both
+    // be approved — the second one silently renamed, or the approval failing
+    // on a field the admin can't fix. The pending doc's id is what
+    // /api/admin/approve turns into students/{id}, so a reservation made
+    // against it is already pointing at the right record.
+    const { handle, error } = await resolveUsername({
+      desired: body.username,
+      current: (openPending?.data() as Pending | undefined)?.payload?.username as string | undefined,
+      name,
+      studentId: ref.id,
+      uid: user.uid,
+    });
+    if (error) return error;
     const submission: Pending = {
       type: "student",
       status: "pending",
@@ -239,17 +287,30 @@ export async function POST(request: Request) {
       submittedByName: name,
       createdAt: openPending ? ((openPending.data() as Pending).createdAt ?? now) : now,
       updatedAt: now,
-      payload: { name, gender, department, classYear, tracks, skills, social, photo, cover, color },
+      payload: { name, username: handle, gender, department, classYear, tracks, skills, social, photo, cover, color },
     };
     await ref.set(submission);
-    return NextResponse.json({ live: false, pendingId: ref.id });
+    return NextResponse.json({ live: false, pendingId: ref.id, username: handle });
   }
 
   // ── Branch C — auto-approve ON: publish it now ──────────────────────────
   const ref = adminDb.collection("students").doc();
   const slug = await computeUniqueSlug(name, ref.id);
+  // Same hand-back as Branch A: they queued a submission while review was on,
+  // the flag has since been turned off, and the card they are about to get has
+  // a different id from the pending doc that holds their handle.
+  if (openPending) await releaseUsernames(openPending.id);
+  const { handle, error } = await resolveUsername({
+    desired: body.username,
+    current: (openPending?.data() as Pending | undefined)?.payload?.username as string | undefined,
+    name,
+    studentId: ref.id,
+    uid: user.uid,
+  });
+  if (error) return error;
   const student: Student = {
     name,
+    username: handle,
     gender,
     classYear,
     department,
