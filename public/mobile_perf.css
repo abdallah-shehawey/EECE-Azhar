@@ -84,37 +84,41 @@ body {
    Measured on an emulated Pixel 5 at 6× CPU throttle: a project card went from a
    sustained 33ms/frame while open to a locked 16.7ms.
 
-   ── The one place a phone does NOT get the same glass as a laptop ──
-   The overlays' own full-screen blur is deferred until the panel has finished
-   flying in (.is-settled, set by settleGlass() in script.js ~300ms after open).
-   Chromium re-computes a backdrop-filter whenever anything drawn over it moves,
-   so a viewport-sized blur with a near-fullscreen panel animating on top of it
-   re-blurred the whole screen every frame — which is exactly what made the OPEN
-   ANIMATION stutter on Android (reported on Opera). The small student card got
-   away with it; the project card and the description reader did not.
+   ── The card and the reader FADE in on a phone; they slide and scale on a
+      desktop ──
+   Both panels are near-fullscreen here: ~1170x2220 device pixels at DPR 3, with
+   a 22px radius and an 80px-blur shadow. Animating `transform` on something that
+   size makes the compositor re-rasterize the whole layer at each intermediate
+   scale — and THAT is what made the open animation stutter on Android (reported
+   on both Chrome and Opera). The small student card got away with it because its
+   panel covers a fraction of the screen; these two do not.
 
-   Deferring is free here and only here: on a phone the panel covers virtually
-   the whole screen, so the only pixels the blur affects are a thin margin that
-   the 0.8 tint has already darkened — screenshots at 300ms (no blur) and 800ms
-   (blurred) come out byte-for-byte IDENTICAL. On a desktop the panel is a
-   centred box with the page visible all around it, where the same delay is a
-   visible pop, so desktop keeps the blur from the first frame. */
-.proj-detail-overlay,
-.pd-reader-overlay {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+   An opacity-only transition is just the compositor changing one layer's alpha:
+   no raster work, so there is nothing left for it to drop frames on. Measured
+   with a Chrome trace on the GPU path (DPR 3, 4x CPU throttle, summed over the
+   700ms open window): slide+scale 150ms total / 23ms GPUTask, this 65ms / 10ms.
+
+   Two things this configuration depends on, both learned the hard way:
+     • the fade is SHORT (0.16s). While the panel is semi-transparent you can
+       read the page straight through it, so it must not linger.
+     • the overlay keeps its blur from the very first frame. Deferring the blur
+       was tried and is wrong here — during the fade you would be seeing a sharp,
+       legible page through the panel instead of frosted glass. It is also
+       pointless now: a backdrop-filter is only re-computed when something over
+       it MOVES, and after this rule nothing does.
+   Desktop keeps the slide+scale — there the panel is a small centred box where
+   the movement is most of the character, and the GPU budget is there for it. */
+.pd-panel,
+.proj-detail-overlay.is-open .pd-panel,
+.pd-reader-panel,
+.pd-reader-overlay.is-open .pd-reader-panel {
+    transform: none;
 }
-.proj-detail-overlay.is-settled,
-.pd-reader-overlay.is-settled {
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-}
-/* Re-assert style.css's reader-open rule: it ties with .is-settled above on
-   specificity, and this file loads later, so without it the project overlay
-   would keep a blur nobody can see under the reader. */
-body.reader-open .proj-detail-overlay {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+.pd-panel,
+.pd-reader-panel {
+    /* Nothing moves, so don't promote for a transform that never happens. */
+    will-change: opacity;
+    transition: opacity 0.16s ease;
 }
 
 /* Kill stagger animation on coming-soon rings — saves GPU */

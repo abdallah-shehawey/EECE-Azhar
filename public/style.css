@@ -2668,6 +2668,27 @@ body.reader-open .proj-detail-overlay {
     opacity: 0;
     transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.3s ease;
 }
+/* ── Why both card panels are promoted while they animate in ──
+   These panels are near-fullscreen on a phone: ~1170x2220 device pixels at DPR 3,
+   with a 22px radius and an 80px-blur shadow. Animating `transform` on one that
+   Chromium has NOT promoted means re-rasterizing that entire layer at every
+   intermediate scale — which is what made the open animation stutter on Android
+   (Chrome and Opera both). `will-change` gets it rasterized once and then merely
+   moved by the compositor, so the animation costs almost nothing.
+   Measured with a Chrome trace on the GPU path, DPR 3, 4x CPU throttle, summing
+   GPUTask over the 700ms open window: project card 52ms -> 28ms, description
+   reader 23ms -> 3ms. The animation itself is unchanged — same translate, same
+   scale, same curve.
+   It stays for the card's whole life rather than being dropped once the
+   animation ends: these panels are built on open and destroyed on close, so the
+   layer is bounded and short-lived either way, and taking will-change off early
+   forces exactly the big re-rasterization it was there to avoid (measured: it
+   put GPUTask back up from 28ms to 41ms). This is the case will-change is for. */
+.pd-panel,
+.pd-reader-panel {
+    will-change: transform, opacity;
+}
+
 /* .pd-panel also carries .glass-panel, which brings
    `backdrop-filter: blur(24px) saturate(150%)`. It is dropped here, and the
    panel's background was nudged 0.93 → 0.98 above so nothing is lost: all that
