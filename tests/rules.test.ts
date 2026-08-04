@@ -552,7 +552,6 @@ describe("usernames — the uniqueness constraint is unreachable from a browser"
       await setDoc(doc(db, "usernames/ahmed"), {
         handle: "ahmed",
         studentId: "s1",
-        primary: true,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
@@ -574,7 +573,6 @@ describe("usernames — the uniqueness constraint is unreachable from a browser"
         handle: "ahmed",
         studentId: "s1",
         uid: "bob-uid",
-        primary: true,
         createdAt: Date.now(),
         updatedAt: Date.now(),
       });
@@ -586,7 +584,7 @@ describe("usernames — the uniqueness constraint is unreachable from a browser"
     // reservation backs — the constraint only holds while every claim goes
     // through the transaction in lib/students/username.server.ts.
     await assertFails(
-      setDoc(doc(alice.firestore(), "usernames/free-one"), { handle: "free-one", studentId: "s2", primary: true })
+      setDoc(doc(alice.firestore(), "usernames/free-one"), { handle: "free-one", studentId: "s2" })
     );
     // Pointing somebody else's handle at your own record.
     await assertFails(updateDoc(doc(alice.firestore(), "usernames/ahmed"), { studentId: "s2" }));

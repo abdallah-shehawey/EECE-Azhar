@@ -133,7 +133,6 @@ async function main() {
       handle: p.handle,
       studentId: p.id,
       ...(s.data.ownerUid ? { uid: s.data.ownerUid } : {}),
-      primary: true,
       createdAt: now,
       updatedAt: now,
     };

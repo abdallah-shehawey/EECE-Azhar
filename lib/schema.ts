@@ -248,18 +248,21 @@ export interface ProjectAuditEntry {
  * stale the instant it returns. Two students saving the same handle in the
  * same second cannot both win.
  *
- * A handle a student has moved OFF is NOT deleted, only demoted
- * (`primary: false`). Profile links get shared, and releasing the old handle
- * would let the next person to claim it inherit that traffic — pointing a
- * link someone posted at a completely different student. Aliases keep
- * /profile/{oldHandle} resolving to the person it was shared for, and they
- * stay owned by that student, so nobody else can take them either.
+ * A handle a student moves OFF is released, not kept — the same rule GitHub
+ * applies to its own usernames. Renaming is deliberate, so the name goes back
+ * in the pool and the next person may take it; nobody is squatting a name they
+ * abandoned, and the person who left it can have it back if it is still there.
+ *
+ * The price is real and is the owner's decision: a link shared under the old
+ * handle stops being a promise. Until someone else claims the name it still
+ * lands on its old owner (their `slug`, which does not move, resolves it), and
+ * once someone does claim it, it lands on THEM instead. Anyone handing out a
+ * profile link after a rename should hand out the new one.
  */
 export interface UsernameReservation {
   handle: string; // == doc id, already normalized (lower-case)
   studentId: string; // Student doc id (or, before approval, the pending id that becomes it)
   uid?: string; // the account that claimed it, when there is one
-  primary: boolean; // false once the student has moved to a newer handle
   createdAt: number;
   updatedAt: number;
 }

@@ -161,18 +161,21 @@ export async function claimUsername(opts: {
       }
     }
 
-    // Demote, don't delete: /profile/{oldHandle} keeps resolving to the person
-    // whose links are already out there, and stays theirs to reclaim.
+    // Release the handle they are leaving — the same moment they leave it, in
+    // the same transaction that takes the new one, so there is never an
+    // instant where a student holds two names or none. Changing your username
+    // is a deliberate act, and the name goes back in the pool for whoever
+    // wants it next (including them, if it is still there when they change
+    // their mind). What that costs is spelled out in the interface doc.
     if (prevRef && prevSnap?.exists) {
       const held = prevSnap.data() as UsernameReservation;
-      if (held.studentId === studentId) tx.update(prevRef, { primary: false, updatedAt: now });
+      if (held.studentId === studentId) tx.delete(prevRef);
     }
 
     const reservation: UsernameReservation = {
       handle,
       studentId,
       ...(uid ? { uid } : {}),
-      primary: true,
       createdAt: nextSnap.exists ? ((nextSnap.data() as UsernameReservation).createdAt ?? now) : now,
       updatedAt: now,
     };

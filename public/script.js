@@ -1541,27 +1541,21 @@ function findStudentById(id) {
   // the rewrite plan (§4.2) hands out.
   const byDocId = students.find((s) => s._key === id || s.id === id);
   if (byDocId) return byDocId;
-  // 2) The record's own stored, uniqueness-checked slug (lib/schema.ts).
-  const bySlug = students.find((s) => s.slug && s.slug === id);
-  if (bySlug) return bySlug;
-  // 3) The student's chosen handle. Safe for the same reason `slug` is —
-  // lib/students/username.server.ts reserves it transactionally, so it
-  // addresses exactly one person. Checked AFTER slug so a handle someone
-  // picked can never shadow a URL already in circulation; the backfill seeds
-  // every handle FROM the slug, so for anyone who has not renamed themselves
-  // the two branches answer identically anyway.
+  // 2) The student's chosen handle — the canonical id, so it is checked
+  // BEFORE the slug. Whoever currently holds a handle owns that URL: a handle
+  // is released the moment its owner renames off it
+  // (lib/students/username.server.ts), so the next person to claim it must win
+  // the address outright, not lose it to the previous owner's stale slug.
   const lower = String(id).toLowerCase();
   const byUsername = students.find((s) => s.username && s.username === lower);
   if (byUsername) return byUsername;
-  // 4) A handle they used to go by. Renaming demotes the reservation instead
-  // of releasing it (lib/students/username.server.ts), so nobody else can be
-  // holding this string — which is what makes a link shared under the old
-  // name safe to keep honouring instead of 404ing someone's friends.
-  const byPastHandle = students.find(
-    (s) => Array.isArray(s.pastHandles) && s.pastHandles.indexOf(lower) !== -1
-  );
-  if (byPastHandle) return byPastHandle;
-  // 5) "<slug>-<uidPrefix>" — legacy links that carry the uid tail.
+  // 3) The record's own stored, uniqueness-checked slug (lib/schema.ts).
+  // Second, and only as a leftover: `slug` never moves, so after a rename it
+  // still lands an old link on its old owner — right up until somebody claims
+  // that name for real, at which point branch 2 above hands it over.
+  const bySlug = students.find((s) => s.slug && s.slug === id);
+  if (bySlug) return bySlug;
+  // 4) "<slug>-<uidPrefix>" — legacy links that carry the uid tail.
   const m = id.match(/-([a-z0-9]{6})$/i);
   if (m) {
     const byUid = students.find((s) => s.ownerUid && s.ownerUid.slice(0, 6) === m[1]);
@@ -2471,7 +2465,19 @@ function _renderProfileEditInline(student) {
         const json = await res.json().catch(() => null);
         if (mine !== seq) return; // superseded by a later keystroke
         if (!json) return setHint(DEFAULT_HINT, "");
-        if (json.available) return setHint(`@${json.handle} is available.`, "ok");
+        if (json.available) {
+          // Say the cost out loud, at the moment it can still be reconsidered.
+          // Changing your handle RELEASES the old one — anyone may take it,
+          // and links already shared under it stop being a promise. Only for
+          // someone who actually has a handle to give up; a first-time pick
+          // costs nothing.
+          return setHint(
+            original
+              ? `@${json.handle} is available. Saving frees up @${original} — anyone can take it, and old links stop being yours.`
+              : `@${json.handle} is available.`,
+            "ok",
+          );
+        }
         setHint(json.suggestion ? `${json.error} How about @${json.suggestion}?` : (json.error || "Try another one."), "error");
       } catch (_) {
         // Offline or a blip — say nothing rather than accuse them of a
