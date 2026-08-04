@@ -35,6 +35,13 @@ export interface StudentCard {
   // a name that was already on screen. It is also what lets findStudentById
   // resolve /profile/{username} without a round trip.
   username?: string;
+  // Handles this student has since moved on from. Renaming demotes the old
+  // reservation rather than releasing it, so the person keeps the name and a
+  // link shared under it keeps working — but only if the client can see the
+  // list, because /profile/{x} is rewritten to index.html and resolved here.
+  // Omitted for the overwhelmingly common case of somebody who has never
+  // renamed themselves.
+  pastHandles?: string[];
   photo?: string;
   department: string;
   tracks: string[];

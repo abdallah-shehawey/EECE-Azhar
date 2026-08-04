@@ -51,7 +51,40 @@ function compactSocial(social: SocialLinks | undefined): SocialLinks | undefined
   return Object.keys(out).length ? out : undefined;
 }
 
-function toStudentCard(id: string, s: Student): StudentCard {
+/** Handles a student used to go by, newest first.
+ *
+ * Renaming yourself demotes the old reservation instead of deleting it
+ * (lib/students/username.server.ts) precisely so a link someone already
+ * shared keeps pointing at the person who shared it. Those retained handles
+ * only do that job if the CLIENT can see them: /profile/<x> is rewritten to
+ * index.html, so nothing server-side is consulted on the way in and the
+ * resolution happens entirely against this shard.
+ *
+ * Read once per publish and passed down, so this costs one query for the run
+ * rather than one per cohort. Fails soft: a missing map means past handles
+ * stop resolving, which is a regression — publishing the yearbook without
+ * anybody's card would be an outage. */
+export type PastHandleMap = Map<string, string[]>;
+
+async function loadPastHandles(db: Firestore): Promise<PastHandleMap> {
+  const out: PastHandleMap = new Map();
+  try {
+    const snap = await db.collection(COLLECTIONS.usernames).where("primary", "==", false).get();
+    for (const doc of snap.docs) {
+      const r = doc.data() as { studentId?: string; updatedAt?: number };
+      if (!r.studentId) continue;
+      const list = out.get(r.studentId) ?? [];
+      list.push(doc.id);
+      out.set(r.studentId, list);
+    }
+  } catch {
+    return out;
+  }
+  return out;
+}
+
+function toStudentCard(id: string, s: Student, pastHandles?: PastHandleMap): StudentCard {
+  const past = (pastHandles?.get(id) ?? []).filter((h) => h && h !== s.username);
   return {
     id,
     name: s.name,
@@ -60,6 +93,7 @@ function toStudentCard(id: string, s: Student): StudentCard {
     // than mirrored as "" — the profile renders the line only when there is
     // one, and an empty string would draw a bare "@".
     ...(s.username ? { username: s.username } : {}),
+    ...(past.length ? { pastHandles: past } : {}),
     photo: s.photo,
     department: s.department,
     tracks: s.tracks ?? [],
@@ -165,9 +199,10 @@ export async function runPublish(
 ): Promise<PublishResult> {
   const { db, r2, bucket } = deps;
 
-  const [deptSnap, existingManifest] = await Promise.all([
+  const [deptSnap, existingManifest, pastHandles] = await Promise.all([
     db.collection(COLLECTIONS.departments).get(),
     getJson<Manifest>(r2, bucket, R2_KEYS.manifest),
+    loadPastHandles(db),
   ]);
   const departments = deptSnap.docs.map((d) => d.data() as Department);
   const departmentIds = new Set(departments.map((d) => d.id));
@@ -215,7 +250,7 @@ export async function runPublish(
         .get(),
     ]);
 
-    const studentCards = studentSnap.docs.map((d) => toStudentCard(d.id, d.data() as Student));
+    const studentCards = studentSnap.docs.map((d) => toStudentCard(d.id, d.data() as Student, pastHandles));
     const projects = projectSnap.docs.map((d) => d.data() as Project);
     const photoByStudentId = await resolveTeamPhotos(db, projects);
     const projectCards = projectSnap.docs.map((d) =>

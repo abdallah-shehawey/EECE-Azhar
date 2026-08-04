@@ -5,6 +5,7 @@ import "server-only";
 // students who share a full name, and a name-keyed lookup silently resolves
 // to whichever one a query happens to return first.
 import { adminDb } from "@/lib/firebase/admin";
+import { COLLECTIONS, type UsernameReservation } from "@/lib/schema";
 
 /** trim + lowercase, applied at every point an email is compared or stored
  * as a claim key — Gmail casing is not guaranteed identical between what an
@@ -34,8 +35,20 @@ export async function computeUniqueSlug(name: string, excludeId?: string): Promi
   const base = baseSlug(name) || "student";
   for (let i = 0; i < 50; i++) {
     const candidate = i === 0 ? base : `${base}-${i + 1}`;
-    const snap = await adminDb.collection("students").where("slug", "==", candidate).get();
-    const collides = snap.docs.some((d) => d.id !== excludeId);
+    const [snap, reserved] = await Promise.all([
+      adminDb.collection("students").where("slug", "==", candidate).get(),
+      // Slugs and handles share one URL namespace — /profile/{x} is resolved
+      // against both (public/script.js findStudentById) — so a slug is only
+      // free if no OTHER student is also holding it as a handle. Without this
+      // a student who picked "@mohamed-ali" would silently lose their own
+      // profile URL the day a second Mohamed Ali joined and was handed
+      // "mohamed-ali" as a slug: the slug branch resolves first, so the link
+      // they had been sharing would open somebody else's page.
+      adminDb.collection(COLLECTIONS.usernames).doc(candidate).get(),
+    ]);
+    const collides =
+      snap.docs.some((d) => d.id !== excludeId) ||
+      (reserved.exists && (reserved.data() as UsernameReservation).studentId !== excludeId);
     if (!collides) return candidate;
   }
   // Astronomically unlikely at this faculty's scale, but never loop forever.

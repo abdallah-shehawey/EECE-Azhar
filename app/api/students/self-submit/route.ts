@@ -295,7 +295,6 @@ export async function POST(request: Request) {
 
   // ── Branch C — auto-approve ON: publish it now ──────────────────────────
   const ref = adminDb.collection("students").doc();
-  const slug = await computeUniqueSlug(name, ref.id);
   // Same hand-back as Branch A: they queued a submission while review was on,
   // the flag has since been turned off, and the card they are about to get has
   // a different id from the pending doc that holds their handle.
@@ -308,6 +307,11 @@ export async function POST(request: Request) {
     uid: user.uid,
   });
   if (error) return error;
+  // Slug AFTER the handle, not before: computeUniqueSlug now treats a handle
+  // held by another record as a taken slug, and until the line above hands the
+  // pending doc's reservation over, this student's own handle still counts as
+  // somebody else's — which would have given them a "-2" slug against nobody.
+  const slug = await computeUniqueSlug(name, ref.id);
   const student: Student = {
     name,
     username: handle,

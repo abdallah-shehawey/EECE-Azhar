@@ -1503,15 +1503,24 @@ function slugify(name) {
     .replace(/^-+|-+$/g, "");
 }
 
-// The id we put in the URL for a student. The record's stored `slug` is
-// computed server-side and checked for uniqueness across `students` at write
-// time (lib/students/identity.server.ts), so it addresses exactly one person
-// — unlike a slugified name, which two students can share. The doc id is the
-// fallback for a record with no slug yet; both are resolvable by
-// findStudentById.
+// The id we put in the URL for a student.
+//
+// The handle comes FIRST because it is the one identifier the student chose,
+// and a handle you cannot see in your own address bar is decoration: the whole
+// point of "@ahmed-taha" is that the profile lives at /profile/ahmed-taha.
+// It is safe to key a URL on because lib/students/username.server.ts reserves
+// it transactionally (the handle IS a document id in `usernames`), so it
+// addresses exactly one person — the same property `slug` has and a slugified
+// name does not.
+//
+// `slug` stays as the fallback and, for anyone who has never renamed
+// themselves, is identical to the handle anyway (scripts/backfill-usernames.ts
+// seeded every handle FROM the slug). It is never rewritten when a handle
+// changes, so links minted before the rename keep resolving — findStudentById
+// still answers on it.
 function profileId(student) {
   if (!student) return "";
-  return student.slug || student._key || student.id || "";
+  return student.username || student.slug || student._key || student.id || "";
 }
 
 // Resolve a URL id back to a student record — by stable identifier only.
@@ -1544,7 +1553,15 @@ function findStudentById(id) {
   const lower = String(id).toLowerCase();
   const byUsername = students.find((s) => s.username && s.username === lower);
   if (byUsername) return byUsername;
-  // 4) "<slug>-<uidPrefix>" — legacy links that carry the uid tail.
+  // 4) A handle they used to go by. Renaming demotes the reservation instead
+  // of releasing it (lib/students/username.server.ts), so nobody else can be
+  // holding this string — which is what makes a link shared under the old
+  // name safe to keep honouring instead of 404ing someone's friends.
+  const byPastHandle = students.find(
+    (s) => Array.isArray(s.pastHandles) && s.pastHandles.indexOf(lower) !== -1
+  );
+  if (byPastHandle) return byPastHandle;
+  // 5) "<slug>-<uidPrefix>" — legacy links that carry the uid tail.
   const m = id.match(/-([a-z0-9]{6})$/i);
   if (m) {
     const byUid = students.find((s) => s.ownerUid && s.ownerUid.slice(0, 6) === m[1]);
@@ -1556,6 +1573,36 @@ function findStudentById(id) {
 // Build the canonical path for a student's profile / edit page.
 function profilePath(student) { return `/profile/${profileId(student)}`; }
 function profileEditPath(student) { return `/profile/${profileId(student)}/edit`; }
+
+// Put the CANONICAL id in the address bar for the profile that's open.
+//
+// Every older identifier still resolves (doc id, the slug, a handle since
+// renamed), which is what keeps shared links alive — but landing on one of
+// them must not LEAVE it on screen, or someone who just renamed themselves
+// still sees the old name in the URL and reasonably concludes the handle did
+// nothing. replaceState, never push: this corrects the entry the user is
+// standing on rather than adding one for Back to walk through.
+function syncProfileUrlToCanonical() {
+  if (currentMode !== "profile" || !_openProfileStudent) return;
+  // Only ever rewrite a /profile/<id> path. A quick card opened ON TOP of a
+  // profile parks the URL at /student, and that entry belongs to the card.
+  const urlId = profileIdFromPath();
+  if (!urlId) return;
+  const want = profileId(_openProfileStudent);
+  if (!want || urlId === want) return;
+  // The id in the URL has to be another name for THIS person. If it resolves
+  // to somebody else (or to nobody), rewriting it would quietly relabel the
+  // page instead of correcting it.
+  const named = findStudentById(urlId);
+  if (!named || studentKey(named) !== studentKey(_openProfileStudent)) return;
+  try {
+    history.replaceState(
+      Object.assign({}, history.state || {}, { mode: "profile" }),
+      "",
+      modeToPath("profile"),
+    );
+  } catch (_) {}
+}
 
 // The student record currently rendered in the full-profile page. Kept so we
 // can re-render it in place when auth resolves (owner's Edit button) without
@@ -1729,10 +1776,13 @@ function _renderFullProfileSync(student, opts = {}) {
   // owner-only information. Hidden rather than blank when a record predates
   // handles: an empty "@" reads as data that failed to load.
   const handleEl = document.getElementById("fpHandle");
-  if (handleEl) {
+  const handleTextEl = document.getElementById("fpHandleText");
+  if (handleEl && handleTextEl) {
     const handle = String(student.username || "").trim();
-    handleEl.textContent = handle ? `@${handle}` : "";
+    handleTextEl.textContent = handle ? `@${handle}` : "";
     handleEl.style.display = handle ? "" : "none";
+    const btn = document.getElementById("fpHandleBtn");
+    if (btn) btn.classList.remove("is-copied");   // never inherit the last profile's flash
   }
   // The subtitle sits directly under the name, so it carries the abbreviation
   // (the full name is spelled out in the About grid a few rows below).
@@ -2065,6 +2115,12 @@ function _renderFullProfileSync(student, opts = {}) {
   } else {
     if (typeof switchMode === "function") switchMode("profile");
   }
+  // Whichever of the two ran, the address bar now has to name this person the
+  // canonical way. switchMode's push already does for a fresh open; this is
+  // what corrects the other arrivals — a deep link on an old slug, a history
+  // replay, and the re-render fired when fresh data (or a just-saved handle)
+  // replaces the record we opened from cache.
+  syncProfileUrlToCanonical();
 }
 function closeFullProfile() {
   const page = document.getElementById("fullProfile");
@@ -2753,6 +2809,11 @@ function _renderProfileEditInline(student) {
     const canonTracks = (res.profile && res.profile.tracks) || fields.tracks;
     const updated = Object.assign({}, student, fields, {
       track: canonTracks, tracks: canonTracks,
+      // The server settles the handle (it may normalise what was typed), and
+      // the profile URL is built from it — so the re-render below has to use
+      // the STORED value, not the requested one, or the address bar is
+      // corrected to a handle that was never claimed.
+      username: (res.profile && res.profile.username) || fields.username || student.username || "",
       department: (res.profile && res.profile.department) || fields.department,
       photo: fields.photo != null ? fields.photo : student.photo,
       cover: fields.cover != null ? fields.cover : student.cover,
@@ -2804,6 +2865,44 @@ function initFullProfile() {
   });
   document.querySelectorAll(".fp-tab").forEach((b) => {
     b.addEventListener("click", () => fpShowTab(b.dataset.fptab));
+  });
+  // Tapping the handle copies the profile's link. Built from profilePath()
+  // rather than read off location.href so it is the canonical /profile/<handle>
+  // even in the instant before syncProfileUrlToCanonical has corrected an
+  // arrival on an older id — a link you hand someone should be the one that
+  // survives, not the one you happened to walk in on.
+  const handleBtn = document.getElementById("fpHandleBtn");
+  if (handleBtn) handleBtn.addEventListener("click", async () => {
+    if (!_openProfileStudent) return;
+    const url = location.origin + profilePath(_openProfileStudent);
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(url);
+      copied = true;
+    } catch (_) {
+      // Clipboard API needs a secure context and can be denied outright.
+      // The textarea fallback is what keeps the button honest on the browsers
+      // (and the http:// previews) where it isn't there.
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = url;
+        ta.setAttribute("readonly", "");
+        ta.style.cssText = "position:fixed;top:-1000px;opacity:0;";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand("copy");
+        document.body.removeChild(ta);
+      } catch (_e) {}
+    }
+    if (copied) {
+      handleBtn.classList.add("is-copied");
+      clearTimeout(handleBtn._copyTimer);
+      handleBtn._copyTimer = setTimeout(() => handleBtn.classList.remove("is-copied"), 1600);
+      if (typeof showToast === "function") showToast("Profile link copied");
+    } else if (typeof showToast === "function") {
+      // Never fail silently — the URL is right there to copy by hand.
+      showToast(url);
+    }
   });
 }
 function setEl(id, t) { const el = document.getElementById(id); if (el) el.textContent = t; }
@@ -5499,12 +5598,17 @@ document.addEventListener("DOMContentLoaded", async () => {
       // the card never changed. Rebuilding it would reset the active tab and the
       // scroll position — leave it alone. The card's own popstate listener
       // removes the card itself.
+      // Compared by RESOLUTION, not by string: the entry may carry an older
+      // name for the same person (a slug, or a handle since changed), and
+      // string-comparing it against the canonical id would rebuild a page that
+      // is already correct — losing the open tab and the scroll position.
+      const urlStudent = urlId ? findStudentById(urlId) : null;
       if (currentMode === "profile" && _openProfileStudent && !_fpEditing && !wantEdit &&
-          profileId(_openProfileStudent) === urlId) {
+          urlStudent && studentKey(urlStudent) === studentKey(_openProfileStudent)) {
         return;
       }
       _fpEditing = wantEdit;
-      let s = (urlId && findStudentById(urlId)) || null;
+      let s = urlStudent;
       if (!s) {
         let key = st.student || null;
         if (!key) { try { key = (JSON.parse(sessionStorage.getItem("eece-open-profile") || "null") || {}).student; } catch (_) {} }
