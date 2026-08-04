@@ -5,7 +5,7 @@ import { patchProjectDoc, getProject as getProjectDoc } from "@/lib/thesis/proje
 import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
 import { publishToZenodo } from "@/lib/thesis/zenodo.server";
 import { publishToArchive } from "@/lib/thesis/archive.server";
-import { asKind, KIND_LABEL } from "@/lib/thesis/constants";
+import { asKind, KIND_LABEL, isPublishInFlight } from "@/lib/thesis/constants";
 import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
 import type { Project, ProjectDocument } from "@/lib/schema";
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
   if (!doc?.r2Key || !isStagingKey(doc.r2Key)) {
     return NextResponse.json({ error: `No staged ${label} for this project` }, { status: 400 });
   }
-  if (doc.status === "publishing") {
+  if (isPublishInFlight(doc)) {
     return NextResponse.json({ error: "Already publishing — wait for it to finish or fail." }, { status: 409 });
   }
   if (target === "zenodo" && doc.doi) {
@@ -68,9 +68,13 @@ export async function POST(request: Request) {
   }
 
   // Claim the job — a second click now gets the 409 above instead of
-  // starting a duplicate upload to a public archive.
+  // starting a duplicate upload to a public archive. The claim is STAMPED so
+  // it can expire: this function can be killed (Vercel stops at 60s) between
+  // here and either exit below, and an unstamped claim would then hold the
+  // document hostage forever.
   await patchProjectDoc(projectId, kind, {
     status: "publishing",
+    publishingSince: Date.now(),
     error: "",
     approvedByUid: doc.approvedByUid || auth.user.uid,
     approvedAt: doc.approvedAt || Date.now(),
@@ -88,6 +92,7 @@ export async function POST(request: Request) {
         downloadUrl: result.downloadUrl,
         // Zenodo alone is "partial": live and citable, mirror outstanding.
         status: "partial",
+        publishingSince: 0, // claim released
         error: "",
       });
     } else {
@@ -97,6 +102,7 @@ export async function POST(request: Request) {
         archiveUrl: result.archiveUrl,
         archiveDownloadUrl: result.archiveDownloadUrl,
         status: "published",
+        publishingSince: 0, // claim released
         error: "",
       });
       // Both destinations hold a copy now — the ONLY place a staged file is
@@ -139,6 +145,7 @@ export async function POST(request: Request) {
     // feature has.
     await patchProjectDoc(projectId, kind, {
       status: doc.doi ? "partial" : "failed",
+      publishingSince: 0, // claim released
       error: String(e instanceof Error ? e.message : "Publish failed").slice(0, 300),
     });
     return NextResponse.json({ error: e instanceof Error ? e.message : "Publish failed" }, { status: 502 });

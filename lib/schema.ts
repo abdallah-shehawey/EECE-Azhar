@@ -99,6 +99,18 @@ export interface ProjectDocument {
   uploadedByName?: string;
   approvedAt?: number;
   approvedByUid?: string;
+  // When the current `publishing` claim was taken. The status alone is a lock
+  // with no key: the publish routes set it, and every path back out of it —
+  // success, failure, rollback — runs in the same request. A request that
+  // never returns (Vercel kills the function at 60s, and a 100 MB PDF
+  // streamed to Zenodo can reach that) therefore leaves the document locked
+  // permanently, with upload, retry, reject AND remove all refusing to touch
+  // it. Nobody can unstick it, including the admin.
+  //
+  // Stamping the claim makes it expire instead — see isPublishClaimStale in
+  // lib/thesis/constants.ts. 0/absent means "no claim", which is also how
+  // every document written before this field existed reads.
+  publishingSince?: number;
 }
 
 export interface Project {

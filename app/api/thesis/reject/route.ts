@@ -3,7 +3,7 @@ import { AuthError, requireAdmin } from "@/lib/auth/require-admin.server";
 import { del, isStagingKey } from "@/lib/thesis/r2-staging.server";
 import { getProject, setProjectDoc } from "@/lib/thesis/project-doc.server";
 import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
-import { asKind, KIND_LABEL } from "@/lib/thesis/constants";
+import { asKind, KIND_LABEL, isPublishInFlight } from "@/lib/thesis/constants";
 import type { ProjectDocument } from "@/lib/schema";
 
 // ADMIN ONLY. The admin looked at the staged PDF and it isn't acceptable —
@@ -38,7 +38,7 @@ export async function POST(request: Request) {
       { status: 409 }
     );
   }
-  if (doc.status === "publishing") {
+  if (isPublishInFlight(doc)) {
     return NextResponse.json({ error: "Publishing in progress — wait for it to finish or fail." }, { status: 409 });
   }
 

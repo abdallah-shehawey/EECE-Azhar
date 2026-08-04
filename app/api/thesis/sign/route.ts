@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import { AuthError, requireProjectMember } from "@/lib/auth/require-admin.server";
 import { rateLimit } from "@/lib/rate-limit.server";
 import { presignPut, STAGING_PREFIX } from "@/lib/thesis/r2-staging.server";
-import { MAX_BYTES, MIN_BYTES, SIGN_URL_TTL, asKind, KIND_LABEL } from "@/lib/thesis/constants";
+import { MAX_BYTES, MIN_BYTES, SIGN_URL_TTL, asKind, KIND_LABEL, isPublishInFlight } from "@/lib/thesis/constants";
 import type { ProjectDocument } from "@/lib/schema";
 
 // Step 1 of the upload — hands the browser a short-lived presigned PUT so the
@@ -40,7 +40,7 @@ export async function POST(request: Request) {
   }
 
   const doc = auth.project[kind] as ProjectDocument | undefined;
-  if (doc?.status === "publishing") {
+  if (isPublishInFlight(doc)) {
     return NextResponse.json(
       { error: `This ${label} is being published right now. Wait for it to finish.` },
       { status: 409 }

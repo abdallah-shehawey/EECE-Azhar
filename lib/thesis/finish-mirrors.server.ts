@@ -23,7 +23,7 @@ import { getObjectStream, isStagingKey, del } from "./r2-staging.server";
 import { patchProjectDoc } from "./project-doc.server";
 import { publishToArchive } from "./archive.server";
 import { appendProjectAudit } from "@/lib/projects/audit.server";
-import { KIND_LIST, KIND_LABEL, type ThesisKind } from "./constants";
+import { KIND_LIST, KIND_LABEL, isPublishClaimStale, type ThesisKind } from "./constants";
 import type { Project, ProjectDocument } from "@/lib/schema";
 
 export interface MirrorResult {
@@ -65,7 +65,13 @@ export async function finishPendingMirrors(limit = 1): Promise<MirrorResult[]> {
       // "partial" + a DOI + a staged file still present is exactly the state
       // the IA leg can resume from. Anything else is either finished, never
       // started, or mid-flight in another request.
-      if (!doc || doc.status !== "partial") continue;
+      //
+      // A STALE "publishing" claim counts as resumable too. It is what a run
+      // killed mid-mirror leaves behind (the rollback below never got to
+      // execute), and without this the document is invisible to the very job
+      // that exists to finish it — the mirror would only ever resume if a
+      // human noticed and clicked retry.
+      if (!doc || (doc.status !== "partial" && !isPublishClaimStale(doc))) continue;
       if (!doc.doi || !doc.r2Key || !isStagingKey(doc.r2Key)) continue;
       jobs.push({ projectId: d.id, project, kind, doc });
     }
@@ -77,7 +83,7 @@ export async function finishPendingMirrors(limit = 1): Promise<MirrorResult[]> {
   for (const job of jobs.slice(0, limit)) {
     const { projectId, project, kind, doc } = job;
     try {
-      await patchProjectDoc(projectId, kind, { status: "publishing", error: "" });
+      await patchProjectDoc(projectId, kind, { status: "publishing", publishingSince: Date.now(), error: "" });
       const { body: stream, size } = await getObjectStream(doc.r2Key!);
       const result = await publishToArchive({ project, projectId, doc, kind, stream, size });
       await patchProjectDoc(projectId, kind, {
@@ -85,6 +91,7 @@ export async function finishPendingMirrors(limit = 1): Promise<MirrorResult[]> {
         archiveUrl: result.archiveUrl,
         archiveDownloadUrl: result.archiveDownloadUrl,
         status: "published",
+        publishingSince: 0, // claim released
         error: "",
       });
       try {
@@ -111,7 +118,7 @@ export async function finishPendingMirrors(limit = 1): Promise<MirrorResult[]> {
       const error = e instanceof Error ? e.message : "Mirror failed";
       // Back to "partial", never "failed": the DOI is live, so the only
       // outstanding work is still just the mirror — and the next run retries.
-      await patchProjectDoc(projectId, kind, { status: "partial", error: error.slice(0, 300) });
+      await patchProjectDoc(projectId, kind, { status: "partial", publishingSince: 0, error: error.slice(0, 300) });
       results.push({ projectId, kind, ok: false, error });
     }
   }

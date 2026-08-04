@@ -3,7 +3,7 @@ import { AuthError, isAdmin, requireProjectMember } from "@/lib/auth/require-adm
 import { del, isStagingKey } from "@/lib/thesis/r2-staging.server";
 import { getProject, deleteProjectDoc } from "@/lib/thesis/project-doc.server";
 import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
-import { asKind, KIND_LABEL } from "@/lib/thesis/constants";
+import { asKind, KIND_LABEL, isPublishInFlight } from "@/lib/thesis/constants";
 import { markDirty } from "@/lib/publish-queue.server";
 import type { Project, ProjectDocument } from "@/lib/schema";
 
@@ -39,7 +39,7 @@ export async function POST(request: Request) {
   // Mid-publish, the staged file is being streamed to an archive right now and
   // the record is about to be rewritten by that job — removing it here would
   // race it and leave a half-published document nobody can retry.
-  if (doc.status === "publishing") {
+  if (isPublishInFlight(doc)) {
     return NextResponse.json({ error: "Publishing in progress — wait for it to finish or fail." }, { status: 409 });
   }
 

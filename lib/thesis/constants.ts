@@ -6,6 +6,43 @@ export const PREVIEW_URL_TTL = 900; // 15 minutes
 
 export const LICENSES = new Set(["CC BY 4.0", "CC BY-NC 4.0", "CC BY-SA 4.0", "All rights reserved"]);
 
+/**
+ * How long a `publishing` claim is believed before it is treated as abandoned.
+ *
+ * Five minutes, against a Vercel function that is killed at 60 seconds — so a
+ * publish that is genuinely still running cannot possibly be inside this
+ * window when a second one is let through. That margin is the whole safety
+ * argument: two concurrent legs would mean two deposits of the same document
+ * in a public archive, which is not something a retry can take back.
+ *
+ * The failure it replaces is worse and is not hypothetical — it is the state
+ * the site was found in. A killed function never runs its rollback, so the
+ * document stays `publishing` forever and upload / retry / reject / remove all
+ * refuse it. The team loses their document with no way back, and no admin
+ * action can recover it either.
+ */
+export const PUBLISH_CLAIM_TTL_MS = 5 * 60 * 1000;
+
+/**
+ * Is this document's `publishing` claim one we should still respect?
+ *
+ * A document that predates `publishingSince` reads as an unstamped claim, and
+ * an unstamped claim is by definition abandoned — the field is written at the
+ * same instant the status is, so anything holding the status WITHOUT it was
+ * stamped by an older deploy and has been stuck ever since.
+ */
+export function isPublishClaimStale(doc: { status?: string; publishingSince?: number } | undefined): boolean {
+  if (!doc || doc.status !== "publishing") return false;
+  if (!doc.publishingSince) return true;
+  return Date.now() - doc.publishingSince > PUBLISH_CLAIM_TTL_MS;
+}
+
+/** "Publishing right now" — the guard every route that must not race a live
+ * publish should use, rather than testing the status directly. */
+export function isPublishInFlight(doc: { status?: string; publishingSince?: number } | undefined): boolean {
+  return doc?.status === "publishing" && !isPublishClaimStale(doc);
+}
+
 /* The documents a project can carry, one entry each. `thesis` (the book) is
  * the one the feature was built for; `proposal` and `presentation` are the
  * extras a team chooses between when it adds a second document — the choice
