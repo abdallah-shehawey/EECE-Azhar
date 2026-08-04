@@ -5610,8 +5610,18 @@ document.addEventListener("DOMContentLoaded", async () => {
       _fpEditing = wantEdit;
       let s = urlStudent;
       if (!s) {
+        // The entry's OWN state first — that key was written for this entry.
+        // The sessionStorage copy is the last profile this tab opened, so it
+        // may only stand in when it was saved under this very id; otherwise a
+        // history entry whose id no longer resolves would quietly replay
+        // somebody else's profile.
         let key = st.student || null;
-        if (!key) { try { key = (JSON.parse(sessionStorage.getItem("eece-open-profile") || "null") || {}).student; } catch (_) {} }
+        if (!key) {
+          try {
+            const saved = JSON.parse(sessionStorage.getItem("eece-open-profile") || "null") || {};
+            if (saved.id && saved.id === urlId) key = saved.student;
+          } catch (_) {}
+        }
         s = key && typeof findStudentByKey === "function" ? findStudentByKey(key) : null;
       }
       if (s && typeof openFullProfile === "function") {
@@ -5700,6 +5710,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   if (isProfilePath) {
     try { savedProfile = JSON.parse(sessionStorage.getItem("eece-open-profile") || "null"); } catch (_) {}
   }
+  // Whether the remembered profile is the one this URL is asking for. The
+  // stashed record is a fallback for "the id in the bar didn't resolve" — but
+  // it is the LAST profile this tab opened, so on a broken or mistyped link it
+  // used to open that person instead, under their name, with no sign anything
+  // had gone wrong. It may only stand in for the id it was saved under.
+  const savedProfileIsThisOne = !!(savedProfile && savedProfile.id && savedProfile.id === urlProfileId);
 
   // A profile sits ON TOP of a real section. The base must be a section the user
   // can land on via Back — never "profile" itself (that would make the profile
@@ -5737,7 +5753,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     // render read-only and refreshOpenProfileAuth re-renders with edit if owned).
     const reopen = () => {
       const s = findStudentById(urlProfileId) ||
-                (savedProfile && savedProfile.student ? findStudentByKey(savedProfile.student) : null);
+                (savedProfileIsThisOne && savedProfile.student ? findStudentByKey(savedProfile.student) : null);
       if (s && typeof openFullProfile === "function") {
         _fpEditing = isEditPath; // editor shows once auth confirms ownership
         openFullProfile(s);
@@ -5747,7 +5763,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       }
       return false;
     };
-    if (!reopen()) { _pendingProfileId = urlProfileId; _pendingProfileKey = savedProfile && savedProfile.student; }
+    if (!reopen()) {
+      _pendingProfileId = urlProfileId;
+      // Same rule once the data arrives: stand in only for the id it was saved
+      // under, never for whatever this tab happened to look at last.
+      _pendingProfileKey = savedProfileIsThisOne ? savedProfile.student : null;
+    }
   } else if (urlProjectId) {
     _pendingProjectId = urlProjectId;
     // Cards render synchronously inside switchMode("projects") above, but the
