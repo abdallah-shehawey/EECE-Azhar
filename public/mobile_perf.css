@@ -77,10 +77,11 @@ body {
      • the drifting orbs are frozen while a card is open (body.overlay-open .orb),
        so the backdrop a card blurs holds still and the blur is cached instead of
        recomputed at 60fps for as long as the card stays up;
-     • the blurs nobody could see are gone — .glass-panel's blur under a 93%
-       opaque .pd-panel, and the second blur nested inside .photo-modal — because
-       an element with a backdrop-filter re-blurs its backdrop every frame it
-       animates, and both of those animate on open.
+     • the blurs nobody could see are gone — .glass-panel's blur under .pd-panel
+       (opaque enough at 0.98 that none of it reached the eye), and the second
+       blur nested inside .photo-modal's — because an element with a
+       backdrop-filter re-blurs its backdrop every frame it animates, and both
+       of those animate on open.
    Measured on an emulated Pixel 5 at 6× CPU throttle: a project card went from a
    sustained 33ms/frame while open to a locked 16.7ms.
 
