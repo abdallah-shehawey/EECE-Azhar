@@ -1140,14 +1140,16 @@ function syncOverlayBackdrop() {
 }
 window.syncOverlayBackdrop = syncOverlayBackdrop;
 
-// Frosted glass on a card that is still flying in is the expensive kind: the
-// browser re-blurs everything behind it on every frame it moves. Standing still
-// it is the cheap kind — one rasterization, then cached. So the student card
-// animates in plain and puts its glass on at the end, which is the state anyone
-// actually looks at. `ms` tracks the card's own transition duration.
+// Frosted glass costs nothing at rest and a great deal in motion: Chromium
+// recomputes a backdrop-filter whenever anything drawn over it moves, so a
+// full-screen blur with a panel flying in on top of it re-blurs the entire
+// viewport every frame of the animation. That — not the card's own work — is
+// what made the open animation stutter on a phone.
 //
-// (The project card doesn't need this — its panel is opaque and carries no blur
-// of its own at all; see .proj-detail-overlay .pd-panel in style.css.)
+// So every card animates in plain and puts its glass on once it has landed,
+// which is the state anyone actually looks at. `ms` tracks the card's own
+// transition duration. By then the backdrop is static (orbs frozen, page
+// locked), so the blur rasterizes once and stays cached.
 //
 // Returns a canceller, because the card can leave before it ever settles.
 function settleGlass(el, ms) {
@@ -4493,6 +4495,9 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   } else {
     // Animate in
     requestAnimationFrame(() => overlay.classList.add("is-open"));
+    // .pd-panel's transform/opacity transition is 0.3s; the frosted backdrop
+    // goes on after it, so the animation never pays for a re-blur.
+    overlay._unsettle = settleGlass(overlay, 340);
   }
 
   // History entry so the hardware/browser Back button closes THIS card instead
@@ -4525,6 +4530,8 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     // going away, so the reader goes with it rather than being left floating over
     // a page it no longer has anything to do with.
     if (typeof overlay._closeReader === "function") overlay._closeReader(true);
+    // Glass off before the exit animation, for the same reason it went on late.
+    if (overlay._unsettle) { overlay._unsettle(); overlay._unsettle = null; }
     overlay.classList.remove("is-open");
     setTimeout(() => {
       overlay.remove();
@@ -4606,6 +4613,8 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
       // project overlay's own blur now that this one covers it.
       syncOverlayBackdrop();
       requestAnimationFrame(() => reader.classList.add("is-open"));
+      // .pd-reader-panel's transition is 0.25s; its frosted backdrop follows.
+      let unsettleReader = settleGlass(reader, 290);
 
       // The reader needs a history entry of its own. Without one, Back (the
       // phone's gesture/button) popped the card's /project/<key> entry instead:
@@ -4628,6 +4637,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
       const closeReader = (fromPopState = false) => {
         if (readerClosed) return;
         readerClosed = true;
+        if (unsettleReader) { unsettleReader(); unsettleReader = null; }
         reader.classList.remove("is-open");
         document.removeEventListener("keydown", onReaderKey);
         window.removeEventListener("popstate", onReaderPop);

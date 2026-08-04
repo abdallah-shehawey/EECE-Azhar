@@ -82,7 +82,40 @@ body {
        an element with a backdrop-filter re-blurs its backdrop every frame it
        animates, and both of those animate on open.
    Measured on an emulated Pixel 5 at 6× CPU throttle: a project card went from a
-   sustained 33ms/frame while open to a locked 16.7ms. */
+   sustained 33ms/frame while open to a locked 16.7ms.
+
+   ── The one place a phone does NOT get the same glass as a laptop ──
+   The overlays' own full-screen blur is deferred until the panel has finished
+   flying in (.is-settled, set by settleGlass() in script.js ~300ms after open).
+   Chromium re-computes a backdrop-filter whenever anything drawn over it moves,
+   so a viewport-sized blur with a near-fullscreen panel animating on top of it
+   re-blurred the whole screen every frame — which is exactly what made the OPEN
+   ANIMATION stutter on Android (reported on Opera). The small student card got
+   away with it; the project card and the description reader did not.
+
+   Deferring is free here and only here: on a phone the panel covers virtually
+   the whole screen, so the only pixels the blur affects are a thin margin that
+   the 0.8 tint has already darkened — screenshots at 300ms (no blur) and 800ms
+   (blurred) come out byte-for-byte IDENTICAL. On a desktop the panel is a
+   centred box with the page visible all around it, where the same delay is a
+   visible pop, so desktop keeps the blur from the first frame. */
+.proj-detail-overlay,
+.pd-reader-overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+.proj-detail-overlay.is-settled,
+.pd-reader-overlay.is-settled {
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+}
+/* Re-assert style.css's reader-open rule: it ties with .is-settled above on
+   specificity, and this file loads later, so without it the project overlay
+   would keep a blur nobody can see under the reader. */
+body.reader-open .proj-detail-overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
 
 /* Kill stagger animation on coming-soon rings — saves GPU */
 .project-coming-soon .cs-pulse-ring {

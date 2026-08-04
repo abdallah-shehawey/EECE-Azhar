@@ -2616,7 +2616,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
        backdrop-filter asks the browser to re-blur the entire viewport at a
        different radius on every frame of the animation — a result nothing can
        cache, and the reason opening a card used to run at ~30fps on a phone.
-       At a fixed radius the blurred backdrop is rasterized once and reused. */
+       At a fixed radius the blurred backdrop is rasterized once and reused.
+       Phones defer it entirely until the panel lands — see mobile_perf.css. */
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     transition: background 0.3s ease;
@@ -2898,7 +2899,8 @@ body.reader-open .proj-detail-overlay {
     padding: 2rem 1rem;
     background: rgba(1, 8, 14, 0);
     /* Constant radius + tint-only fade, for the same reason as
-       .proj-detail-overlay above: an animated blur radius can never be cached. */
+       .proj-detail-overlay above: an animated blur radius can never be cached.
+       Phones defer it until the panel lands — see mobile_perf.css. */
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
     transition: background 0.25s ease;
