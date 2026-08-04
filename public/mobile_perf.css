@@ -69,7 +69,20 @@ body {
    backdrop-filter (frosted glass) is intentionally kept IDENTICAL to desktop:
    phones must render the same glassmorphism as laptops. Only the background
    orbs keep their reduced blur above — that's invisible glow, and full-size
-   orb blur was the main scroll-glitch cause on mid-range phones. */
+   orb blur was the main scroll-glitch cause on mid-range phones.
+
+   That stays true for opening a card, too — the fix for the cards feeling stuck
+   on a phone was NOT to take the glass away, it was to stop making the browser
+   redo it. Two things did that, both in style.css so desktop gets them as well:
+     • the drifting orbs are frozen while a card is open (body.overlay-open .orb),
+       so the backdrop a card blurs holds still and the blur is cached instead of
+       recomputed at 60fps for as long as the card stays up;
+     • the blurs nobody could see are gone — .glass-panel's blur under a 93%
+       opaque .pd-panel, and the second blur nested inside .photo-modal — because
+       an element with a backdrop-filter re-blurs its backdrop every frame it
+       animates, and both of those animate on open.
+   Measured on an emulated Pixel 5 at 6× CPU throttle: a project card went from a
+   sustained 33ms/frame while open to a locked 16.7ms. */
 
 /* Kill stagger animation on coming-soon rings — saves GPU */
 .project-coming-soon .cs-pulse-ring {

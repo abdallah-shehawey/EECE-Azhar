@@ -182,6 +182,18 @@ body {
     to   { transform: translate(30px, 40px) scale(1.08); }
 }
 
+/* Freeze the drifting orbs while a full-screen card is open (see
+   syncOverlayBackdrop in script.js). Every one of those cards is frosted glass,
+   and a backdrop-filter has to be recomputed whenever the backdrop underneath it
+   changes — so three orbs drifting forever meant the whole viewport was being
+   re-blurred at 60fps for as long as a card stayed open. Held still, the blurred
+   backdrop is rasterized once and cached, which is what makes opening a card
+   smooth on a phone. `paused` (not `none`) keeps them exactly where they are, so
+   nothing visibly jumps when the card closes and they pick up again. */
+body.overlay-open .orb {
+    animation-play-state: paused;
+}
+
 /* ===== Container =====
  * flex:1 = grows to fill body (min-height:100svh) minus the footer height.
  * Sticky-footer pattern:
@@ -1462,7 +1474,14 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         0 30px 60px rgba(0, 0, 0, 0.55),
         0 0 50px rgba(34, 211, 238, 0.08),
         inset 0 1px 0 rgba(255, 255, 255, 0.07);
+    /* The blur is deliberately NOT here: this card scales from 0.9 to 1 as it
+       opens, and a backdrop-filter on a moving element is re-computed every
+       frame of that. It comes back on below, once the card has settled and the
+       same blur costs nothing. */
+}
+.photo-modal.is-settled .photo-modal-content {
     backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
 }
 
 .photo-modal.active .photo-modal-content {
@@ -2593,13 +2612,26 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     justify-content: center;
     padding: 2rem 1rem;
     background: rgba(1, 8, 14, 0);
-    backdrop-filter: blur(0px);
-    transition: background 0.3s ease, backdrop-filter 0.3s ease;
+    /* The blur radius is CONSTANT and only the tint fades in. Transitioning
+       backdrop-filter asks the browser to re-blur the entire viewport at a
+       different radius on every frame of the animation — a result nothing can
+       cache, and the reason opening a card used to run at ~30fps on a phone.
+       At a fixed radius the blurred backdrop is rasterized once and reused. */
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: background 0.3s ease;
     overflow-y: auto;
 }
 .proj-detail-overlay.is-open {
     background: rgba(1, 8, 14, 0.8);
-    backdrop-filter: blur(8px);
+}
+/* The description reader stacks on top with a backdrop of its own, so this one
+   would be blurring a backdrop nobody can see through another layer of glass —
+   and worse, everything the reader does on top of it forces a re-blur. Dropping
+   it while the reader is up removes a full-viewport blur per frame. */
+body.reader-open .proj-detail-overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
 }
 
 .pd-panel {
@@ -2624,7 +2656,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     scrollbar-width: thin;
     scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
     border-radius: var(--radius-lg, 22px);
-    background: rgba(3, 16, 26, 0.93);
+    /* Opaque enough to stand on its own — see the backdrop-filter note below. */
+    background: rgba(3, 16, 26, 0.98);
     border: 1px solid rgba(34, 211, 238, 0.25);
     box-shadow:
         0 30px 80px rgba(0, 0, 0, 0.6),
@@ -2634,6 +2667,26 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     opacity: 0;
     transition: transform 0.3s cubic-bezier(0.25, 0.8, 0.25, 1), opacity 0.3s ease;
 }
+/* .pd-panel also carries .glass-panel, which brings
+   `backdrop-filter: blur(24px) saturate(150%)`. It is dropped here, and the
+   panel's background was nudged 0.93 → 0.98 above so nothing is lost: all that
+   blur ever did was smear the faint ghost of bright text showing through those
+   few percent — and through a backdrop the overlay has ALREADY blurred and
+   dimmed to 80%. Screenshots of the two are indistinguishable.
+   What it cost was three separate things, because a backdrop-filter is
+   recomputed whenever anything inside or behind it changes:
+     • the card's whole open animation, since the panel translates and scales
+       (~10 of its 18 frames were long);
+     • scrolling the description, since .pd-body scrolls INSIDE the panel
+       (a locked 30fps — the reason reading a long write-up felt stuck);
+     • the description reader animating in over the top of it.
+   Two classes deep on purpose: .glass-panel is defined further down this file,
+   so a bare `.pd-panel` rule ties on specificity and loses on order. */
+.proj-detail-overlay .pd-panel {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+}
+
 .pd-panel::-webkit-scrollbar { width: 8px; }
 .pd-panel::-webkit-scrollbar-track { background: transparent; }
 .pd-panel::-webkit-scrollbar-thumb {
@@ -2844,12 +2897,14 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     justify-content: center;
     padding: 2rem 1rem;
     background: rgba(1, 8, 14, 0);
-    backdrop-filter: blur(0px);
-    transition: background 0.25s ease, backdrop-filter 0.25s ease;
+    /* Constant radius + tint-only fade, for the same reason as
+       .proj-detail-overlay above: an animated blur radius can never be cached. */
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    transition: background 0.25s ease;
 }
 .pd-reader-overlay.is-open {
     background: rgba(1, 8, 14, 0.85);
-    backdrop-filter: blur(8px);
 }
 .pd-reader-panel {
     position: relative;

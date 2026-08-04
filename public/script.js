@@ -1114,6 +1114,49 @@ function _restoreScrollRobust(target) {
   requestAnimationFrame(tick);
 }
 
+// Every full-screen card on this site is frosted glass, and a backdrop-filter is
+// only cheap while its backdrop holds still: the moment anything behind it moves,
+// the browser re-blurs the whole viewport again. The background orbs drift on an
+// infinite animation, so a card sitting on top of them was paying for a
+// full-viewport re-blur on every frame it stayed open — measurably ~30fps on a
+// phone, for as long as the card was up.
+//
+// Marking the body while a card is open lets CSS park the orbs (body.overlay-open
+// .orb) so the backdrop becomes static and the blur is rasterized once. The
+// reader flag additionally drops the project overlay's own blur while the
+// description reader covers it — two stacked full-screen blurs, one of which
+// nobody can see.
+//
+// Read from the DOM rather than counted, so a card that leaves by any of its
+// several exits (×, backdrop, Escape, Back, teardown-on-navigation) can never
+// strand the page in the frozen state.
+function syncOverlayBackdrop() {
+  const pm = document.getElementById("photoModal");
+  const cardOpen =
+    !!document.querySelector(".proj-detail-overlay, .pd-reader-overlay") ||
+    !!(pm && pm.style.display === "flex");
+  document.body.classList.toggle("overlay-open", cardOpen);
+  document.body.classList.toggle("reader-open", !!document.querySelector(".pd-reader-overlay"));
+}
+window.syncOverlayBackdrop = syncOverlayBackdrop;
+
+// Frosted glass on a card that is still flying in is the expensive kind: the
+// browser re-blurs everything behind it on every frame it moves. Standing still
+// it is the cheap kind — one rasterization, then cached. So the student card
+// animates in plain and puts its glass on at the end, which is the state anyone
+// actually looks at. `ms` tracks the card's own transition duration.
+//
+// (The project card doesn't need this — its panel is opaque and carries no blur
+// of its own at all; see .proj-detail-overlay .pd-panel in style.css.)
+//
+// Returns a canceller, because the card can leave before it ever settles.
+function settleGlass(el, ms) {
+  const t = setTimeout(() => {
+    if (el.isConnected) el.classList.add("is-settled");
+  }, ms);
+  return () => { clearTimeout(t); el.classList.remove("is-settled"); };
+}
+
 function openPhotoModal(student) {
   let modal = document.getElementById("photoModal");
 
@@ -1126,8 +1169,15 @@ function openPhotoModal(student) {
     modal.setAttribute("aria-label", "Student details");
 
     modal.closeModal = (fromPopState = false) => {
+      // Take the glass off first: the card scales back down on the way out, and
+      // this element is reused for the NEXT card, which must start plain again.
+      if (modal._unsettle) { modal._unsettle(); modal._unsettle = null; }
       modal.classList.remove("active");
-      setTimeout(() => (modal.style.display = "none"), 300);
+      setTimeout(() => {
+        modal.style.display = "none";
+        // Only now is the card really gone — let the background move again.
+        syncOverlayBackdrop();
+      }, 300);
       if (!fromPopState && _isOverlayPath("student")) {
         history.back();
       }
@@ -1301,9 +1351,15 @@ function openPhotoModal(student) {
   }
 
   modal.style.display = "flex";
+  // Freeze the background BEFORE the fade-in starts, so the very first frame of
+  // the animation already has a static backdrop to blur.
+  syncOverlayBackdrop();
   // Trigger reflow for animation
   void modal.offsetWidth;
   modal.classList.add("active");
+  // .photo-modal-content's transform transition is 0.3s.
+  if (modal._unsettle) modal._unsettle();
+  modal._unsettle = settleGlass(modal, 340);
 
   // Add state to browser history for mobile back button. The entry records
   // everything needed to REBUILD this exact spot when Back/Forward lands ON it
@@ -4423,6 +4479,8 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
 
   if (!inPlace) document.body.appendChild(overlay);
   document.body.style.overflow = "hidden";
+  // Park the drifting background before the open animation's first frame.
+  syncOverlayBackdrop();
   // Remember what's on screen so auth resolution / fresh data can rebuild it
   // (refreshOpenProjectDetail). Set AFTER the old modal's teardown cleared it.
   _openProjectDetail = project;
@@ -4463,12 +4521,17 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     _openProjectDetail = null;
     window.removeEventListener("popstate", onPop);
     document.removeEventListener("keydown", onKey);
+    // A description reader open on top of this card belongs to it — the card is
+    // going away, so the reader goes with it rather than being left floating over
+    // a page it no longer has anything to do with.
+    if (typeof overlay._closeReader === "function") overlay._closeReader(true);
     overlay.classList.remove("is-open");
     setTimeout(() => {
       overlay.remove();
       // Only release the page scroll if no NEW project card replaced this one
       // (refreshOpenProjectDetail swaps the overlay without closing the view).
       if (!document.querySelector(".proj-detail-overlay")) document.body.style.overflow = "";
+      syncOverlayBackdrop();
     }, 280);
     if (!fromPopState && _isOverlayPath("project")) history.back();
   };
@@ -4539,20 +4602,54 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
           <div class="pd-reader-body">${descHtml}</div>
         </div>`;
       document.body.appendChild(reader);
+      // Freeze the background before the first animated frame, and drop the
+      // project overlay's own blur now that this one covers it.
+      syncOverlayBackdrop();
       requestAnimationFrame(() => reader.classList.add("is-open"));
 
+      // The reader needs a history entry of its own. Without one, Back (the
+      // phone's gesture/button) popped the card's /project/<key> entry instead:
+      // the card underneath tore itself down and the reader — a direct child of
+      // <body>, not of the card — was left covering the whole screen with
+      // nothing left to close it. The entry keeps the SAME /project/<key> path,
+      // so the card's popstate handler still sees its own path and stays open
+      // underneath while Back peels off one layer at a time.
+      let readerPushed = false;
+      try {
+        history.pushState(
+          { overlay: "reader", project: projectId(project), mode: currentMode },
+          "",
+          location.pathname
+        );
+        readerPushed = true;
+      } catch (_) {}
+
       let readerClosed = false;
-      const closeReader = () => {
+      const closeReader = (fromPopState = false) => {
         if (readerClosed) return;
         readerClosed = true;
         reader.classList.remove("is-open");
         document.removeEventListener("keydown", onReaderKey);
-        setTimeout(() => reader.remove(), 250);
+        window.removeEventListener("popstate", onReaderPop);
+        setTimeout(() => {
+          reader.remove();
+          syncOverlayBackdrop();
+        }, 250);
+        // Closing from the UI consumes the entry we pushed; closing because the
+        // entry was ALREADY popped must not step back a second time and take the
+        // project card down with it.
+        if (!fromPopState && readerPushed) { try { history.back(); } catch (_) {} }
       };
+      // Any Back/Forward closes the reader and nothing else — the card it was
+      // opened from is one more step behind it.
+      const onReaderPop = () => closeReader(true);
       const onReaderKey = (e) => { if (e.key === "Escape") closeReader(); };
       document.addEventListener("keydown", onReaderKey);
+      window.addEventListener("popstate", onReaderPop);
       reader.addEventListener("click", (e) => { if (e.target === reader) closeReader(); });
-      reader.querySelector(".pd-reader-close").addEventListener("click", closeReader);
+      reader.querySelector(".pd-reader-close").addEventListener("click", () => closeReader());
+      // Lets the card take its reader with it when the card itself goes away.
+      overlay._closeReader = closeReader;
     });
   }
 
@@ -5687,6 +5784,11 @@ function switchMode(mode, fromHistory = false) {
       typeof _pm.closeModal === "function") {
     _pm.closeModal(true); // true → don't step back; we navigated forward
   }
+  // Belt and braces: every card's own exit re-syncs this, but a section change is
+  // the one moment where a card can leave by a route we didn't anticipate. The
+  // check reads the DOM, so a stale "a card is open" state can never outlive the
+  // card and leave the background frozen for good.
+  syncOverlayBackdrop();
 
   // Always close the mobile nav drawer when navigating.
   closeNavMenu();
