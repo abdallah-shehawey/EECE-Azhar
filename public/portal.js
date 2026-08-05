@@ -4284,8 +4284,36 @@ function openProjectEditor(project, opts = {}) {
     focus: opts.focusDoc || "",
     onSaved: () => window.fetchFirebaseData?.(),
   };
-  window.Thesis?.bindSection(overlay, thCtx);
+  const applyFreshDocs = window.Thesis?.bindSection(overlay, thCtx);
   window.Thesis?.bindNudge(overlay, project._key || "");
+
+  /* …with one exception, and it is the reason the sentence above says "the
+   * sections render from it" rather than "it is the truth". That snapshot came
+   * off the R2 shard, which publishes a document only once it is actually
+   * published — so a book whose Zenodo publish failed reads here as no book at
+   * all, and the team is offered an empty upload box over a file that is
+   * already staged (see Thesis.bindSection's applyDocs).
+   *
+   * So: draw the editor instantly from the snapshot, then correct the document
+   * blocks from the real record. Deliberately NOT awaited before opening — a
+   * Firestore round trip in front of the editor would make every edit feel
+   * slow to fix a state most projects are never in. If it fails, or the editor
+   * is already gone, nothing happens and we are no worse off than before.
+   *
+   * Read directly rather than through a route: firestore.rules already allows
+   * it, and this is the same "one document, on demand" read the profile and
+   * project cards make. */
+  if (!isNew && project._key && applyFreshDocs) {
+    getDoc(doc(db, "projects", project._key))
+      .then((snap) => {
+        if (!snap.exists()) return;
+        // The editor may have been closed, or replaced by another one, while
+        // this was in the air — only touch the overlay this call created.
+        if (!overlay.isConnected) return;
+        applyFreshDocs(snap.data());
+      })
+      .catch(() => { /* offline or denied — the snapshot stands */ });
+  }
 
   const teamEl = overlay.querySelector(".pe-team");
   const searchEl = overlay.querySelector(".pe-search");

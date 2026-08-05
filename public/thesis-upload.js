@@ -787,6 +787,50 @@
         });
       }
     }
+
+    /*
+     * Replace the document state with the authoritative one.
+     *
+     * The editor opens from the R2 shard, and that projection carries ONLY
+     * documents that reached "published" or "partial"
+     * (lib/publish/build.ts::toPublicDocument). So a book whose publish failed,
+     * or one still on its way out, arrives here as "no book at all" — and the
+     * team that uploaded it is shown an empty drop zone over a file that is
+     * already staged, with no Retry and no Remove. The likely next move is to
+     * upload the same book a second time. Only the admin queue could see it.
+     *
+     * firestore.rules allows anyone to read a project, so the caller can fetch
+     * the real record and hand it back here. Called once, right after the
+     * editor opens.
+     *
+     * Refuses while anything is in flight. The read is fired the moment the
+     * editor opens, so it normally lands on an untouched form — but swapping
+     * the state out from under a running upload, or under someone who has
+     * already pressed Replace, would be worse than being stale.
+     */
+    return function applyDocs(fresh) {
+      if (!fresh || replacing.size) return false;
+      if (KIND_LIST.some((k) => handles[k] && handles[k].abort)) return false;
+      let changed = false;
+      KIND_LIST.forEach((k) => {
+        const next = docOf(fresh, k);
+        if (JSON.stringify(next) === JSON.stringify(docs[k])) return;
+        docs[k] = Object.assign({}, next);
+        changed = true;
+      });
+      if (changed) {
+        renderBook();
+        renderExtras();
+        // The nudge above the sections came from the same stale snapshot. Once
+        // a book turns out to exist, "this project has no book yet" is simply
+        // false, and it sits directly over the block now saying otherwise.
+        if (hasDoc(docs.thesis)) {
+          const nudge = root.querySelector(".th-nudge");
+          if (nudge) nudge.remove();
+        }
+      }
+      return changed;
+    };
   }
 
   /* ── Public card / modal fragments ────────────────────────────────── */
