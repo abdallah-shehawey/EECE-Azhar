@@ -2543,20 +2543,12 @@ function _renderProfileEditInline(student) {
         const json = await res.json().catch(() => null);
         if (mine !== seq) return; // superseded by a later keystroke
         if (!json) return setHint(DEFAULT_HINT, "");
-        if (json.available) {
-          // Say the cost out loud, at the moment it can still be reconsidered.
-          // Changing your handle RELEASES the old one — anyone may take it,
-          // and links already shared under it stop being a promise. Only for
-          // someone who actually has a handle to give up; a first-time pick
-          // costs nothing.
-          return setHint(
-            original
-              ? `@${json.handle} is available. Saving frees up @${original} — anyone can take it, and old links stop being yours.`
-              : `@${json.handle} is available.`,
-            "ok",
-          );
-        }
-        setHint(json.suggestion ? `${json.error} How about @${json.suggestion}?` : (json.error || "Try another one."), "error");
+        // One question, one answer: can they have this name or not. The
+        // consequences of a rename (the old handle goes back in the pool) are
+        // real but they are not what someone mid-keystroke is asking, and a
+        // paragraph under the field reads as a warning about a mistake.
+        if (json.available) return setHint(`@${json.handle} is available.`, "ok");
+        setHint(json.suggestion ? `@${json.handle} is taken — try @${json.suggestion}.` : (json.error || "Try another one."), "error");
       } catch (_) {
         // Offline or a blip — say nothing rather than accuse them of a
         // collision the server never reported.
