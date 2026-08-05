@@ -3,7 +3,7 @@ import { AuthError, requireAdmin } from "@/lib/auth/require-admin.server";
 import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
-import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
+import { normalizeEmail } from "@/lib/students/identity.server";
 import { UsernameError, ensureUsername } from "@/lib/students/username.server";
 import type { Gender, Student } from "@/lib/schema";
 
@@ -59,13 +59,6 @@ export async function POST(request: Request) {
     existing = snap.data() as Student;
   }
 
-  // Only recompute the slug when the name actually changed (or it's new) —
-  // an unrelated field edit must not silently move someone's profile URL.
-  const slug =
-    existing && existing.name === name && existing.slug
-      ? existing.slug
-      : await computeUniqueSlug(name, isEdit ? ref.id : undefined);
-
   const ownerUid = body.ownerUid || existing?.ownerUid || "";
   const email = normalizeEmail(body.email ?? existing?.email ?? "");
 
@@ -88,6 +81,12 @@ export async function POST(request: Request) {
     }
     throw err;
   }
+
+  // One identity string. The handle already moves only when the student (or an
+  // admin) deliberately changes it, so mirroring it into `slug` keeps the old
+  // guarantee — an unrelated field edit never moves anyone's profile URL —
+  // without leaving a second name the record still answers on after a rename.
+  const slug = username;
 
   const student: Student = {
     name,

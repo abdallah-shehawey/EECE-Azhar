@@ -4,7 +4,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { copyObject, deleteObject, headObject, permanentKey, stagingKey } from "@/lib/photo-upload/staging.server";
 import { R2_KEYS } from "@/lib/r2-keys";
-import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
+import { normalizeEmail } from "@/lib/students/identity.server";
 import { ensureUsername } from "@/lib/students/username.server";
 import type { Department, Gender, Pending, Student } from "@/lib/schema";
 
@@ -93,9 +93,6 @@ export async function POST(request: Request) {
   }
 
   const now = Date.now();
-  // The pendingId becomes the students/{id} doc id below, so it's already
-  // known here and can be excluded from its own slug-collision check.
-  const slug = await computeUniqueSlug(payload.name, pendingId);
   // /api/students/self-submit already reserved this handle against the pending
   // doc's id — which is the id being created here — so the normal case is
   // simply re-asserting a reservation this record already owns. Passing it as
@@ -109,6 +106,9 @@ export async function POST(request: Request) {
     studentId: pendingId,
     uid: pending.submittedByUid,
   });
+  // One identity string: the slug mirrors the handle rather than being derived
+  // separately, so there is no second name a renamed student still answers on.
+  const slug = username;
   const student: Student = {
     name: payload.name,
     username,

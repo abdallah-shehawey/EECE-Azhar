@@ -446,10 +446,9 @@ function applyDbPayload({ studentsData, projectsData, profilesData, departmentsD
       _pendingProfileId = null;
     } else if (_pendingProfileId) {
       // Data is now loaded but the id still doesn't resolve → the profile really
-      // doesn't exist (bad/old shared link). Tell the user instead of silently
-      // dropping them on the yearbook, and canonicalise the URL.
-      if (typeof showToast === "function") showToast("That profile couldn't be found.");
-      try { history.replaceState({ mode: "yearbook" }, "", "/yearbook"); } catch (_) {}
+      // doesn't exist. Usually a handle whose owner has since renamed off it:
+      // the name was released and nobody has taken it, so it names no one.
+      showProfileNotFound(_pendingProfileId);
       _pendingProfileId = null;
       _pendingProfileKey = null;
     }
@@ -1549,10 +1548,12 @@ function findStudentById(id) {
   const lower = String(id).toLowerCase();
   const byUsername = students.find((s) => s.username && s.username === lower);
   if (byUsername) return byUsername;
-  // 3) The record's own stored, uniqueness-checked slug (lib/schema.ts).
-  // Second, and only as a leftover: `slug` never moves, so after a rename it
-  // still lands an old link on its old owner — right up until somebody claims
-  // that name for real, at which point branch 2 above hands it over.
+  // 3) The stored `slug`. It is written as a MIRROR of the handle now
+  // (lib/students/identity.server.ts explains why the separately-derived one
+  // was retired), so this normally answers exactly as branch 2 did — it is
+  // here for a record saved before handles existed, which has a slug and no
+  // username. It must never outlive a rename: that is what made a released
+  // handle keep opening its old owner.
   const bySlug = students.find((s) => s.slug && s.slug === id);
   if (bySlug) return bySlug;
   // 4) "<slug>-<uidPrefix>" — legacy links that carry the uid tail.
@@ -1596,6 +1597,79 @@ function syncProfileUrlToCanonical() {
       modeToPath("profile"),
     );
   } catch (_) {}
+}
+
+// Set while the profile page is showing "not found" for the id in the URL.
+// Distinct from "no profile open" because the two want opposite URLs: a dead
+// address stays on screen, an absent one falls back to the yearbook.
+let _fpNotFoundId = null;
+
+// The parts of the profile page that describe a person. Hidden as a group when
+// the address names nobody, so the 404 is the only thing on screen.
+const _FP_PERSON_PARTS = ["fpCover", "fpTabs", "fpAbout", "fpProject"];
+
+/**
+ * Render the profile page as a 404 for `id`.
+ *
+ * The URL is deliberately left where it is. A dead profile link is a real
+ * address that names nobody, and rewriting it to /yearbook — which is what
+ * this used to do, with a toast — made it look like the link had worked and
+ * simply landed somewhere else. It also destroyed the evidence: the person
+ * who sent you the link could no longer be shown what you actually opened.
+ */
+function showProfileNotFound(id) {
+  const page = document.getElementById("fullProfile");
+  const missing = document.getElementById("fpMissing");
+  if (!page || !missing) {
+    // Markup from an older cached index.html — say something rather than
+    // leave a blank screen.
+    if (typeof showToast === "function") showToast("That profile couldn't be found.");
+    try { history.replaceState({ mode: "yearbook" }, "", "/yearbook"); } catch (_) {}
+    return;
+  }
+  _openProfileStudent = null;
+  _fpEditing = false;
+  _fpNotFoundId = String(id || "");
+  _FP_PERSON_PARTS.forEach((el) => { const n = document.getElementById(el); if (n) n.style.display = "none"; });
+  const head = page.querySelector(".fp-header");
+  if (head) head.style.display = "none";
+  const body = document.getElementById("fpMissingBody");
+  if (body) {
+    // Name the handle they tried. "@x isn't here" is checkable; "not found" on
+    // its own leaves them wondering whether the site is broken.
+    body.textContent = _fpNotFoundId
+      ? `Nobody on this site goes by @${_fpNotFoundId}. Handles are released when a student changes theirs, so a link shared under an old one stops working.`
+      : "That link doesn't point to a profile on this site.";
+  }
+  missing.style.display = "";
+  page.style.display = "";
+  document.body.classList.add("fp-open");
+  if (typeof switchMode === "function") switchMode("profile", true);
+  // Put the dead address back. Initial routing seeds the base section's path
+  // BEFORE the data is in, so a cold load on a bad link has already rewritten
+  // the bar to /yearbook by the time we get here. Push in that case so Back
+  // still has the section underneath to return to; replace when we are already
+  // standing on the entry (a Back that landed here), so no duplicate is added.
+  const want = `/profile/${_fpNotFoundId}`;
+  try {
+    let here = location.pathname;
+    try { here = decodeURIComponent(here); } catch (_) {}
+    if (here.replace(/\/+$/, "") === want) {
+      history.replaceState({ mode: "profile" }, "", want);
+    } else {
+      history.pushState({ mode: "profile" }, "", want);
+    }
+  } catch (_) {}
+}
+
+// Undo showProfileNotFound so the page can render a real person again.
+function clearProfileNotFound() {
+  _fpNotFoundId = null;
+  const missing = document.getElementById("fpMissing");
+  if (missing) missing.style.display = "none";
+  _FP_PERSON_PARTS.forEach((el) => { const n = document.getElementById(el); if (n) n.style.display = ""; });
+  const head = document.querySelector("#fullProfile .fp-header");
+  if (head) head.style.display = "";
 }
 
 // The student record currently rendered in the full-profile page. Kept so we
@@ -1668,6 +1742,9 @@ function openFullProfile(student, opts = {}) {
 function _renderFullProfileSync(student, opts = {}) {
   const page = document.getElementById("fullProfile");
   if (!page || !student) return;
+  // A real person is about to be rendered into the same page a 404 may be
+  // occupying — put the person-shaped parts back before touching them.
+  if (_fpNotFoundId) clearProfileNotFound();
   // Re-rendering the profile that's ALREADY on screen (auth resolved, fresh
   // Firebase data, history replay) must keep the tab the user is on — only a
   // genuinely different profile starts back at About.
@@ -2122,6 +2199,7 @@ function closeFullProfile() {
   document.body.classList.remove("fp-open");
   _openProfileStudent = null;
   _fpEditing = false;
+  if (_fpNotFoundId) clearProfileNotFound();
   if (typeof window._exitAdminProfileEdit === "function") window._exitAdminProfileEdit();
   try { sessionStorage.removeItem("eece-open-profile"); } catch (_) {}
 }
@@ -2871,6 +2949,14 @@ function initFullProfile() {
   });
   document.querySelectorAll(".fp-tab").forEach((b) => {
     b.addEventListener("click", () => fpShowTab(b.dataset.fptab));
+  });
+  // The 404's way out. A real navigation, not history.back(): whatever is
+  // behind a dead link is not necessarily this site, and "Back" out of a link
+  // someone sent you should not leave.
+  const missBtn = document.getElementById("fpMissingBtn");
+  if (missBtn) missBtn.addEventListener("click", () => {
+    closeFullProfile();
+    if (typeof switchMode === "function") switchMode("yearbook");
   });
   // Tapping the handle copies the profile's link. Built from profilePath()
   // rather than read off location.href so it is the canonical /profile/<handle>
@@ -5856,6 +5942,9 @@ function modeToPath(mode) {
   // navigation the Back button understands.
   if (mode === "yearbook" || mode === "projects") return `/${mode}/${campusSlug(currentCampus)}`;
   if (mode === "profile") {
+    // A 404'd profile is still AT its address — keep it, or the next
+    // switchMode would quietly relabel a dead link as the yearbook.
+    if (_fpNotFoundId) return `/profile/${_fpNotFoundId}`;
     const id = (typeof _openProfileStudent !== "undefined" && _openProfileStudent)
       ? profileId(_openProfileStudent) : "";
     if (!id) return "/yearbook";

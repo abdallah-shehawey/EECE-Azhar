@@ -35,7 +35,14 @@
 // the student quick card's x moved onto the card corner. A cached v9
 // index.html has no #fpHandle for the fresh script.js to write into, so the
 // handle silently never appears for anyone still on the old shell.
-const CACHE_VERSION = "eece-v11";
+// v11: the handle became a copy-the-link button (#fpHandleBtn inside
+// #fpHandle), so a cached v10 index.html has nothing for the fresh script.js
+// to bind — the line renders but tapping it does nothing.
+// v12: /profile/<id> that names nobody now renders a 404 panel (#fpMissing).
+// A cached v11 index.html has no such element, so the fresh script.js falls
+// back to a toast — the one case where the old shell degrades quietly rather
+// than breaking, but the whole point of the change is that it must be seen.
+const CACHE_VERSION = "eece-v12";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.

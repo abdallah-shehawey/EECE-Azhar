@@ -896,6 +896,20 @@
                 <span>Back</span>
             </button>
 
+            <!-- The /profile/<id> in the URL names nobody. Rendered INSIDE the
+                 profile page, and the URL is left alone, because that is what a
+                 404 is: this address, and nothing behind it. Bouncing to the
+                 yearbook with a toast instead made a dead link look like a
+                 working one that had simply changed its mind. -->
+            <div class="fp-missing" id="fpMissing" style="display:none;">
+                <div class="fp-missing-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/><path d="M11 8v3.5"/><path d="M11 14.5h.01"/></svg>
+                </div>
+                <h2 class="fp-missing-title">Profile not found</h2>
+                <p class="fp-missing-body" id="fpMissingBody"></p>
+                <button type="button" class="btn-primary" id="fpMissingBtn">Browse the yearbook</button>
+            </div>
+
             <!-- Cover + header -->
             <div class="fp-cover" id="fpCover"></div>
             <div class="fp-header">

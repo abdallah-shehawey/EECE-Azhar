@@ -5,7 +5,7 @@ import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
 import { rateLimit } from "@/lib/rate-limit.server";
 import { getSiteSettings } from "@/lib/settings.server";
-import { computeUniqueSlug, normalizeEmail } from "@/lib/students/identity.server";
+import { normalizeEmail } from "@/lib/students/identity.server";
 import { UsernameError, ensureUsername, releaseUsernames } from "@/lib/students/username.server";
 import { isPersistableImageKey } from "@/lib/upload-keys";
 import type { Department, Gender, Pending, SocialLinks, Student } from "@/lib/schema";
@@ -307,11 +307,11 @@ export async function POST(request: Request) {
     uid: user.uid,
   });
   if (error) return error;
-  // Slug AFTER the handle, not before: computeUniqueSlug now treats a handle
-  // held by another record as a taken slug, and until the line above hands the
-  // pending doc's reservation over, this student's own handle still counts as
-  // somebody else's — which would have given them a "-2" slug against nobody.
-  const slug = await computeUniqueSlug(name, ref.id);
+  // The slug IS the handle — one identity string per student, one uniqueness
+  // mechanism (the transactional reservation) behind it. Keeping a separately
+  // computed slug meant a renamed student still answered on their old name
+  // through it, which is exactly what releasing the handle is supposed to end.
+  const slug = handle;
   const student: Student = {
     name,
     username: handle,
