@@ -6028,6 +6028,25 @@ document.addEventListener("click", (event) => {
   handler(el);
 });
 
+/* The same thing for `oninput`. The two search boxes were left behind when the
+ * fourteen inline `onclick`s above were converted, and an inline handler under
+ * this CSP does not warn, throw, or degrade — it simply never runs. So both
+ * search fields on the live site accepted typing and filtered nothing: the
+ * yearbook stayed at every student, and the projects grid at every project.
+ * Bound to `document` for the same reason as the click table — the sections
+ * these inputs live in are re-rendered. */
+const INPUT_ACTIONS = {
+  "filter-students": (el) => filterStudents(el.value),
+  "filter-projects": (el) => filterProjectsSearch(el.value),
+};
+
+document.addEventListener("input", (event) => {
+  const el = event.target.closest("[data-input-action]");
+  if (!el) return;
+  const handler = INPUT_ACTIONS[el.dataset.inputAction];
+  if (handler) handler(el);
+});
+
 // Resolve the current location (or a given path) to a real mode, falling back
 // to "home" for the root and anything unrecognised.
 function pathToMode(pathname = location.pathname) {

@@ -267,7 +267,7 @@
                             placeholder="Search by name or track..."
                             aria-label="Search students by name or track"
                             autocomplete="off"
-                            oninput="filterStudents(this.value)"
+                            data-input-action="filter-students"
                         />
                     </div>
                     <div class="yb-filter-wrap">
@@ -385,7 +385,7 @@
                             placeholder="Search projects or people…"
                             aria-label="Search projects by name, student, team or supervisor"
                             autocomplete="off"
-                            oninput="filterProjectsSearch(this.value)"
+                            data-input-action="filter-projects"
                         />
                     </div>
                     <div class="yb-filter-wrap">
