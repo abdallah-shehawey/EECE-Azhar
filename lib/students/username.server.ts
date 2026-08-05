@@ -133,10 +133,11 @@ export async function isUsernameFree(handle: string, studentId?: string): Promis
  * Take the handle, or fail because someone else has it.
  *
  * Both sides of a rename happen in the one transaction: the new reservation is
- * created and the outgoing one is demoted to an alias (never deleted — see
- * UsernameReservation in lib/schema.ts for why a released handle is a hazard).
- * Firestore requires every read before every write, which is why the previous
- * reservation is fetched up front rather than where it is used.
+ * created and the outgoing one is DELETED, so the old handle names nobody the
+ * instant the new one is taken and there is never a moment where a student
+ * holds two names or none. Firestore requires every read before every write,
+ * which is why the previous reservation is fetched up front rather than where
+ * it is used.
  */
 export async function claimUsername(opts: {
   handle: string;

@@ -186,6 +186,14 @@ export async function POST(request: Request) {
     const updates: Partial<Student> = {
       name,
       username: handle,
+      // The slug mirrors the handle here too, exactly as it does on create and
+      // in the admin routes. Leaving it behind was not cosmetic: findStudentById
+      // resolves doc id → username → SLUG, so a student who renamed kept
+      // answering on the handle they had just given up — the old address still
+      // opened them (and then rewrote itself to the new one), which is the
+      // retention this feature exists to remove. Renaming has to release the
+      // name from every field that can resolve it, not just from `usernames`.
+      slug: handle,
       tracks,
       skills,
       social,
