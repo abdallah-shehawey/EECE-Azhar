@@ -175,21 +175,49 @@
             </section>
 
             <!-- Stats panel (one professional card holding the headline numbers
-                 + the per-track breakdown). Filled by renderHomeStats(). -->
+                 + the per-track breakdown). Filled by renderHomeStats().
+
+                 Every tile has to be a number that MOVES. "Universities: 1" sat
+                 here for a multi-university future that never arrived, and a
+                 headline figure that can only ever read 1 teaches the reader to
+                 skip the row. The archived-document count is the site's own
+                 work — books, proposals and presentations that now hold a DOI —
+                 and it goes up every time a team finishes. -->
             <section class="home-stats-panel" aria-label="Site statistics">
                 <div class="home-stats" id="homeStats">
                     <div class="home-stat"><span class="home-stat-num" id="statStudents">0</span><span class="home-stat-label">Students</span></div>
                     <div class="home-stat"><span class="home-stat-num" id="statProjects">0</span><span class="home-stat-label">Projects</span></div>
-                    <div class="home-stat"><span class="home-stat-num" id="statUniversities">0</span><span class="home-stat-label">Universities</span></div>
+                    <div class="home-stat"><span class="home-stat-num" id="statDocs">0</span><span class="home-stat-label">Archived documents</span></div>
                     <div class="home-stat"><span class="home-stat-num" id="statYears">0</span><span class="home-stat-label">Class Years</span></div>
                 </div>
+                <!-- Both breakdowns render their top tracks and hide the tail
+                     behind a toggle (renderHomeTrackGrid). Every track in full
+                     was nineteen tiles between the reader and the rest of the
+                     page, most of them reading "1". -->
                 <div class="home-tracks" id="homeTracksSection" style="display:none;">
                     <span class="home-tracks-title">Students by track</span>
                     <div class="home-track-grid" id="homeTrackGrid"></div>
+                    <button type="button" class="home-track-more" id="homeTrackMore" data-action="tracks-more" data-grid="homeTrackGrid" hidden></button>
                 </div>
                 <div class="home-tracks" id="homeProjectTracksSection" style="display:none;">
                     <span class="home-tracks-title">Graduation projects by track</span>
                     <div class="home-track-grid" id="homeProjectTrackGrid"></div>
+                    <button type="button" class="home-track-more" id="homeProjectTrackMore" data-action="tracks-more" data-grid="homeProjectTrackGrid" hidden></button>
+                </div>
+            </section>
+
+            <!-- Real projects, not a description of them. A yearbook landing
+                 page that shows no work and no faces is asking to be trusted on
+                 its own word; three real cards, each opening the same detail
+                 card the Projects grid opens, are the argument. Filled by
+                 renderHomeProjects() from data the grid already loaded, so this
+                 section costs no extra request. Hidden until it has something. -->
+            <section class="home-projects" id="homeProjectsSection" style="display:none;">
+                <h2 class="home-section-title">Graduation projects</h2>
+                <p class="home-section-sub">Every project keeps its book — and its proposal and presentation — with a DOI on Zenodo and a mirror on archive.org.</p>
+                <div class="home-proj-grid" id="homeProjectsGrid"></div>
+                <div class="home-projects-cta">
+                    <button class="home-cta-secondary" type="button" data-action="mode" data-mode="projects" id="homeProjectsAll">Browse all projects</button>
                 </div>
             </section>
 
@@ -200,17 +228,17 @@
                     <article class="home-feature">
                         <div class="home-feature-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
                         <h3>Your profile</h3>
-                        <p>Sign in with Google and create a profile with your photo, tracks, skills and social links — yours to edit for as long as the site exists, not just the year you graduate.</p>
+                        <p>Sign in with Google and create a profile with your photo, tracks, skills and social links. It gets an address of its own — <span class="home-feature-code">/profile/your-handle</span> — and stays yours to edit for as long as the site exists, not just the year you graduate.</p>
                     </article>
                     <article class="home-feature">
                         <div class="home-feature-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></div>
                         <h3>Class Yearbook</h3>
-                        <p>Browse students and graduates by department, class year, university and gender — every department across the Faculty of Engineering, not just one.</p>
+                        <p>Browse students and graduates across both campuses — Boys and Girls are two faculties, so each keeps its own yearbook — and filter by department, class year and track.</p>
                     </article>
                     <article class="home-feature">
                         <div class="home-feature-icon"><svg class="ui-icon" viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M22 10L12 5 2 10l10 5 10-5z"/><path d="M6 12.2V17c0 1.1 2.7 2.5 6 2.5s6-1.4 6-2.5v-4.8"/><path d="M22 10v5"/></svg></div>
                         <h3>Graduation Projects</h3>
-                        <p>Publish your graduation project and team, with its thesis book, so the next cohort and recruiters can discover what you built — from any department.</p>
+                        <p>Publish your project and team, then upload the book, the proposal and the presentation. Each one is archived to Zenodo and archive.org and comes back with a DOI — a citation that outlives this site.</p>
                     </article>
 
                 </div>
@@ -227,7 +255,7 @@
                          approval wording because that is the fail-closed default
                          the whole system falls back to. -->
                     <div class="home-step"><span class="home-step-n">3</span><p id="homeStep3">An admin approves it once — then you're live.</p></div>
-                    <div class="home-step"><span class="home-step-n">4</span><p>Edit anytime; changes appear instantly.</p></div>
+                    <div class="home-step"><span class="home-step-n">4</span><p>Add your graduation project and upload its documents — they archive themselves. Edit any of it later; changes appear instantly.</p></div>
                 </div>
             </section>
         </div>

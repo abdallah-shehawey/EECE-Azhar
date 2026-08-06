@@ -1712,13 +1712,18 @@ window.onSiteSettingsResolved = function (autoApprove) {
 // would stay destroyed and setEl() would silently no-op.
 let _fpAboutTemplate = null;
 
-// The public grid/search shards from R2 only carry {id,name,slug,photo,
-// department,tracks,color} — lean on purpose (see Rewrite-architecture-plan.md
-// §5.1). Opening a specific profile is the one place allowed to spend a
-// Firestore read (firestore.rules allow public read on `students`), so this
-// wrapper renders instantly from whatever's already in memory, then tops the
-// record up with the full document (email/skills/social/cover/ownerUid/
-// claimed) exactly once and re-renders in place.
+// The public grid/search shards from R2 carry what the CARD and the About tab
+// render — {id,name,slug,username,photo,department,tracks,skills,color,social}
+// — lean on purpose (see Rewrite-architecture-plan.md §5.1). Opening a specific
+// profile is the one place allowed to spend a Firestore read (firestore.rules
+// allow public read on `students`), so this wrapper renders instantly from
+// whatever's already in memory, then tops the record up with the rest of the
+// document (email/cover/ownerUid/claimed) exactly once and re-renders in place.
+//
+// Anything the About tab draws belongs on the shard, not in that top-up: what
+// arrives late doesn't render late, it renders TWICE, and the second pass drops
+// a whole block into a page the reader had already finished reading. Skills
+// were the last one doing that.
 function openFullProfile(student, opts = {}) {
   _renderFullProfileSync(student, opts);
   // "__new__" is the placeholder key of a profile that doesn't exist yet (the
@@ -2294,9 +2299,9 @@ function _knownTrackPoolJS() {
 
 /** Suggestions for the Skills picker: the curated engineering list portal.js
  * publishes as window.SKILL_POOL, plus any custom skill already in use on the
- * site. Unlike tracks, the published shard doesn't carry skills (they belong
- * to the profile, not the card), so STUDENTS only contributes for records the
- * session has already enriched — the curated list is what carries this. */
+ * site. Skills now ride on the published shard alongside tracks, so STUDENTS
+ * contributes every custom skill on the site rather than only the records this
+ * session happened to open. */
 function _knownSkillPoolJS() {
   const byKey = new Map();
   const add = (v) => { const c = String(v || "").replace(/\s+/g, " ").trim(); if (c && !byKey.has(c.toLowerCase())) byKey.set(c.toLowerCase(), c); };
@@ -2321,12 +2326,13 @@ function _renderProfileEditInline(student) {
   // Working copy of the editable fields.
   const tracks0 = Array.isArray(student.tracks) ? [...student.tracks] : [];
   const skills0 = Array.isArray(student.skills) ? [...student.skills] : [];
-  // Tracks ride on the published shard, so they are always known. Skills do
-  // NOT — they only arrive with the on-open Firestore top-up (fetchStudentDoc).
-  // Editing before that lands would show an empty picker, and saving it would
-  // then overwrite the real skills with []. So only offer to WRITE skills once
-  // we have actually read them; until then the save omits the field entirely
-  // and portal.js keeps whatever is stored.
+  // Skills ride on the published shard now, so a student who HAS any arrives
+  // with them and the picker is populated on first paint. The guard stays for
+  // the one case the shard can't answer: a student with no skills has the key
+  // omitted, which is indistinguishable from "not read yet". Opening the editor
+  // there before the Firestore top-up lands would show an empty picker, and
+  // saving it would overwrite whatever is really stored — so until we have
+  // actually read the record, the save omits the field and portal.js keeps it.
   const skillsKnown = Array.isArray(student.skills) || !!student._enriched || !!student._isNewProfile;
   // Only an admin may change a record's SCOPE (campus / department / class
   // year): firestore.rules restrict an owner's own update to
@@ -3856,20 +3862,37 @@ function updateProjectsHeading() {
 }
 
 // ===== Home page live stats =====
+// A document counts here on the same test the project card uses to show a row
+// for it (thesis-upload.js::isLive) — published, or partial because one of the
+// two mirrors failed. Anything still uploading or failed is not archived and
+// must not be counted: this number is a claim about what a reader can go and
+// open right now.
+const HOME_DOC_KINDS = ["thesis", "proposal", "presentation"];
+function archivedDocCount(projects) {
+  let n = 0;
+  (projects || []).forEach((p) => {
+    HOME_DOC_KINDS.forEach((k) => {
+      const d = p && p[k];
+      if (d && (d.status === "published" || d.status === "partial")) n++;
+    });
+  });
+  return n;
+}
+
 function renderHomeStats() {
   const set = (id, n) => {
     const el = document.getElementById(id);
     if (el) animateCount(el, n);
   };
-  const unis = new Set(STUDENTS.map((s) => s.university || SITE_UNIVERSITY));
   const years = new Set(STUDENTS.map((s) => s.classYear).filter(Boolean));
   set("statStudents", STUDENTS.length);
   set("statProjects", GRADUATION_PROJECTS.length);
-  set("statUniversities", unis.size);
+  set("statDocs", archivedDocCount(GRADUATION_PROJECTS));
   set("statYears", years.size);
 
   renderHomeTrackBreakdown();
   renderHomeProjectTrackBreakdown();
+  renderHomeProjects();
 }
 
 // Normalise a track name so trivial variants merge into one bucket:
@@ -3971,6 +3994,27 @@ function renderHomeTrackBreakdown() {
   const entries = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   if (!entries.length) { section.style.display = "none"; return; }
 
+  renderHomeTrackGrid(grid, document.getElementById("homeTrackMore"), entries);
+}
+
+// How many tiles a breakdown shows before the toggle takes over. Six is two
+// rows on every layout the grid uses (4 columns on desktop, 3 on a phone, 2 on
+// a tablet), so the collapsed state is a block rather than a ragged tail.
+const HOME_TRACK_VISIBLE = 6;
+
+// Both breakdowns are the same tile grid over different counts, so they share
+// one renderer.
+//
+// Everything past the sixth tile is rendered but `hidden`, and the toggle only
+// flips the attribute: expanding costs no rebuild, counts that have already
+// animated stay where they are, and nothing hidden is reachable by Tab or a
+// screen reader. Rendering all of them in full was nineteen tiles — most of
+// them reading "1" — standing between the reader and the rest of the page.
+function renderHomeTrackGrid(grid, moreBtn, entries) {
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+
   // Leaving the skeleton state (or the track set changed) → rebuild tiles.
   const wasLoading = grid.classList.contains("is-loading");
   grid.classList.remove("is-loading");
@@ -3978,16 +4022,34 @@ function renderHomeTrackBreakdown() {
     entries.every(([t], i) => grid.children[i]?.dataset.track === t);
 
   if (!sameSet) {
+    // Track names are student-supplied — canonicalTrack tidies the spelling, it
+    // does not make the string safe to interpolate.
     grid.innerHTML = entries.map(([track]) => `
-      <div class="home-track-item" data-track="${track}">
+      <div class="home-track-item" data-track="${esc(track)}">
         <span class="home-track-count">0</span>
-        <span class="home-track-name">${track}</span>
+        <span class="home-track-name">${esc(track)}</span>
       </div>`).join("");
+    // A different set of tracks is a different list; it opens collapsed.
+    if (moreBtn) delete moreBtn.dataset.expanded;
   }
-  entries.forEach(([track, n], i) => {
+  entries.forEach(([, n], i) => {
     const numEl = grid.children[i]?.querySelector(".home-track-count");
     if (numEl) animateCount(numEl, n);
   });
+  applyHomeTrackCap(grid, moreBtn);
+}
+
+function applyHomeTrackCap(grid, moreBtn) {
+  const expanded = !!(moreBtn && moreBtn.dataset.expanded);
+  Array.from(grid.children).forEach((el, i) => {
+    el.hidden = !expanded && i >= HOME_TRACK_VISIBLE;
+  });
+  if (!moreBtn) return;
+  const extra = grid.childElementCount - HOME_TRACK_VISIBLE;
+  moreBtn.hidden = extra <= 0;
+  if (extra <= 0) return;
+  moreBtn.textContent = expanded ? "Show fewer" : `Show ${extra} more`;
+  moreBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
 }
 
 // Count GRADUATION PROJECTS per track (a project's OWN tracks, not its members')
@@ -4018,19 +4080,116 @@ function renderHomeProjectTrackBreakdown() {
   if (!entries.length) { section.style.display = "none"; return; }
   section.style.display = "";
 
-  const sameSet = grid.childElementCount === entries.length &&
-    entries.every(([t], i) => grid.children[i]?.dataset.track === t);
-  if (!sameSet) {
-    grid.innerHTML = entries.map(([track]) => `
-      <div class="home-track-item" data-track="${track}">
-        <span class="home-track-count">0</span>
-        <span class="home-track-name">${track}</span>
-      </div>`).join("");
-  }
-  entries.forEach(([, n], i) => {
-    const numEl = grid.children[i]?.querySelector(".home-track-count");
-    if (numEl) animateCount(numEl, n);
+  renderHomeTrackGrid(grid, document.getElementById("homeProjectTrackMore"), entries);
+}
+
+// ===== Home: real projects =====
+// A landing page for a yearbook that shows no work and no faces is asking to
+// be taken on its own word. These three cards are the argument, and they open
+// the SAME detail card the Projects grid opens (openProjectDetailById) — the
+// home page is a way in, not a second, thinner rendering of a project.
+//
+// Everything drawn here is already in memory from the grid's own shards, so
+// the section costs no request. It stays hidden until there is something in it.
+const HOME_PROJECT_COUNT = 3;
+// Kind → the word on the preview chip. Fixed strings, so they are safe to
+// interpolate; the kinds themselves are HOME_DOC_KINDS in publish order.
+const HOME_DOC_LABELS = [["thesis", "Book"], ["proposal", "Proposal"], ["presentation", "Presentation"]];
+
+// Which three. There is no createdAt on the public project card — the shard
+// deliberately carries only what the grid renders — so "newest" is not
+// available to sort on and inventing it would mean widening the shard for a
+// decoration. Ordered instead by the class year, then by how much of the
+// project is actually finished and published: the cards that best show what
+// the site is for, chosen from facts already on the card.
+function homeFeaturedProjects() {
+  const scored = (GRADUATION_PROJECTS || []).map((p) => ({
+    p,
+    year: parseInt(p.classYear, 10) || 0,
+    docs: archivedDocCount([p]),
+    team: p.memberCount || (Array.isArray(p.team) ? p.team.length : 0),
+  }));
+  scored.sort((a, b) =>
+    b.year - a.year ||
+    b.docs - a.docs ||
+    b.team - a.team ||
+    String(a.p.name || "").localeCompare(String(b.p.name || ""))
+  );
+  return scored.slice(0, HOME_PROJECT_COUNT).map((s) => s.p);
+}
+
+function renderHomeProjects() {
+  const section = document.getElementById("homeProjectsSection");
+  const grid = document.getElementById("homeProjectsGrid");
+  if (!section || !grid) return;
+
+  const picked = homeFeaturedProjects();
+  if (!picked.length) { section.style.display = "none"; return; }
+  section.style.display = "";
+
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
+  );
+
+  // Re-rendering identical markup would restart the entry animation and throw
+  // away any avatar that had already decoded, and renderHomeStats runs again on
+  // every data refresh.
+  const signature = picked.map((p) => `${projectId(p)}:${archivedDocCount([p])}`).join("|");
+  if (grid.dataset.signature === signature) return;
+  grid.dataset.signature = signature;
+
+  grid.innerHTML = picked.map((project) => {
+    const team = Array.isArray(project.team) ? project.team : Object.values(project.team || {});
+    const sorted = [...team].sort((a, b) => {
+      if (a.leader && !b.leader) return -1;
+      if (!a.leader && b.leader) return 1;
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
+    // Four faces, then "+n". A full team of seven turns the row into a wall.
+    const shown = sorted.slice(0, 4);
+    const rest = sorted.length - shown.length;
+    const faces = shown.map((m) => {
+      const student = resolveTeamMemberRecord(m);
+      const initials = esc(getInitials(m.name || ""));
+      const bg = student ? esc(avatarColor(student)) : "";
+      // Initials sit underneath and the photo covers them once it decodes, so a
+      // photo that never loads leaves a face rather than a hole. No retry ladder
+      // here (the grid's cards own that) — this is a preview, and one failed
+      // request must not turn into four.
+      const img = student && student.photo
+        ? `<img class="home-proj-face-img" alt="" loading="lazy" decoding="async" src="${esc(r2PhotoUrl(student.photo))}">`
+        : "";
+      return `<span class="home-proj-face" style="background:${bg}" title="${esc(m.name || "")}">${initials}${img}</span>`;
+    }).join("");
+    const more = rest > 0 ? `<span class="home-proj-face is-more">+${rest}</span>` : "";
+
+    // Plain chips, not Thesis.cardBadge — that renders <a>s to the archive, and
+    // the whole card is one <button>. They also shouldn't be links here: this
+    // card's one job is to open the project, where the real Open/Download
+    // controls live with their DOIs.
+    const docs = HOME_DOC_LABELS
+      .filter(([kind]) => { const d = project[kind]; return d && (d.status === "published" || d.status === "partial"); })
+      .map(([, label]) => `<span class="home-proj-doc">${label}</span>`)
+      .join("");
+
+    return `<button type="button" class="home-proj-card" data-action="home-project" data-project="${esc(projectId(project))}">
+        <span class="home-proj-cat">${esc(project.category || "Graduation project")}</span>
+        <span class="home-proj-name">${esc(project.name || "Untitled project")}</span>
+        <span class="home-proj-faces">${faces}${more}</span>
+        ${docs ? `<span class="home-proj-docs">${docs}</span>` : ""}
+      </button>`;
+  }).join("");
+
+  // A photo that 404s hides itself and the initials show through.
+  grid.querySelectorAll(".home-proj-face-img").forEach((img) => {
+    img.addEventListener("error", () => { img.style.display = "none"; }, { once: true });
   });
+
+  const all = document.getElementById("homeProjectsAll");
+  if (all) {
+    const n = (GRADUATION_PROJECTS || []).length;
+    all.textContent = n > HOME_PROJECT_COUNT ? `Browse all ${n} projects` : "Browse the projects";
+  }
 }
 
 // Small count-up animation (reused by home stats).
@@ -6018,6 +6177,22 @@ const CLICK_ACTIONS = {
   // The real sign-in button lives in the navbar; the home-page prompt is a
   // second entry point to the same control rather than a second code path.
   signin: () => document.getElementById("loginBtn")?.click(),
+  // Home's track breakdowns: reveal the tail, or fold it back.
+  "tracks-more": (el) => {
+    const grid = document.getElementById(el.dataset.grid || "");
+    if (!grid) return;
+    if (el.dataset.expanded) delete el.dataset.expanded;
+    else el.dataset.expanded = "1";
+    applyHomeTrackCap(grid, el);
+  },
+  // A home project card opens the project's real detail card, on the Projects
+  // section — the same one its grid card opens, history entry included.
+  "home-project": (el) => {
+    const id = el.dataset.project;
+    if (!id) return;
+    switchMode("projects");
+    openProjectDetailById(id);
+  },
 };
 
 document.addEventListener("click", (event) => {

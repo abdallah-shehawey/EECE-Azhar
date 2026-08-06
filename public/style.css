@@ -4892,6 +4892,30 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
     max-width: 9em;
 }
 
+/* The tail-reveal under a track breakdown. Reads as a control, not a tile —
+   it is the only thing in the panel that does something when clicked. */
+.home-track-more {
+    display: block;
+    margin: 0.9rem auto 0;
+    padding: 0.4rem 1.1rem;
+    background: transparent;
+    border: 1px solid var(--glass-border);
+    border-radius: 999px;
+    color: var(--text-secondary);
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s, background 0.2s;
+}
+.home-track-more:hover {
+    color: var(--text-primary);
+    border-color: var(--border-accent);
+    background: rgba(34, 211, 238, 0.06);
+}
+.home-track-more[hidden] { display: none; }
+
 /* ── Loading skeleton for the track breakdown (shown until data arrives) ── */
 .home-track-skeleton {
     pointer-events: none;
@@ -4960,6 +4984,115 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
 .home-feature-icon { font-size: 2rem; margin-bottom: 0.6rem; }
 .home-feature h3 { font-size: 1.1rem; font-weight: 700; color: var(--text-primary); margin: 0 0 0.4rem; }
 .home-feature p { font-size: 0.9rem; line-height: 1.6; color: var(--text-secondary); margin: 0; }
+/* A URL quoted inside a sentence. Not <code>: the user's browser may force its
+   own font family everywhere, so this has to read as an address on tint and
+   weight alone rather than on getting a monospace face. */
+.home-feature-code {
+    padding: 0.05em 0.4em;
+    border-radius: 6px;
+    background: rgba(34, 211, 238, 0.1);
+    color: var(--accent-light);
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+/* ── Home: three real projects ───────────────────────────────────────────
+   Deliberately smaller than a Projects-grid card. This is a way in, not a
+   second rendering of a project: name, who built it, what has been archived. */
+.home-section-sub {
+    max-width: 60ch;
+    margin: -1rem auto 1.6rem;
+    text-align: center;
+    font-size: 0.92rem;
+    line-height: 1.6;
+    color: var(--text-secondary);
+}
+.home-proj-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    gap: 1.1rem;
+    max-width: 1400px;
+    margin: 0 auto;
+}
+.home-proj-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.55rem;
+    width: 100%;
+    text-align: left;
+    background: var(--glass-bg);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    border: 1px solid var(--glass-border);
+    border-radius: 18px;
+    padding: 1.3rem;
+    font-family: inherit;
+    cursor: pointer;
+    transition: transform 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.home-proj-card:hover, .home-proj-card:focus-visible {
+    transform: translateY(-4px);
+    border-color: var(--border-accent);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+.home-proj-cat {
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    color: var(--accent-light);
+}
+.home-proj-name {
+    font-size: 1.02rem;
+    font-weight: 700;
+    line-height: 1.35;
+    color: var(--text-primary);
+}
+.home-proj-faces { display: flex; align-items: center; margin-top: 0.15rem; }
+/* Overlapped, because the row is "who built this", not a list to read. The
+   initials are the element's own text and the photo covers them — a photo that
+   never arrives leaves a face rather than a gap. */
+.home-proj-face {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px; height: 34px;
+    margin-inline-end: -8px;
+    border-radius: 50%;
+    border: 2px solid var(--bg-deep);
+    background: var(--glass-border);
+    color: #fff;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.3px;
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.home-proj-face.is-more {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--text-secondary);
+    margin-inline-end: 0;
+}
+.home-proj-face-img {
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    border-radius: 50%;
+}
+.home-proj-docs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.2rem; }
+.home-proj-doc {
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    border: 1px solid var(--border-accent);
+    background: rgba(34, 211, 238, 0.08);
+    color: var(--accent-light);
+    font-size: 0.68rem;
+    font-weight: 700;
+}
+.home-projects-cta { display: flex; justify-content: center; margin-top: 1.4rem; }
 
 /* Steps */
 .home-step-row {

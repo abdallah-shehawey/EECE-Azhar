@@ -63,6 +63,12 @@ function toStudentCard(id: string, s: Student): StudentCard {
     photo: s.photo,
     department: s.department,
     tracks: s.tracks ?? [],
+    // Same reason `tracks` is here: the profile paints from this shard, so a
+    // list that only arrived with the on-open Firestore top-up appeared a beat
+    // after the page had finished — the Skills block dropped in under a
+    // profile the reader was already looking at. Omitted when empty so a
+    // student with no skills costs the shard nothing.
+    ...(s.skills?.length ? { skills: s.skills } : {}),
     color: s.color,
     social: compactSocial(s.social),
   };

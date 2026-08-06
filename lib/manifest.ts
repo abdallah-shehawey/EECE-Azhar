@@ -38,6 +38,11 @@ export interface StudentCard {
   photo?: string;
   department: string;
   tracks: string[];
+  // On the card for the same reason `tracks` is: the profile's About tab paints
+  // from this shard first, and skills left to the on-open Firestore top-up
+  // arrived a beat later — a whole block dropping in under a profile that had
+  // already finished rendering. Absent when the student listed none.
+  skills?: string[];
   color?: string;
   // Contact buttons are part of the CARD, not the profile: the yearbook grid
   // and the quick card both render them, and both run long before anything is
