@@ -13,7 +13,21 @@ function esc(s: string | undefined): string {
   );
 }
 
-const FROM = `${SITE_NAME} <onboarding@resend.dev>`;
+// RESEND_FROM may be a bare address ("notices@azhar-engineers.com") or already
+// carry a display name ("Azhar Engineers <notices@…>"); a bare one gets the site
+// name put in front of it so the inbox shows who is writing either way.
+const SANDBOX_FROM = "onboarding@resend.dev";
+function senderAddress(): string {
+  const raw = (env.resendFrom ?? "").trim();
+  if (!raw) return `${SITE_NAME} <${SANDBOX_FROM}>`;
+  return raw.includes("<") ? raw : `${SITE_NAME} <${raw}>`;
+}
+/** True while the site is still sending as Resend's shared test domain, which
+ *  can only ever deliver to the Resend account owner's own address. Worth
+ *  saying out loud next to a failure — it is the likeliest explanation. */
+function usingSandboxSender(): boolean {
+  return senderAddress().includes(SANDBOX_FROM);
+}
 // The origin the buttons link back to. Vercel sets VERCEL_PROJECT_PRODUCTION_URL
 // (bare host, no scheme) on every deployment, so the link stays right if the
 // project is renamed or a custom domain is added; the literal is the fallback
@@ -288,16 +302,36 @@ function build(payload: NotifyPayload): Template & { replyTo?: string } {
   };
 }
 
+/* Every outcome is logged, and the failures are logged as errors.
+ *
+ * A notification that never arrives is reported to us as "the site didn't tell
+ * me", days later, with no way to tell apart the four things that produce it:
+ * never called, not configured, rejected by Resend, or accepted and then not
+ * delivered. `console.warn` put the middle two somewhere nobody looks — a
+ * rejected key, an exhausted quota and a 429 all read as silence.
+ *
+ * So: a one-line success carrying the Resend id (the handle for asking Resend
+ * what happened to that specific message), and console.error on every failure
+ * path — including "not configured", which used to return in silence. None of
+ * it can fail the caller: this is a courtesy notice, never a dependency of the
+ * upload that triggered it.
+ */
 export async function notifyAdmin(payload: NotifyPayload): Promise<void> {
   const apiKey = env.resendApiKey;
   const adminEmail = env.adminEmails[0];
-  if (!apiKey || !adminEmail) return; // not configured — a courtesy notification, never a hard dependency
+  if (!apiKey || !adminEmail) {
+    console.error(
+      `notifyAdmin: NOT SENT (${payload.type}) — ${!apiKey ? "RESEND_API_KEY" : "ADMIN_EMAILS"} is not set`
+    );
+    return;
+  }
 
   const template = build(payload);
+  const from = senderAddress();
 
   try {
     const body: Record<string, unknown> = {
-      from: FROM,
+      from,
       to: [adminEmail],
       subject: template.subject,
       html: render(template),
@@ -308,12 +342,24 @@ export async function notifyAdmin(payload: NotifyPayload): Promise<void> {
       headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    // The old version fire-and-forgot the response, so a rejected key or a
-    // malformed payload looked exactly like a delivered email.
+
     if (!res.ok) {
-      console.warn("notifyAdmin: Resend returned", res.status, (await res.text().catch(() => "")).slice(0, 200));
+      const detail = (await res.text().catch(() => "")).slice(0, 300);
+      console.error(
+        `notifyAdmin: REJECTED by Resend (${payload.type}) — HTTP ${res.status} — from=${from} to=${adminEmail} — ${detail}` +
+          (res.status === 429 ? " — rate limited or over the daily quota" : "")
+      );
+      return;
     }
+
+    const id = (await res.json().catch(() => null) as { id?: string } | null)?.id ?? "";
+    console.log(
+      `notifyAdmin: accepted (${payload.type}) id=${id || "?"} to=${adminEmail}` +
+        (usingSandboxSender()
+          ? " — WARNING: sending as Resend's shared test domain, which only ever delivers to the Resend account owner and is filtered aggressively. Set RESEND_FROM to a verified domain."
+          : "")
+    );
   } catch (e) {
-    console.warn("notifyAdmin failed:", e instanceof Error ? e.message : e);
+    console.error(`notifyAdmin: request FAILED (${payload.type}) —`, e instanceof Error ? e.message : e);
   }
 }

@@ -45,6 +45,14 @@ export const env = {
     secretKey: process.env.IA_SECRET_KEY,
   },
   resendApiKey: process.env.RESEND_API_KEY,
+  // Who the admin notifications come FROM. It was a literal in notify.server.ts,
+  // which made the one change most likely to be needed — moving off Resend's
+  // shared sandbox domain onto a verified one — a code edit and a redeploy
+  // instead of an env var. `onboarding@resend.dev` is the fallback because it is
+  // what the site has always sent as, but it is a TEST domain: it delivers only
+  // to the Resend account owner's own address, and inboxes treat it accordingly.
+  // Accepts a bare address or a full "Name <address>" (notify.server.ts::from).
+  resendFrom: process.env.RESEND_FROM,
   cronSecret: process.env.CRON_SECRET,
   useFirebaseEmulator: process.env.USE_FIREBASE_EMULATOR === "1",
   firestoreEmulatorHost: process.env.FIRESTORE_EMULATOR_HOST,

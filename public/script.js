@@ -4096,26 +4096,52 @@ const HOME_PROJECT_COUNT = 3;
 // interpolate; the kinds themselves are HOME_DOC_KINDS in publish order.
 const HOME_DOC_LABELS = [["thesis", "Book"], ["proposal", "Proposal"], ["presentation", "Presentation"]];
 
-// Which three. There is no createdAt on the public project card — the shard
-// deliberately carries only what the grid renders — so "newest" is not
-// available to sort on and inventing it would mean widening the shard for a
-// decoration. Ordered instead by the class year, then by how much of the
-// project is actually finished and published: the cards that best show what
-// the site is for, chosen from facts already on the card.
+// Which three, and in what order — the site owner's pick, not a ranking.
+//
+// Pinned by slug AND campus because a slug is only unique within one: both
+// faculties have a "V2X - Collision Avoidance", and the two are different
+// projects by different teams. Renaming a project changes its slug, so a pin
+// that no longer resolves is dropped rather than rendered as a hole, and the
+// automatic order below fills the gap — the section is never empty because a
+// name was edited.
+const HOME_PINNED_PROJECTS = [
+  { slug: "v2x-collision-avoidance", gender: "male" },
+  { slug: "ucie-standard-package-rev-3-0-ver-1-0", gender: "male" },
+  { slug: "vxt-ai-accelerator", gender: "male" },
+];
+
+// The fallback order, for whatever the pins don't fill. There is no createdAt
+// on the public project card — the shard deliberately carries only what the
+// grid renders — so "newest" is not available to sort on, and inventing it
+// would mean widening the shard for a decoration. Ordered instead by class
+// year, then by how much of the project is actually finished and published.
 function homeFeaturedProjects() {
-  const scored = (GRADUATION_PROJECTS || []).map((p) => ({
-    p,
-    year: parseInt(p.classYear, 10) || 0,
-    docs: archivedDocCount([p]),
-    team: p.memberCount || (Array.isArray(p.team) ? p.team.length : 0),
-  }));
-  scored.sort((a, b) =>
-    b.year - a.year ||
-    b.docs - a.docs ||
-    b.team - a.team ||
-    String(a.p.name || "").localeCompare(String(b.p.name || ""))
-  );
-  return scored.slice(0, HOME_PROJECT_COUNT).map((s) => s.p);
+  const all = GRADUATION_PROJECTS || [];
+  const picked = [];
+  const taken = new Set();
+
+  HOME_PINNED_PROJECTS.forEach(({ slug, gender }) => {
+    const hit = all.find((p) => projectSlug(p) === slug && (!gender || p.gender === gender));
+    if (hit && !taken.has(hit)) { taken.add(hit); picked.push(hit); }
+  });
+
+  if (picked.length < HOME_PROJECT_COUNT) {
+    const scored = all.filter((p) => !taken.has(p)).map((p) => ({
+      p,
+      year: parseInt(p.classYear, 10) || 0,
+      docs: archivedDocCount([p]),
+      team: p.memberCount || (Array.isArray(p.team) ? p.team.length : 0),
+    }));
+    scored.sort((a, b) =>
+      b.year - a.year ||
+      b.docs - a.docs ||
+      b.team - a.team ||
+      String(a.p.name || "").localeCompare(String(b.p.name || ""))
+    );
+    scored.slice(0, HOME_PROJECT_COUNT - picked.length).forEach((s) => picked.push(s.p));
+  }
+
+  return picked.slice(0, HOME_PROJECT_COUNT);
 }
 
 function renderHomeProjects() {
