@@ -4442,9 +4442,9 @@ function repoLabel(repo) {
 
 // Supervisor, repository, and the project's documents — one rectangle, one
 // list. Shared by the project detail modal and the Graduation Project tab on a
-// profile, so a project reads the same wherever it is shown. Supervisor and
-// repo always render: a missing value is a muted placeholder, not a hole in the
-// layout.
+// profile, so a project reads the same wherever it is shown. The supervisor row
+// always renders — a missing supervisor is the department's answer, not the
+// team's, so a muted placeholder there costs nobody anything.
 //
 // The project's documents are rows here rather than a section of their own
 // because they're the same kind of fact about the project as who supervised it
@@ -4455,6 +4455,11 @@ function repoLabel(repo) {
 // stranger sees a Book row only once there is a book to open: an "Add the
 // project book" prompt they can't act on — or worse, a "no book" marker — turns
 // the grid into a list of who hasn't finished.
+//
+// The repository row follows the same rule, and for the same reason: "Not
+// linked yet" is a public note that this team hasn't published its code, on a
+// card its owner can't answer. The team and the admin still see it, because for
+// them it's the reminder that the field exists and is empty.
 function projectDetailsHtml(project, viewer) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
@@ -4471,16 +4476,20 @@ function projectDetailsHtml(project, viewer) {
 
   // A GitHub URL gets the GitHub mark and is shortened to owner/repo; anything
   // else (GitLab, Drive, a bare host) keeps a generic link icon and its own text.
-  const repo = `<div class="pd-detail">
+  // With no repo the row is the team's own to-do, so only the team sees it.
+  const hasRepo = !!String(project.repo || "").trim();
+  const repo = (hasRepo || (viewer && viewer.canEdit))
+    ? `<div class="pd-detail">
       <span class="pd-detail-icon">${isGh ? PD_ICON_GITHUB : PD_ICON_LINK}</span>
       <span class="pd-detail-label">${isGh ? "GitHub" : "Repository"}</span>
-      ${project.repo
+      ${hasRepo
         // title, because the phone layout clamps this to one line with an
         // ellipsis (style.css @600px) — the full path has to stay reachable
         // without following the link.
         ? `<a href="${esc(repoHref(project.repo))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link" title="${esc(repoLabel(project.repo))}">${esc(repoLabel(project.repo))}</a>`
         : `<span class="pd-detail-val pd-detail-none">Not linked yet</span>`}
-    </div>`;
+    </div>`
+    : "";
 
   const docs = window.Thesis
     ? window.Thesis.detailRows(project, { canEdit: !!(viewer && viewer.canEdit) })
