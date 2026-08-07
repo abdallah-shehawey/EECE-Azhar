@@ -4751,19 +4751,26 @@ function projectHistoryHtml(log) {
   const total = log.length;
   // A change is {field, from, to}. Entries written before the values were
   // recorded are a bare field name — still render those, just without the diff.
+  // A list field (Team, Repositories) records only what moved, as "removed: …"
+  // on one side and "added: …" on the other. Where nothing moved in one
+  // direction that side is blank because there was nothing to say, not because
+  // a value was cleared — so it renders as the one side, with no arrow and no
+  // "empty" facing it. A blank scalar still means cleared and still says so.
+  const LIST_SIDE = /^(added|removed): /;
   const changeHtml = (c) => {
     if (typeof c === "string") return `<div class="pd-hist-change"><span class="pd-hist-chip">${esc(c)}</span></div>`;
     if (!c || !c.field) return "";
     const val = (v, cls) => (String(v || "").trim()
       ? `<span class="pd-hist-val ${cls}">${esc(v)}</span>`
       : `<span class="pd-hist-val pd-hist-val-empty">empty</span>`);
+    const from = String(c.from || "").trim();
+    const to = String(c.to || "").trim();
+    const diff = (!to && LIST_SIDE.test(from)) ? val(from, "pd-hist-from")
+      : (!from && LIST_SIDE.test(to)) ? val(to, "pd-hist-to")
+      : `${val(from, "pd-hist-from")}<span class="pd-hist-arrow">→</span>${val(to, "pd-hist-to")}`;
     return `<div class="pd-hist-change">
       <span class="pd-hist-chip">${esc(c.field)}</span>
-      <span class="pd-hist-diff">
-        ${val(c.from, "pd-hist-from")}
-        <span class="pd-hist-arrow">→</span>
-        ${val(c.to, "pd-hist-to")}
-      </span>
+      <span class="pd-hist-diff">${diff}</span>
     </div>`;
   };
   // What the entry says happened. The server writes schema actions

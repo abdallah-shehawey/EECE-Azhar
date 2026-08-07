@@ -80,11 +80,65 @@ const SCALAR_FIELDS: [keyof Project, string][] = [
   ["supervisor", "Supervisor"],
 ];
 
-/** The code links as one line, "label: url" per row. `repo` is only a mirror
- * of the first row, so the trail reports the list and never both. */
-function repoTrail(p: Partial<Project>): string {
-  const list = p.repos?.length ? p.repos : p.repo ? [{ url: p.repo }] : [];
-  return list.map((r) => (r.label ? `${r.label}: ${r.url}` : r.url)).join(", ");
+/** One code link as the trail spells it: "label: url", or the bare url. */
+function repoRow(url: string, label?: string): string {
+  return label ? `${label}: ${url}` : url;
+}
+
+/** The code links keyed by URL. The URL is what identifies a row, so renaming
+ * one reads as a rename rather than as a removal plus an addition. `repo` is
+ * only a mirror of the first row, so the trail reads the list and never both. */
+function repoRows(p: Partial<Project>): Map<string, string> {
+  const list = p.repos?.length ? p.repos : p.repo ? [{ url: p.repo, label: undefined }] : [];
+  const rows = new Map<string, string>();
+  for (const r of list) if (r?.url) rows.set(r.url, r.label ?? "");
+  return rows;
+}
+
+/**
+ * The code links, diffed row by row rather than as one joined line.
+ * Restating the whole list turned one link's edit into a whole-line rewrite in
+ * the history pane — add a second link and drop it again and both entries
+ * strike out the untouched first link too, which reads as if it had been
+ * replaced. `team` already reports only what moved; this is the same rule for
+ * the same reason.
+ *
+ * Order still counts: `repo` mirrors the first row, so a list that only
+ * changed order changed which link the cards call the project's own.
+ */
+function diffRepos(before: Partial<Project>, after: Partial<Project>): AuditChange[] {
+  const from = repoRows(before);
+  const to = repoRows(after);
+  const out: AuditChange[] = [];
+
+  const added: string[] = [];
+  const renamed: [string, string][] = [];
+  for (const [url, label] of to) {
+    const was = from.get(url);
+    if (was === undefined) added.push(repoRow(url, label));
+    else if (was !== label) renamed.push([repoRow(url, was), repoRow(url, label)]);
+  }
+  const removed: string[] = [];
+  for (const [url, label] of from) if (!to.has(url)) removed.push(repoRow(url, label));
+
+  if (added.length || removed.length) {
+    out.push({
+      field: "Repositories",
+      from: clip(removed.length ? "removed: " + removed.join(", ") : ""),
+      to: clip(added.length ? "added: " + added.join(", ") : ""),
+    });
+  }
+  for (const [was, now] of renamed) out.push({ field: "Link name", from: clip(was), to: clip(now) });
+
+  // The same rows in a different order: nothing was added or removed, but the
+  // first row is the link every card shows, so the order itself is the change.
+  if (!added.length && !removed.length) {
+    const fromOrder = [...from.keys()].join(", ");
+    const toOrder = [...to.keys()].join(", ");
+    if (fromOrder !== toOrder) out.push({ field: "Link order", from: clip(fromOrder), to: clip(toOrder) });
+  }
+
+  return out;
 }
 
 /** The field-level diff the history pane renders as `from → to` chips. */
@@ -102,9 +156,7 @@ export function diffProject(before: Partial<Project>, after: Partial<Project>): 
   }
 
   if (after.repos !== undefined || after.repo !== undefined) {
-    const from = repoTrail(before);
-    const to = repoTrail(after);
-    if (from !== to) out.push({ field: "Repositories", from: clip(from), to: clip(to) });
+    out.push(...diffRepos(before, after));
   }
 
   if (after.tracks !== undefined) {
