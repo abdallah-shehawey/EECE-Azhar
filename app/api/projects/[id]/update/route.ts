@@ -6,8 +6,8 @@ import { publishScopeInline } from "@/lib/publish/inline.server";
 import { syncTeamDenormalization, resolveMemberUids } from "@/lib/projects/team-sync.server";
 import { appendProjectAudit, diffProject, resolveActor } from "@/lib/projects/audit.server";
 import { SelfServeError, cohortOf, resolveTeamForUpdate } from "@/lib/projects/self-serve.server";
-import { PROJECT_LIMITS, cleanBody, cleanLine, cleanTracks } from "@/lib/projects/content";
-import type { Gender, Project, ProjectTeamMember } from "@/lib/schema";
+import { PROJECT_LIMITS, cleanBody, cleanLine, cleanRepos, cleanTracks } from "@/lib/projects/content";
+import type { Gender, Project, ProjectRepo, ProjectTeamMember } from "@/lib/schema";
 
 // Any team member OR the admin may call this — requireProjectMember is the
 // same boundary the thesis routes use. Structural fields (gender/department/
@@ -42,6 +42,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     tracks?: string[];
     description?: string;
     repo?: string;
+    repos?: ProjectRepo[];
     supervisor?: string;
     team?: ProjectTeamMember[];
   };
@@ -64,6 +65,18 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   }
   const memberUids = await resolveMemberUids(nextTeam);
 
+  // The code links. A request that carries `repos` owns the whole list; one
+  // that only carries the old single `repo` is speaking the pre-list shape, so
+  // it is read as a one-row list rather than being dropped on the floor.
+  // `repo` is written either way as a mirror of the first row — every shard
+  // published before this field existed is still read through it (lib/schema.ts).
+  const repos =
+    body.repos !== undefined
+      ? cleanRepos(body.repos)
+      : body.repo !== undefined
+        ? cleanRepos(body.repo)
+        : (existing.repos ?? cleanRepos(existing.repo));
+
   // `?? existing` keeps a field the request didn't mention; a field it DID
   // mention is bounded before it is stored, because all of these are copied
   // into the public cohort shard (lib/projects/content.ts).
@@ -73,7 +86,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     tracks: body.tracks === undefined ? existing.tracks : cleanTracks(body.tracks),
     description:
       body.description === undefined ? existing.description : cleanBody(body.description, PROJECT_LIMITS.description),
-    repo: body.repo === undefined ? existing.repo : cleanLine(body.repo, PROJECT_LIMITS.repo),
+    repo: repos[0]?.url ?? "",
+    repos,
     supervisor:
       body.supervisor === undefined ? existing.supervisor : cleanLine(body.supervisor, PROJECT_LIMITS.supervisor),
     team: nextTeam,

@@ -2,7 +2,7 @@
 // NOT the Firestore schema (lib/schema.ts): they're the derived, static
 // projection the public site actually reads. Nothing on the read path may
 // import lib/schema.ts or touch Firestore.
-import type { Department, Gender, SocialLinks } from "./schema";
+import type { Department, Gender, ProjectRepo, SocialLinks } from "./schema";
 
 export interface ManifestCohortEntry {
   n: number; // live count, recomputed every publish run — self-healing
@@ -99,7 +99,12 @@ export interface ProjectCard {
   // detail card is the whole point of the grid; its contents belong in the
   // shard that the grid already fetched.
   supervisor?: string;
+  // `repos` is the list the card renders; `repo` is its first row, still
+  // emitted because a shard published before the list existed is what a
+  // visitor's cache may hand the front end for the next minute, and because
+  // the front end falls back to it (public/script.js projectRepoList).
   repo?: string;
+  repos?: ProjectRepo[];
   // Public projection of Project.thesis/proposal/presentation — only the
   // fields a reader needs to open or cite the document. Server-only bookkeeping
   // (r2Key, uploadedByUid, approvedByUid, error) is deliberately not mirrored

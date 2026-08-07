@@ -6998,6 +6998,39 @@ button.fp-edit {
 .pe-docs-later span { font-size: 0.78rem; color: var(--text-muted); line-height: 1.5; }
 .pe-docs-later em { font-style: normal; font-weight: 600; color: var(--text-secondary); }
 
+/* ── Code links (repeatable url + optional name) ──────────────────────────
+   The URL gets the room: the name beside it is a two-word label ("Mobile
+   app"), and a 50/50 split would clip the thing people actually read to check
+   they pasted the right repository. Stacked on a phone, where three controls
+   on one line leaves the URL box about ten characters wide. */
+.pe-repos { display: flex; flex-direction: column; gap: 0.4rem; }
+.pe-repo-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.4rem;
+}
+.pe-repo-row .field-input { margin: 0; }
+.pe-repo-del {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 2rem; height: 2rem; flex: none;
+    background: none; border: 1px solid transparent; border-radius: 8px;
+    color: var(--text-muted); cursor: pointer; transition: color 0.2s, border-color 0.2s;
+}
+.pe-repo-del:hover { color: var(--error, #ef4444); border-color: rgba(239, 68, 68, 0.35); }
+.pe-repo-add {
+    display: inline-flex; align-items: center; gap: 0.35rem;
+    margin-top: 0.45rem;
+    background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.10);
+    border-radius: 12px; padding: 0.32rem 0.7rem; font-size: 0.82rem;
+    color: var(--text-secondary); cursor: pointer; transition: border-color 0.2s, color 0.2s;
+}
+.pe-repo-add:hover { border-color: var(--accent-1); color: var(--text-primary); }
+@media (max-width: 560px) {
+    .pe-repo-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .pe-repo-row .pe-repo-url { grid-column: 1 / -1; }
+}
+
 /* Track picker (multi-select chips) */
 .pe-tracks-selected { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.5rem; }
 .pe-tracks-selected:empty { margin-bottom: 0; }

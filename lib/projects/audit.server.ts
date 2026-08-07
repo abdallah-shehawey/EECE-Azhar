@@ -78,8 +78,14 @@ const SCALAR_FIELDS: [keyof Project, string][] = [
   ["classYear", "Class year"],
   ["gender", "Campus"],
   ["supervisor", "Supervisor"],
-  ["repo", "Repo"],
 ];
+
+/** The code links as one line, "label: url" per row. `repo` is only a mirror
+ * of the first row, so the trail reports the list and never both. */
+function repoTrail(p: Partial<Project>): string {
+  const list = p.repos?.length ? p.repos : p.repo ? [{ url: p.repo }] : [];
+  return list.map((r) => (r.label ? `${r.label}: ${r.url}` : r.url)).join(", ");
+}
 
 /** The field-level diff the history pane renders as `from → to` chips. */
 export function diffProject(before: Partial<Project>, after: Partial<Project>): AuditChange[] {
@@ -93,6 +99,12 @@ export function diffProject(before: Partial<Project>, after: Partial<Project>): 
     const from = String(before[field] ?? "");
     const to = String(after[field] ?? "");
     if (from !== to) out.push({ field: label, from: clip(from), to: clip(to) });
+  }
+
+  if (after.repos !== undefined || after.repo !== undefined) {
+    const from = repoTrail(before);
+    const to = repoTrail(after);
+    if (from !== to) out.push({ field: "Repositories", from: clip(from), to: clip(to) });
   }
 
   if (after.tracks !== undefined) {

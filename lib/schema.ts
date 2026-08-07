@@ -122,6 +122,18 @@ export interface ProjectDocument {
   publishingSince?: number;
 }
 
+/** One code link on a project.
+ *
+ * `label` is what the card writes beside the icon — a team that split its work
+ * across repositories ("Mobile app", "Backend", "Firmware") needs to say which
+ * is which, and a list of three identical "GitHub" rows says nothing. It is
+ * optional on purpose: with no label the row reads "GitHub" exactly as the
+ * single-repo card always has. */
+export interface ProjectRepo {
+  url: string;
+  label?: string;
+}
+
 export interface Project {
   name: string;
   slug: string;
@@ -132,7 +144,13 @@ export interface Project {
   tracks: string[];
   sortOrder: number;
   description: string; // markdown
+  // The project's code links. `repo` is the ORIGINAL single-link field and is
+  // now a mirror of `repos[0].url`, kept in step by the create/update routes:
+  // it is what every already-published R2 shard carries, so dropping it would
+  // blank the repository row on every card until the next full republish.
+  // Read `repos` and fall back to `repo`; write both.
   repo?: string;
+  repos?: ProjectRepo[];
   supervisor?: string;
   team: ProjectTeamMember[];
   memberUids: Record<string, true>;

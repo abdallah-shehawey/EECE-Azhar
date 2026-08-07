@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { AuthError, isAdmin, requireUser } from "@/lib/auth/require-admin.server";
-import { PROJECT_LIMITS, cleanBody, cleanLine, cleanTracks } from "@/lib/projects/content";
+import { PROJECT_LIMITS, cleanBody, cleanLine, cleanRepos, cleanTracks } from "@/lib/projects/content";
 import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
@@ -14,7 +14,7 @@ import {
   requireSelfServeStudent,
   resolveCohortMembers,
 } from "@/lib/projects/self-serve.server";
-import type { Gender, Project, ProjectTeamMember } from "@/lib/schema";
+import type { Gender, Project, ProjectRepo, ProjectTeamMember } from "@/lib/schema";
 
 // Two callers, one route.
 //
@@ -50,6 +50,7 @@ export async function POST(request: Request) {
     tracks?: string[];
     description?: string;
     repo?: string;
+    repos?: ProjectRepo[];
     supervisor?: string;
     team?: ProjectTeamMember[];
   };
@@ -108,6 +109,7 @@ export async function POST(request: Request) {
   }
 
   const memberUids = await resolveMemberUids(team);
+  const repos = cleanRepos(body.repos !== undefined ? body.repos : body.repo);
   const now = Date.now();
 
   const project: Project = {
@@ -123,7 +125,11 @@ export async function POST(request: Request) {
     tracks: cleanTracks(body.tracks),
     sortOrder: now,
     description: cleanBody(body.description, PROJECT_LIMITS.description),
-    repo: cleanLine(body.repo, PROJECT_LIMITS.repo),
+    // The list is the field; `repo` is its first row, kept for every reader
+    // still on the single-link shape (lib/schema.ts). `repos` wins when both
+    // are sent — an old caller that only knows `repo` still works.
+    repo: repos[0]?.url ?? "",
+    repos,
     supervisor: cleanLine(body.supervisor, PROJECT_LIMITS.supervisor),
     team,
     memberUids,

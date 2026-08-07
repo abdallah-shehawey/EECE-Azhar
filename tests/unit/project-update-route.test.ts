@@ -159,6 +159,50 @@ describe("who may edit at all", () => {
   });
 });
 
+describe("the project's code links", () => {
+  it("stores the list, and mirrors the first one onto the old `repo` field", async () => {
+    seedProject("proj-1", { repo: "https://github.com/team/old" });
+    await updateProject(
+      req({
+        repos: [
+          { url: "https://github.com/team/app", label: "Mobile app" },
+          { url: "https://github.com/team/api" },
+        ],
+      }),
+      params("proj-1")
+    );
+    const p = await project();
+    expect(p.repos).toEqual([
+      { url: "https://github.com/team/app", label: "Mobile app" },
+      { url: "https://github.com/team/api" },
+    ]);
+    // Every shard published before `repos` existed is read through this.
+    expect(p.repo).toBe("https://github.com/team/app");
+  });
+
+  it("still understands a caller that only knows the single `repo`", async () => {
+    seedProject();
+    await updateProject(req({ repo: "https://github.com/team/only" }), params("proj-1"));
+    const p = await project();
+    expect(p.repos).toEqual([{ url: "https://github.com/team/only" }]);
+    expect(p.repo).toBe("https://github.com/team/only");
+  });
+
+  it("leaves the links alone when the request doesn't mention them", async () => {
+    seedProject("proj-1", { repo: "https://github.com/team/old" });
+    await updateProject(req({ description: "rewritten" }), params("proj-1"));
+    expect((await project()).repo).toBe("https://github.com/team/old");
+  });
+
+  it("clears them when the team empties the block", async () => {
+    seedProject("proj-1", { repo: "https://github.com/team/old" });
+    await updateProject(req({ repos: [] }), params("proj-1"));
+    const p = await project();
+    expect(p.repos).toEqual([]);
+    expect(p.repo).toBe("");
+  });
+});
+
 describe("what a member's edit may do to the team", () => {
   it("adds a cohort-mate the picker offered", async () => {
     seedProject();

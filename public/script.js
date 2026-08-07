@@ -4624,6 +4624,18 @@ function repoLabel(repo) {
     .replace(/\.git$/i, "")
     .replace(/\/+$/, "");
 }
+// A project may carry several code links (`repos`), and every project saved
+// before it could carries exactly one (`repo`). Both shapes reach the front
+// end — an R2 shard published a minute ago against the old build, a card the
+// editor patched in memory — so normalising is not optional here.
+function projectRepoList(project) {
+  const list = (project && Array.isArray(project.repos) ? project.repos : [])
+    .map((r) => (typeof r === "string" ? { url: r } : (r || {})))
+    .filter((r) => String(r.url || "").trim());
+  if (list.length) return list;
+  const legacy = String((project && project.repo) || "").trim();
+  return legacy ? [{ url: legacy }] : [];
+}
 
 // Supervisor, repository, and the project's documents — one rectangle, one
 // list. Shared by the project detail modal and the Graduation Project tab on a
@@ -4649,8 +4661,6 @@ function projectDetailsHtml(project, viewer) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])
   );
-  const isGh = isGithubUrl(project.repo);
-
   const supervisor = `<div class="pd-detail">
       <span class="pd-detail-icon">${PD_ICON_SUPERVISOR}</span>
       <span class="pd-detail-label">Supervisor</span>
@@ -4662,19 +4672,32 @@ function projectDetailsHtml(project, viewer) {
   // A GitHub URL gets the GitHub mark and is shortened to owner/repo; anything
   // else (GitLab, Drive, a bare host) keeps a generic link icon and its own text.
   // With no repo the row is the team's own to-do, so only the team sees it.
-  const hasRepo = !!String(project.repo || "").trim();
-  const repo = (hasRepo || (viewer && viewer.canEdit))
-    ? `<div class="pd-detail">
+  //
+  // One row per link. A team that split its work across repositories names each
+  // one when it adds it, and that name replaces the row's "GitHub" — three rows
+  // all labelled "GitHub" would leave the reader clicking to find out which is
+  // which. An unnamed link keeps the old label exactly.
+  const repoList = projectRepoList(project);
+  const repo = repoList.length
+    ? repoList.map((r) => {
+        const isGh = isGithubUrl(r.url);
+        const name = String(r.label || "").trim() || (isGh ? "GitHub" : "Repository");
+        return `<div class="pd-detail">
       <span class="pd-detail-icon">${isGh ? PD_ICON_GITHUB : PD_ICON_LINK}</span>
-      <span class="pd-detail-label">${isGh ? "GitHub" : "Repository"}</span>
-      ${hasRepo
-        // title, because the phone layout clamps this to one line with an
-        // ellipsis (style.css @600px) — the full path has to stay reachable
-        // without following the link.
-        ? `<a href="${esc(repoHref(project.repo))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link" title="${esc(repoLabel(project.repo))}">${esc(repoLabel(project.repo))}</a>`
-        : `<span class="pd-detail-val pd-detail-none">Not linked yet</span>`}
+      <span class="pd-detail-label" title="${esc(name)}">${esc(name)}</span>
+      <a href="${esc(repoHref(r.url))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link" title="${esc(repoLabel(r.url))}">${esc(repoLabel(r.url))}</a>
+    </div>`;
+      }).join("")
+    // title on the link, because the phone layout clamps it to one line with an
+    // ellipsis (style.css @600px) — the full path has to stay reachable without
+    // following the link.
+    : (viewer && viewer.canEdit)
+      ? `<div class="pd-detail">
+      <span class="pd-detail-icon">${PD_ICON_GITHUB}</span>
+      <span class="pd-detail-label">GitHub</span>
+      <span class="pd-detail-val pd-detail-none">Not linked yet</span>
     </div>`
-    : "";
+      : "";
 
   const docs = window.Thesis
     ? window.Thesis.detailRows(project, { canEdit: !!(viewer && viewer.canEdit) })

@@ -460,12 +460,22 @@
 
   // Every extra: the used ones as their own blocks, then the shared slot for
   // whatever is left. Nothing at all once both are uploaded.
-  function extrasHtml(docs, pick, replacing) {
-    const isFree = (k) => !hasDoc(docs[k]) && !(replacing && replacing.has(k));
+  //
+  // A kind whose upload is IN FLIGHT counts as used, and renders as an empty
+  // placeholder: the block it is uploading in already exists on the page, with
+  // the progress bar the running request writes into, and renderExtras moves
+  // that live node in here rather than drawing a second one. This is what lets
+  // the proposal and the presentation upload at the same time — the moment one
+  // of them claims the shared slot, the slot reopens for the other.
+  function extrasHtml(docs, pick, replacing, uploading) {
+    const isUploading = (k) => !!(uploading && uploading.has(k));
+    const isFree = (k) => !hasDoc(docs[k]) && !(replacing && replacing.has(k)) && !isUploading(k);
     const used = EXTRA_KINDS.filter((k) => !isFree(k));
     const free = EXTRA_KINDS.filter(isFree);
     return (
-      used.map((k) => sectionHtml(docs[k], k, replacing && replacing.has(k))).join("") +
+      used.map((k) => (isUploading(k)
+        ? `<div class="th-sec-live" data-kind="${k}"></div>`
+        : sectionHtml(docs[k], k, replacing && replacing.has(k)))).join("") +
       (free.length ? addSlotHtml(docs, free, free.indexOf(pick) >= 0 ? pick : "") : "")
     );
   }
@@ -496,6 +506,10 @@
     // Kinds whose block is showing a drop zone over a document that still
     // exists. Not folded into `docs`, precisely so backing out costs nothing.
     const replacing = new Set();
+    // Kinds with an upload running right now. A document only lands in `docs`
+    // when its upload settles, so without this the shared slot would still
+    // consider the kind free and there would be nowhere to drop the second one.
+    const uploading = new Set();
     let pick = "";
 
     const extrasHost = root.querySelector(".th-extras");
@@ -514,16 +528,60 @@
     // shared slot into a Presentation-only one, and removing it turns it back.
     function renderExtras() {
       if (!extrasHost) return;
-      extrasHost.innerHTML = extrasHtml(docs, pick, replacing);
-      extrasHost.querySelectorAll(".th-sec[data-kind]").forEach((sec) => {
+      // A block with an upload running is MOVED through the redraw, never
+      // rebuilt: its progress bar, status line and Cancel button are the ones
+      // the running request holds references to, and a fresh copy would leave
+      // that upload updating nodes nobody can see. Detaching them here is safe
+      // — the Map is the reference that keeps them (and their listeners) alive
+      // until they are put back.
+      const live = new Map();
+      extrasHost.querySelectorAll(".th-sec[data-live-kind]").forEach((el) => live.set(el.dataset.liveKind, el));
+      extrasHost.innerHTML = extrasHtml(docs, pick, replacing, uploading);
+      extrasHost.querySelectorAll(".th-sec-live[data-kind]").forEach((ph) => {
+        const el = live.get(ph.dataset.kind);
+        if (el) ph.replaceWith(el);
+      });
+      // Only the freshly drawn ones — a moved block is still bound from the
+      // call that created it, and binding it twice would start two uploads per
+      // dropped file.
+      extrasHost.querySelectorAll(".th-sec[data-kind]:not([data-live-kind])").forEach((sec) => {
         bindZone(sec, () => sec.dataset.kind, renderExtras);
       });
       const slot = extrasHost.querySelector(".th-sec-add");
       if (slot) bindAddSlot(slot);
     }
 
+    /* The shared slot becomes the block of whatever was just dropped into it.
+     *
+     * The slot is the only place either extra can be dropped, so an upload
+     * running inside it used to block the other one until it finished. Here it
+     * takes the node over instead — retitled, chooser gone, progress bar still
+     * the one the request is writing into — and renderExtras puts a fresh slot
+     * underneath for whatever is still free. Two uploads, side by side.
+     *
+     * `data-live-kind` is also what pins this node's kind: the slot's kind
+     * used to be read from `pick`, which the NEW slot below is free to change. */
+    function claimSlot(sec, kind) {
+      uploading.add(kind);
+      sec.dataset.liveKind = kind;
+      sec.dataset.kind = kind; // so secOf()/focus can still find it
+      delete sec.dataset.addSlot;
+      sec.classList.remove("th-sec-add");
+      const title = sec.querySelector(".th-sec-title");
+      if (title) title.textContent = KINDS[kind].title;
+      const chooser = sec.querySelector(".th-pick");
+      if (chooser) chooser.remove();
+      pick = "";
+      renderExtras();
+    }
+
     function bindAddSlot(slot) {
-      const free = EXTRA_KINDS.filter((k) => !hasDoc(docs[k]) && !replacing.has(k));
+      // The SAME "still free" test extrasHtml drew this slot with — a kind that
+      // is uploading is not free, however empty `docs` still looks. Disagreeing
+      // with the renderer here left the reopened slot showing one kind with no
+      // chooser and nothing preselected, so dropping a file into it did nothing
+      // at all.
+      const free = EXTRA_KINDS.filter((k) => !hasDoc(docs[k]) && !replacing.has(k) && !uploading.has(k));
       if (free.length === 1) pick = free[0];
       slot.querySelectorAll(".th-pick-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -535,7 +593,9 @@
           if (again) again.focus();
         });
       });
-      bindZone(slot, () => pick, renderExtras);
+      // `data-live-kind` first: once an upload has claimed this node it is that
+      // kind's block for good, whatever the slot below is currently set to.
+      bindZone(slot, () => slot.dataset.liveKind || pick, renderExtras);
     }
 
     /* One block's worth of wiring — the book, an extra, or the shared slot.
@@ -577,6 +637,9 @@
       function start(file) {
         const kind = getKind();
         if (!file || !kind) return;
+        // Take the shared slot over before anything is sent, so the other extra
+        // has somewhere to be dropped while this one runs.
+        if (isSlot && !sec.dataset.liveKind) claimSlot(sec, kind);
         const handle = handles[kind] || (handles[kind] = {});
         if (file.size > WARN_BYTES && file.size <= MAX_BYTES) {
           say(`الملف كبير شوية (${fmtSize(file.size)}) — لو تقدر تضغطه هيبقى أسهل على زمايلك يحمّلوه.`, "warn");
@@ -609,14 +672,27 @@
         }).then((res) => {
           docs[kind] = res.doc || docs[kind];
           replacing.delete(kind);
-          if (isSlot) pick = "";
+          uploading.delete(kind);
+          delete sec.dataset.liveKind;
           rerender();
           if (ctx.onSaved) ctx.onSaved(kind, docs[kind]);
         }).catch((err) => {
+          uploading.delete(kind);
+          const claimed = !!sec.dataset.liveKind;
+          delete sec.dataset.liveKind;
           if (progress) progress.hidden = true;
           if (drop) drop.classList.remove("is-busy");
-          if (err && err.cancelled) { say("Upload cancelled."); return; }
-          say(err.message || "Upload failed.", "err");
+          const msg = err && err.cancelled ? "" : (err.message || "Upload failed.");
+          // A block that was the shared slot has to go back to being one — it
+          // is holding a kind that has no document and nothing running. The
+          // reason rides along in `docs` so the redrawn slot can show it
+          // ("Previous proposal attempt: …") instead of losing it.
+          if (claimed) {
+            if (msg) docs[kind] = Object.assign({}, docs[kind], { error: msg });
+            rerender();
+            return;
+          }
+          say(msg || "Upload cancelled.", msg ? "err" : undefined);
         });
       }
 

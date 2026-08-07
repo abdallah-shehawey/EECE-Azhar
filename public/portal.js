@@ -4229,8 +4229,14 @@ function openProjectEditor(project, opts = {}) {
         <label class="field-label">Supervisor</label>
         <input type="text" class="field-input pe-supervisor" value="${esc(project.supervisor || "")}" placeholder="e.g. Dr. Ahmed Mohamed" />
 
-        <label class="field-label">GitHub repo</label>
-        <input type="url" class="field-input pe-repo" value="${esc(project.repo || "")}" placeholder="https://github.com/…" />
+        <!-- Code links. One row was the whole field until teams that split
+             their work across repositories (app / backend / hardware) had
+             nowhere to put the second one. The name beside each link is what
+             the card shows in place of "GitHub", and it stays OPTIONAL: a
+             single unnamed link renders exactly as it always did. -->
+        <label class="field-label">Code links</label>
+        <div class="pe-repos"></div>
+        <button type="button" class="pe-repo-add">${ico("plus", { size: 16 })} Add another link</button>
 
         ${window.Thesis ? window.Thesis.nudgeHtml(project) : ""}
         <!-- Uploading a document needs a project id to attach it to, and a
@@ -4326,6 +4332,43 @@ function openProjectEditor(project, opts = {}) {
   const trackMenuEl = overlay.querySelector(".pe-track-menu");
   const trackOtherEl = overlay.querySelector(".pe-track-other");
   const trackOtherAddEl = overlay.querySelector(".pe-track-other-add");
+
+  /* ── Code links ───────────────────────────────────────────────────────
+   * A list of {url, label} rows rather than the single field this used to be.
+   * The name is optional everywhere it appears — it replaces "GitHub" on the
+   * card when it's there, and changes nothing when it isn't — so nobody who
+   * only has one repository is asked a new question.
+   *
+   * Rows are read off the DOM at save time (there is no separate array to keep
+   * in step), blank ones are dropped there, and the block always keeps one row
+   * so it reads as a field instead of an empty state. The × on a lone row
+   * clears it rather than removing it: an empty block with the Add button
+   * below it looks like the field is gone. */
+  const reposEl = overlay.querySelector(".pe-repos");
+  const repoRowHtml = (r) => `<div class="pe-repo-row">
+      <input type="url" class="field-input pe-repo-url" value="${esc(r.url || "")}" placeholder="https://github.com/…" />
+      <input type="text" class="field-input pe-repo-label" value="${esc(r.label || "")}" maxlength="60"
+             placeholder="Name it — optional, e.g. Mobile app" />
+      <button type="button" class="pe-repo-del" aria-label="Remove this link" title="Remove this link">${ico("x", { size: 16 })}</button>
+    </div>`;
+  if (reposEl) {
+    // Projects saved before this field was a list carry the single `repo`.
+    const startRepos = (Array.isArray(project.repos) && project.repos.length)
+      ? project.repos
+      : (project.repo ? [{ url: project.repo }] : []);
+    reposEl.innerHTML = (startRepos.length ? startRepos : [{}]).map(repoRowHtml).join("");
+    overlay.querySelector(".pe-repo-add")?.addEventListener("click", () => {
+      reposEl.insertAdjacentHTML("beforeend", repoRowHtml({}));
+      reposEl.querySelector(".pe-repo-row:last-child .pe-repo-url")?.focus();
+    });
+    reposEl.addEventListener("click", (e) => {
+      const btn = e.target.closest(".pe-repo-del");
+      if (!btn) return;
+      const row = btn.closest(".pe-repo-row");
+      if (reposEl.querySelectorAll(".pe-repo-row").length > 1) row.remove();
+      else row.querySelectorAll("input").forEach((i) => { i.value = ""; });
+    });
+  }
 
   // ── Back-button support ──────────────────────────────────────────────
   // Push a history entry when the editor opens so the browser/phone Back
@@ -4802,7 +4845,15 @@ function openProjectEditor(project, opts = {}) {
     // case/whitespace variants collapse to one spelling.
     const tracks = canonTracks(projTracks);
     const description = val(".pe-desc");
-    const repo = val(".pe-repo");
+    // Blank rows are dropped here — the row is the input, so an untouched one
+    // is simply a row the team didn't use. A name with no URL goes with it:
+    // the card can only render a link.
+    const repos = [...overlay.querySelectorAll(".pe-repo-row")]
+      .map((row) => ({
+        url: (row.querySelector(".pe-repo-url")?.value || "").trim(),
+        label: (row.querySelector(".pe-repo-label")?.value || "").trim(),
+      }))
+      .filter((r) => r.url);
     const gender = genderEl ? genderEl.value : "";
     const department = readSelectWithOther("peDepartmentSel"); // fixed id, not free text
     const classYear = cleanText(readSelectWithOther("peClassYearSel"));
@@ -4842,7 +4893,7 @@ function openProjectEditor(project, opts = {}) {
       category,
       tracks,
       description,
-      repo,
+      repos,
       supervisor,
       gender,
       department,

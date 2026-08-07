@@ -116,6 +116,10 @@ function toProjectCard(id: string, p: Project, photoByStudentId: Map<string, str
     description: p.description || undefined,
     supervisor: p.supervisor || undefined,
     repo: p.repo || undefined,
+    // Normalised here so the front end gets one shape: a project saved before
+    // the list existed carries only `repo`, and every card would otherwise need
+    // to know that.
+    repos: p.repos?.length ? p.repos : p.repo ? [{ url: p.repo }] : undefined,
     docs: Object.keys(docs).length ? docs : undefined,
   };
 }

@@ -109,7 +109,7 @@ service cloud.firestore {
         request.resource.data.get('presentation', null) == resource.data.get('presentation', null) &&
         // Structural fields stay admin-only, same reasoning as students.
         onlyChanges([
-          'name', 'category', 'icon', 'description', 'repo', 'supervisor',
+          'name', 'category', 'icon', 'description', 'repo', 'repos', 'supervisor',
           'tracks', 'team', 'memberUids', 'memberStudentIds', 'updatedAt'
         ])
       );
