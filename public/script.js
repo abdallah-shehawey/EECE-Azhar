@@ -3559,6 +3559,14 @@ function _filterSearchQuery(inputId) {
   return el ? el.value.trim().toLowerCase() : "";
 }
 
+// A key press that belongs to the caret, not to the page. Backspace typed into
+// the panel's own search box has to delete a character — closing the panel on it
+// would make that box impossible to correct.
+function _isTypingTarget(t) {
+  const tag = ((t && t.tagName) || "").toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select" || !!(t && t.isContentEditable);
+}
+
 // Build / refresh the filter popover. Only renders an option when at least one
 // person matches it (given the other active filters), with a count beside it.
 // A whole group is hidden when it has fewer than two real options to pick from.
@@ -3695,23 +3703,54 @@ function initYearbookFilters() {
   // we PORTAL the panel to <body> on open and return it to its anchor on close.
   const isSheet = () => window.matchMedia("(max-width: 700px)").matches;
   const homeParent = panel ? panel.parentNode : null;
+
+  // ── Back closes the sheet, not the site ──
+  // As a bottom sheet the panel IS the screen, and Back (the gesture or the
+  // hardware key) is how you leave a screen. With no entry of its own that Back
+  // popped the /yearbook entry underneath instead — the visitor asked to close a
+  // panel and got thrown off the section, or off the site entirely when the
+  // yearbook was the first page they landed on. Push the SAME path, exactly like
+  // the project card's history pane, so Back peels off one layer at a time and
+  // the section underneath is left alone by the global popstate handler.
+  //
+  // Only as a sheet. The desktop popover isn't modal — an outside click closes
+  // it, and a click that lands on a nav link would then race our history.back()
+  // against the navigation's own pushState and bounce the visitor backwards.
+  // Backspace covers the popover instead (see the keydown handler below).
+  let pushed = false;
+  const onPop = () => { pushed = false; closePanel(true); };
   const openPanel = () => {
     if (!panel) return;
     if (isSheet()) {
       document.body.appendChild(panel);           // escape .container's context
       if (backdrop) backdrop.hidden = false;
       document.body.classList.add("filter-sheet-open");
+      if (!pushed) {
+        try {
+          history.pushState({ ...(history.state || {}), overlay: "filter", mode: currentMode },
+                            "", location.pathname + location.search);
+          pushed = true;
+        } catch (_) {}
+        window.addEventListener("popstate", onPop);
+      }
     }
     panel.style.display = "";
     btn.setAttribute("aria-expanded", "true");
   };
-  const closePanel = () => {
+  const closePanel = (fromPopState = false) => {
     if (!panel) return;
     panel.style.display = "none";
     btn.setAttribute("aria-expanded", "false");
     if (backdrop) backdrop.hidden = true;
     document.body.classList.remove("filter-sheet-open");
     if (homeParent && panel.parentNode !== homeParent) homeParent.appendChild(panel); // restore anchor
+    // Closing from the UI (×, Show results, the button, the backdrop, Escape)
+    // consumes the entry we pushed. Closing BECAUSE it was popped must not step
+    // back again — that would take the section down with the panel.
+    window.removeEventListener("popstate", onPop);
+    const wasPushed = pushed;
+    pushed = false;
+    if (!fromPopState && wasPushed) { try { history.back(); } catch (_) {} }
   };
 
   if (btn) btn.addEventListener("click", (e) => {
@@ -3752,7 +3791,19 @@ function initYearbookFilters() {
     if (panel.contains(e.target) || (btn && btn.contains(e.target))) return;
     closePanel();
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closePanel(); return; }
+    // Backspace = "back one layer" on a laptop. Browsers stopped mapping it to
+    // history.back() years ago, so with the panel open it did nothing at all —
+    // and where it still navigates it would leave the page rather than close the
+    // panel. Handle it ourselves, but never while the caret is in a field: the
+    // panel's own search box needs Backspace to delete a character.
+    if (e.key === "Backspace" && panel && panel.style.display !== "none" &&
+        !_isTypingTarget(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      closePanel();
+    }
+  });
 }
 
 // Does a student pass the active filters? `exceptKey` lets count-building ignore
@@ -5671,21 +5722,37 @@ function initProjectFilters() {
 
   const isSheet = () => window.matchMedia("(max-width: 700px)").matches;
   const homeParent = panel.parentNode;
+  // Same deal as the yearbook's panel: as a bottom sheet it owns the screen, so
+  // it owns a history entry and Back closes it instead of leaving the section.
+  let pushed = false;
+  const onPop = () => { pushed = false; closePanel(true); };
   const openPanel = () => {
     if (isSheet()) {
       document.body.appendChild(panel);           // escape .container's stacking context
       if (backdrop) backdrop.hidden = false;
       document.body.classList.add("filter-sheet-open");
+      if (!pushed) {
+        try {
+          history.pushState({ ...(history.state || {}), overlay: "filter", mode: currentMode },
+                            "", location.pathname + location.search);
+          pushed = true;
+        } catch (_) {}
+        window.addEventListener("popstate", onPop);
+      }
     }
     panel.style.display = "";
     if (btn) btn.setAttribute("aria-expanded", "true");
   };
-  const closePanel = () => {
+  const closePanel = (fromPopState = false) => {
     panel.style.display = "none";
     if (btn) btn.setAttribute("aria-expanded", "false");
     if (backdrop) backdrop.hidden = true;
     document.body.classList.remove("filter-sheet-open");
     if (homeParent && panel.parentNode !== homeParent) homeParent.appendChild(panel);
+    window.removeEventListener("popstate", onPop);
+    const wasPushed = pushed;
+    pushed = false;
+    if (!fromPopState && wasPushed) { try { history.back(); } catch (_) {} }
   };
 
   if (btn) btn.addEventListener("click", (e) => {
@@ -5716,7 +5783,15 @@ function initProjectFilters() {
     if (panel.contains(e.target) || (btn && btn.contains(e.target))) return;
     closePanel();
   });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePanel(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closePanel(); return; }
+    // Backspace closes the panel on a laptop — see initYearbookFilters().
+    if (e.key === "Backspace" && panel.style.display !== "none" &&
+        !_isTypingTarget(e.target) && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      closePanel();
+    }
+  });
 }
 
 // ── Project deep-linking ──
