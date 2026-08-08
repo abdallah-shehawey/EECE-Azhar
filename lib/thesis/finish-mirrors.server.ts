@@ -23,6 +23,7 @@ import { getObjectStream, isStagingKey, del } from "./r2-staging.server";
 import { patchProjectDoc } from "./project-doc.server";
 import { publishToArchive, ArchiveContentRejected } from "./archive.server";
 import { appendProjectAudit } from "@/lib/projects/audit.server";
+import { markDirty } from "@/lib/publish-queue.server";
 import { KIND_LIST, KIND_LABEL, isPublishClaimStale, type ThesisKind } from "./constants";
 import type { Project, ProjectDocument } from "@/lib/schema";
 
@@ -99,6 +100,18 @@ export async function finishPendingMirrors(limit = 1): Promise<MirrorResult[]> {
         status: "published",
         publishingSince: 0, // claim released
         error: "",
+      });
+      // The public card is an R2 projection of this document, and Firestore
+      // alone changes nothing there. /api/thesis/publish has always marked its
+      // cohort dirty; this path did not, so a mirror finished HERE stayed
+      // invisible — the card kept saying "mirror pending" until some unrelated
+      // edit happened to republish the same cohort. Marking it before the
+      // caller reads the queue means the very same cron run publishes it
+      // (app/api/cron/publish: mirrors first, dirty scopes after).
+      await markDirty({
+        gender: project.gender,
+        classYear: project.classYear,
+        department: project.department,
       });
       try {
         await del(doc.r2Key!);

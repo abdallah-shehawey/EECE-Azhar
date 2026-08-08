@@ -89,24 +89,44 @@ class FakeSnapshot {
 }
 
 type Filter = [string, string, unknown];
+type Order = [string, "asc" | "desc"];
 
 class FakeQuery {
   constructor(
     protected store: Store,
     protected path: string,
     protected filters: Filter[] = [],
-    protected lim = 0
+    protected lim = 0,
+    protected orders: Order[] = []
   ) {}
 
   where(field: string, op: string, value: unknown): FakeQuery {
     if (op !== "==" && op !== "array-contains" && op !== "<") {
       throw new Error(`fake-firestore: unsupported operator "${op}" — add it deliberately`);
     }
-    return new FakeQuery(this.store, this.path, [...this.filters, [field, op, value]], this.lim);
+    return new FakeQuery(this.store, this.path, [...this.filters, [field, op, value]], this.lim, this.orders);
   }
 
   limit(n: number): FakeQuery {
-    return new FakeQuery(this.store, this.path, this.filters, n);
+    return new FakeQuery(this.store, this.path, this.filters, n, this.orders);
+  }
+
+  /** The aggregation query — `.count().get()`, whose result is read through
+   *  `.data().count` rather than being a plain number. */
+  count(): { get: () => Promise<{ data: () => { count: number } }> } {
+    return {
+      get: async () => {
+        const { size } = await this.get();
+        return { data: () => ({ count: size }) };
+      },
+    };
+  }
+
+  /** Real Firestore refuses an orderBy whose field is missing from a document;
+   *  the publish pipeline relies on that (`sortOrder`), so a fixture that
+   *  forgets the field should fail loudly here rather than silently reorder. */
+  orderBy(field: string, dir: "asc" | "desc" = "asc"): FakeQuery {
+    return new FakeQuery(this.store, this.path, this.filters, this.lim, [...this.orders, [field, dir]]);
   }
 
   async get(): Promise<{ empty: boolean; size: number; docs: FakeSnapshot[] }> {
@@ -126,6 +146,18 @@ class FakeQuery {
           return Number.isFinite(a) && Number.isFinite(b) && a < b;
         }
         return Array.isArray(actual) && actual.includes(value);
+      });
+    }
+    for (const [field, dir] of [...this.orders].reverse()) {
+      rows = rows.filter(([id, doc]) => {
+        if (readPath(doc, field) !== undefined) return true;
+        throw new Error(`fake-firestore: ${this.path}/${id} has no "${field}" to orderBy`);
+      });
+      rows.sort(([, a], [, b]) => {
+        const x = readPath(a, field) as never;
+        const y = readPath(b, field) as never;
+        const cmp = x < y ? -1 : x > y ? 1 : 0;
+        return dir === "desc" ? -cmp : cmp;
       });
     }
     if (this.lim > 0) rows = rows.slice(0, this.lim);

@@ -34,16 +34,51 @@ export function slugify(s: string): string {
     .slice(0, 60);
 }
 
-async function identifierExists(id: string): Promise<boolean> {
+/** Stamped on every item we create, and the only marker that tells one of our
+ *  own abandoned shells apart from a stranger's item — see identifierTaken. */
+const IA_CONTRIBUTOR = "Al-Azhar University";
+
+/** IA writes these itself for every item, named after the identifier. Any file
+ *  outside this set is something somebody uploaded. */
+const IA_GENERATED_FILE = /_(?:meta\.xml|files\.xml|meta\.sqlite|reviews\.xml|archive\.torrent)$/;
+
+/**
+ * Is `id` unusable for this upload?
+ *
+ * Deliberately NOT the same question as "does the item exist".
+ * `x-archive-auto-make-bucket` creates the item BEFORE archive.org validates
+ * the PDF, so every upload its parser refuses (ArchiveContentRejected below)
+ * leaves a fully-described item behind with no file in it. Counting those as
+ * taken is what walked one book onto `…-v2v-and-v2x-5`: four rejections, four
+ * names burned, and an IA identifier can never be released again.
+ *
+ * An EMPTY item carrying our own contributor stamp is therefore reusable — it
+ * is a previous attempt at this exact document, and uploading into it is what
+ * should have happened on the second try. Anything holding a real file, or
+ * belonging to somebody else, stays off limits.
+ */
+async function identifierTaken(id: string): Promise<boolean> {
+  let j: {
+    metadata?: { identifier?: string; contributor?: string };
+    files?: { name?: string }[];
+  };
   try {
     const r = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}`);
     if (!r.ok) return false;
-    const j = (await r.json()) as { metadata?: { identifier?: string } };
-    // An unused identifier returns an empty object rather than a 404.
-    return !!j.metadata?.identifier;
-  } catch {
-    return false;
+    j = await r.json();
+  } catch (e) {
+    // Unreachable metadata API. Claiming a name we could not check is the one
+    // mistake here that nothing can undo, so abandon this attempt entirely
+    // rather than guess — the next scheduled run starts over from the base
+    // name, by which point archive.org is usually answering again.
+    throw new Error(
+      `Could not reach archive.org to check the identifier: ${e instanceof Error ? e.message : e}`
+    );
   }
+  // An unused identifier returns an empty object rather than a 404.
+  if (!j.metadata?.identifier) return false;
+  const holdsAFile = (j.files ?? []).some((f) => !IA_GENERATED_FILE.test(f.name ?? ""));
+  return holdsAFile || j.metadata.contributor !== IA_CONTRIBUTOR;
 }
 
 async function buildIdentifier(project: Project, projectId: string, kind: ThesisKind): Promise<string> {
@@ -58,10 +93,10 @@ async function buildIdentifier(project: Project, projectId: string, kind: Thesis
   // An Arabic-only project name slugifies to nothing; fall back to the doc id.
   const safeBase = /[a-z0-9]$/.test(base) ? base : `azhar-eece-${slugify(projectId) || Date.now()}${suffix}`;
 
-  if (!(await identifierExists(safeBase))) return safeBase;
+  if (!(await identifierTaken(safeBase))) return safeBase;
   for (let i = 2; i <= 20; i++) {
     const candidate = `${safeBase}-${i}`;
-    if (!(await identifierExists(candidate))) return candidate;
+    if (!(await identifierTaken(candidate))) return candidate;
   }
   throw new Error("Could not find a free archive.org identifier");
 }
@@ -136,7 +171,7 @@ export async function publishToArchive(params: {
   put("x-archive-meta-language", "eng");
   put("x-archive-meta-date", project.classYear || String(new Date().getFullYear()));
   put("x-archive-meta-licenseurl", LICENSE_URL[doc.license ?? ""] ?? "");
-  put("x-archive-meta-contributor", "Al-Azhar University");
+  put("x-archive-meta-contributor", IA_CONTRIBUTOR);
   // Cross-link the mirror back to the DOI, so anyone landing here first finds
   // the citable record.
   put("x-archive-meta-external-identifier", doc.doi ? `urn:doi:${doc.doi}` : undefined);

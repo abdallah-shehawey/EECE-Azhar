@@ -79,8 +79,17 @@ function toStudentCard(id: string, s: Student): StudentCard {
  * isn't live yet has nothing for the public card to say, so it isn't
  * mirrored at all: the team's editor reads the live Firestore doc for that. */
 function toPublicDocument(d: ProjectDocument | undefined): PublicDocument | undefined {
-  if (!d || (d.status !== "published" && d.status !== "partial")) return undefined;
-  const out: PublicDocument = { status: d.status };
+  if (!d) return undefined;
+  // A `publishing` claim on a document that already has a DOI is the
+  // archive.org leg running, not a change in what the reader can do: the
+  // record is minted and citable throughout. Treating it as not-live would
+  // take a published book OFF the public card for as long as the claim is
+  // held — and a claim outlives its request by design (a killed function
+  // leaves one standing until it goes stale, see isPublishClaimStale). It is
+  // published-minus-the-mirror, which is exactly what `partial` means.
+  const inFlightMirror = d.status === "publishing" && !!d.doi;
+  if (d.status !== "published" && d.status !== "partial" && !inFlightMirror) return undefined;
+  const out: PublicDocument = { status: inFlightMirror ? "partial" : d.status };
   if (d.doi) out.doi = d.doi;
   if (d.zenodoUrl) out.zenodoUrl = d.zenodoUrl;
   if (d.archiveUrl) out.archiveUrl = d.archiveUrl;
@@ -111,7 +120,10 @@ function toProjectCard(id: string, p: Project, photoByStudentId: Map<string, str
       photo: photoByStudentId.get(m.studentId),
       leader: m.leader,
     })),
-    hasThesis: p.thesis?.status === "published" || p.thesis?.status === "partial",
+    // Read off the projection rather than re-testing the status: the badge and
+    // the links must agree about whether there is a book, and they only do
+    // that if one function decides it.
+    hasThesis: !!docs.thesis,
     memberUids: p.memberUids ?? {},
     description: p.description || undefined,
     supervisor: p.supervisor || undefined,
