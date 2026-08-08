@@ -4,7 +4,7 @@ import { del, getObjectStream, isStagingKey } from "@/lib/thesis/r2-staging.serv
 import { patchProjectDoc, getProject as getProjectDoc } from "@/lib/thesis/project-doc.server";
 import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
 import { publishToZenodo } from "@/lib/thesis/zenodo.server";
-import { publishToArchive } from "@/lib/thesis/archive.server";
+import { publishToArchive, ArchiveContentRejected } from "@/lib/thesis/archive.server";
 import { asKind, KIND_LABEL, isPublishInFlight } from "@/lib/thesis/constants";
 import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
@@ -147,6 +147,9 @@ export async function POST(request: Request) {
       status: doc.doi ? "partial" : "failed",
       publishingSince: 0, // claim released
       error: String(e instanceof Error ? e.message : "Publish failed").slice(0, 300),
+      // archive.org read the file and refused it: record that, so neither the
+      // scheduled job nor the editor's retry button offers the same bytes again.
+      ...(e instanceof ArchiveContentRejected ? { mirrorRejected: true } : {}),
     });
     return NextResponse.json({ error: e instanceof Error ? e.message : "Publish failed" }, { status: 502 });
   }

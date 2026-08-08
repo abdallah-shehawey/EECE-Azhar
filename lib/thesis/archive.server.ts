@@ -79,6 +79,17 @@ const LICENSE_URL: Record<string, string> = {
   "CC BY-SA 4.0": "https://creativecommons.org/licenses/by-sa/4.0/",
 };
 
+/** archive.org refused the file itself. Retrying with the same bytes is futile,
+ *  so callers persist `mirrorRejected` rather than leaving it to be picked up
+ *  again — see the throw site below for the full reasoning. */
+export class ArchiveContentRejected extends Error {
+  readonly permanent = true;
+  constructor(message: string) {
+    super(message);
+    this.name = "ArchiveContentRejected";
+  }
+}
+
 export interface ArchivePublishResult {
   archiveIdentifier: string;
   archiveUrl: string;
@@ -141,6 +152,21 @@ export async function publishToArchive(params: {
   } as RequestInit);
   if (!r.ok) {
     const t = await r.text();
+    // archive.org runs its own PDF parser over a `texts` upload before it will
+    // accept one. A 400/BadContent is that parser's verdict on the FILE, and
+    // the same bytes get the same verdict every time — so it must not come back
+    // as a generic failure that the retry button and the scheduled mirror job
+    // both keep re-attempting (each attempt re-streams the whole document).
+    // Zenodo has already accepted the file at this point and the DOI is live,
+    // so the document is safe; only the mirror is missing, and the way to get
+    // it is a repaired PDF, not another upload of the broken one.
+    if (r.status === 400 && /BadContent|Syntax error detected in pdf/i.test(t)) {
+      throw new ArchiveContentRejected(
+        "archive.org checked this PDF and found it damaged, so it wouldn't take a copy. " +
+          "The document itself is safe — Zenodo has it and its DOI works. " +
+          "To get the archive.org copy too, re-export or repair the PDF and use Replace."
+      );
+    }
     throw new Error(`archive.org ${r.status}: ${t.slice(0, 200)}`);
   }
 

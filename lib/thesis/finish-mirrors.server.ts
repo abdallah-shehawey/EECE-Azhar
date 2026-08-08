@@ -21,7 +21,7 @@ import "server-only";
 import { adminDb } from "@/lib/firebase/admin";
 import { getObjectStream, isStagingKey, del } from "./r2-staging.server";
 import { patchProjectDoc } from "./project-doc.server";
-import { publishToArchive } from "./archive.server";
+import { publishToArchive, ArchiveContentRejected } from "./archive.server";
 import { appendProjectAudit } from "@/lib/projects/audit.server";
 import { KIND_LIST, KIND_LABEL, isPublishClaimStale, type ThesisKind } from "./constants";
 import type { Project, ProjectDocument } from "@/lib/schema";
@@ -73,6 +73,12 @@ export async function finishPendingMirrors(limit = 1): Promise<MirrorResult[]> {
       // human noticed and clicked retry.
       if (!doc || (doc.status !== "partial" && !isPublishClaimStale(doc))) continue;
       if (!doc.doi || !doc.r2Key || !isStagingKey(doc.r2Key)) continue;
+      // archive.org has already read this exact file and refused it. Re-offering
+      // it every run streams a whole PDF out to earn the same 400 — and, before
+      // this, overwrote the explanation the reader needs with an identical one
+      // forever. It resumes on its own once Replace puts different bytes in
+      // (setProjectDoc writes a fresh map, so the flag goes with the old file).
+      if (doc.mirrorRejected) continue;
       jobs.push({ projectId: d.id, project, kind, doc });
     }
   }
@@ -118,7 +124,14 @@ export async function finishPendingMirrors(limit = 1): Promise<MirrorResult[]> {
       const error = e instanceof Error ? e.message : "Mirror failed";
       // Back to "partial", never "failed": the DOI is live, so the only
       // outstanding work is still just the mirror — and the next run retries.
-      await patchProjectDoc(projectId, kind, { status: "partial", publishingSince: 0, error: error.slice(0, 300) });
+      // Unless archive.org rejected the file itself, in which case the next run
+      // must NOT retry: flag it so the loop above skips it from here on.
+      await patchProjectDoc(projectId, kind, {
+        status: "partial",
+        publishingSince: 0,
+        error: error.slice(0, 300),
+        ...(e instanceof ArchiveContentRejected ? { mirrorRejected: true } : {}),
+      });
       results.push({ projectId, kind, ok: false, error });
     }
   }

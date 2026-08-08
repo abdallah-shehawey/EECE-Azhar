@@ -2995,6 +2995,26 @@ function initFullProfile() {
     }
   });
 }
+// Write `html` into `el` only when it differs from what this helper last wrote.
+//
+// Assigning innerHTML always destroys every node under the element and builds
+// new ones — restarting CSS animations, dropping focus and any open native
+// popup, and re-fetching every <img>. A warm load applies THREE payloads in the
+// first second (bundled fallback → offline cache → live Firebase), and the
+// second and third almost always produce byte-identical markup, so the filter
+// panels and chip rows were being torn down and rebuilt twice for nothing. That
+// is what made the class-year chips and the project counts flicker on reload.
+//
+// The comparison is against what we last WROTE, not against `el.innerHTML`:
+// reading innerHTML back gives the browser's re-serialisation of the DOM, whose
+// attribute quoting and entity escaping don't match the template string, so the
+// guard would never hit.
+function setHtmlIfChanged(el, html) {
+  if (!el || el.__lastHtml === html) return false;
+  el.__lastHtml = html;
+  el.innerHTML = html;
+  return true;
+}
 function setEl(id, t) { const el = document.getElementById(id); if (el) el.textContent = t; }
 // Same, for a line built out of already-escaped pieces (e.g. a department <abbr>).
 function setHtml(id, html) { const el = document.getElementById(id); if (el) el.innerHTML = html; }
@@ -3041,10 +3061,62 @@ function yearbookEmptyMessage() {
   return "No students found.";
 }
 
+// What a yearbook card actually PAINTS — the fields below are the only ones that
+// can change a rendered card. Serialised in a fixed order (never rely on object
+// key order: `social` is rebuilt from a fresh payload each time) so an unchanged
+// grid always produces a byte-identical string.
+function yearbookRenderSignature(list) {
+  const social = (s) => {
+    const src = s.social || null;
+    if (!src) return 0;
+    return Object.keys(src).sort().map((k) => `${k}=${src[k]}`).join(",");
+  };
+  return JSON.stringify([
+    // The admin delete button is part of the card, so gaining/losing admin
+    // rights has to invalidate the grid.
+    !!(window.__isAdmin && typeof window.adminDeleteStudent === "function"),
+    list.map((s) => [
+      studentKey(s), s.name, s.photo, s.university, (s.tracks || []).join("|"), social(s),
+    ]),
+  ]);
+}
+
 function renderYearbook(list = campusStudents(), animate = true) {
   const grid = document.getElementById("studentsGrid");
   const noResults = document.getElementById("noResults");
   if (!grid) return;
+
+  // ── Don't rebuild a grid that would come out identical ──────────────────
+  // A warm load renders three times in the first second — the bundled fallback
+  // data, then the offline cache, then the live Firebase payload — and each
+  // pass used to throw every card away and build a new one. Every photo went
+  // back to its coloured initials and faded in again, so the faces visibly
+  // blinked two or three times on the way in. (Measured on a 390px viewport:
+  // three full rebuilds, loaded images dropping 102 -> 96 at each one.)
+  //
+  // The later payloads almost always carry the SAME students, so compare what
+  // the cards would paint and keep the DOM — and with it the already-decoded
+  // <img> elements, the scroll position, and the entrance animation, which
+  // used to restart on every pass.
+  // The empty grid never takes this path: two different filter states both
+  // matching nobody share a signature but not the message under them.
+  const sig = yearbookRenderSignature(list);
+  if (list.length > 0 && grid.dataset.sig === sig && grid.children.length === list.length) {
+    grid.dataset.dbv = String(_dbVersion);
+    // The DOM is right, but these cards close over student objects from the
+    // PREVIOUS payload — applyDbPayload rebuilds STUDENTS from scratch, so
+    // those are now detached copies. Re-point each card at its live record so
+    // opening a card (or deleting one) acts on current data.
+    list.forEach((student, i) => {
+      const card = grid.children[i];
+      if (!card) return;
+      card._student = student;
+      card._tracks = student.tracks || [];
+    });
+    return;
+  }
+  grid.dataset.sig = sig;
+
   grid.innerHTML = "";
   grid.dataset.dbv = String(_dbVersion); // rendered against the current data
 
@@ -3071,9 +3143,14 @@ function renderYearbook(list = campusStudents(), animate = true) {
 
     card.style.cursor = "pointer";
     card.title = "Click to view details";
+    // Read the record off the card, never from this closure: when a later
+    // payload leaves the grid unchanged we keep these nodes and just re-point
+    // `_student` at the fresh object (see the signature guard above). A closure
+    // would still be holding the record from the payload before it.
+    card._student = student;
     card.addEventListener("click", (e) => {
       if (!e.target.closest(".social-btn")) {
-        openPhotoModal(student);
+        openPhotoModal(card._student);
       }
     });
 
@@ -3199,7 +3276,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
       del.innerHTML = uiIcon("trash", { size: 15 });
       del.addEventListener("click", (e) => {
         e.stopPropagation();
-        window.adminDeleteStudent(student);
+        window.adminDeleteStudent(card._student);
       });
       card.appendChild(del);
     }
@@ -3534,9 +3611,9 @@ function buildFilterPanel() {
     </div>`;
   }).join("");
 
-  groupsWrap.innerHTML = html || (q
+  setHtmlIfChanged(groupsWrap, html || (q
     ? `<p class="filter-empty">Nothing matches “${escHtml(q)}”.</p>`
-    : `<p class="filter-empty">No filters available yet.</p>`);
+    : `<p class="filter-empty">No filters available yet.</p>`));
   updateFilterButtonCount();
   renderActiveFilterChips();
 }
@@ -3570,7 +3647,7 @@ function renderActiveFilterChips() {
       </button>`);
     });
   });
-  wrap.innerHTML = chips.join("");
+  setHtmlIfChanged(wrap, chips.join(""));
   wrap.style.display = chips.length ? "" : "none";
 }
 
@@ -4371,10 +4448,30 @@ function renderProjects(animate = true) {
     });
 
   if (filtered.length === 0) {
+    grid.dataset.sig = "";
     grid.innerHTML =
       `<p class="no-projects">${projectsEmptyMessage()}</p>`;
     return;
   }
+
+  // Same guard as the yearbook grid: a warm load applies three payloads in the
+  // first second, and rebuilding the cards each time re-fetched every team
+  // avatar and replayed the entrance animation. Skip when nothing a card paints
+  // has changed. (See yearbookRenderSignature for the full reasoning.)
+  const sig = JSON.stringify(filtered.map((p) => [
+    p._key, p.category, p.name || p.title || "", p.description || "",
+    (p.tracks || []).join("|"),
+    (p.team || []).map((m) => [m.name, m.leader ? 1 : 0, memberStudentId(m), m.uid || ""]),
+    window.Thesis ? String(window.Thesis.cardBadge(p) || "") : "",
+  ]));
+  if (grid.dataset.sig === sig && grid.children.length === filtered.length) {
+    filtered.forEach((project, i) => {
+      const card = grid.children[i];
+      if (card) card._project = project;
+    });
+    return;
+  }
+  grid.dataset.sig = sig;
 
   grid.innerHTML = "";
 
@@ -4584,12 +4681,15 @@ function renderProjects(animate = true) {
 
     // ── Make the card clickable → open a full project detail modal ──
     card.classList.add("project-card-clickable");
+    // Live record off the node, not this closure — the signature guard above
+    // keeps these cards across payloads and re-points `_project`.
+    card._project = project;
     card.addEventListener("click", (e) => {
       // Don't hijack clicks on member pills (they open their own modal)
       if (e.target.closest(".project-member-pill")) return;
       // Don't hijack clicks on the book badge (it links to the archive)
       if (e.target.closest("[data-book]")) return;
-      openProjectDetailModal(project, sortedTeam);
+      openProjectDetailModal(card._project, sortedTeam);
     });
 
     grid.appendChild(card);
@@ -4893,6 +4993,15 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   const keepScrollTop = inPlace
     ? ((prevOverlay.querySelector(".pd-body") || {}).scrollTop || 0)
     : 0;
+  // An in-place refresh (fresh data, auth resolving) rebuilds the panel's markup
+  // underneath whatever the reader is doing. If the history pane was covering
+  // the card, it has to come back covering the card — and it already owns a
+  // history entry, so the re-open must NOT push a second one.
+  const keepHistoryOpen = inPlace && (() => {
+    const pane = prevOverlay.querySelector(".pd-hist-pane");
+    return !!pane && !pane.hidden;
+  })();
+  const keepHistoryPushed = inPlace && !!prevOverlay._histPushed;
 
   const catKey = categoryFamily(project.category);
   const iconObj = categoryIcon(project.category);
@@ -4942,26 +5051,34 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // Edit history: admins only. The pane slides over the panel instead of living
   // in the flex column — growing the pinned footer would push the card into its
   // scroll safety valve. Contents load from the audit node on first open (async).
+  // ── The three project actions ────────────────────────────────────────────
+  // Bare icons, sitting next to the project's name at the top of the card. As
+  // labelled pills in the team row they measured 399px against the 302px that
+  // row has on a 390px screen: "Delete" was cut off at the card's edge and the
+  // whole panel became a horizontal scroller to reach it. Each keeps its name
+  // in `title`/`aria-label`, so a screen reader, a hover and a long-press all
+  // still say what it does.
   const showHistory = !!window.__isAdmin;
   const historyBtnHtml = showHistory
-    ? `<button type="button" class="pd-hist-btn" aria-expanded="false">
-         ${uiIcon("clock")} Edit history
-       </button>`
+    ? `<button type="button" class="pd-hist-btn pd-icon-only" aria-expanded="false" title="Edit history" aria-label="Edit history">${uiIcon("clock")}</button>`
     : "";
 
   // Edit button: mirrors the profile GP-tab rights and the write rules — the
   // admin on every project, a member (uid in memberUids) on their own.
   const canEditProject = viewerCanEditProject(project);
   const editBtnHtml = canEditProject
-    ? `<button type="button" class="pd-hist-btn pd-edit-btn">${uiIcon("pencil")} Edit project</button>`
+    ? `<button type="button" class="pd-hist-btn pd-edit-btn pd-icon-only" title="Edit project" aria-label="Edit project">${uiIcon("pencil")}</button>`
     : "";
   // Delete: admin only — deliberately NOT offered to a team member, who may
   // edit their project but not make it disappear. Same boundary firestore.rules
   // draws (`allow delete: if isAdmin()`), and the same one the yearbook card's
   // delete button draws for a student.
   const deleteBtnHtml = window.__isAdmin
-    ? `<button type="button" class="pd-hist-btn pd-del-btn">${uiIcon("trash")} Delete</button>`
+    ? `<button type="button" class="pd-hist-btn pd-del-btn pd-icon-only" title="Delete project" aria-label="Delete project">${uiIcon("trash")}</button>`
     : "";
+  // Who sees what: a team member gets the pencil on their own project, the admin
+  // gets all three. A visitor gets none, and the row isn't rendered at all.
+  const headBtnsHtml = `${editBtnHtml}${historyBtnHtml}${deleteBtnHtml}`;
   // Needs canEditProject: the team sees the empty Book / Proposal rows as an
   // invitation to upload, a visitor sees only what is actually published.
   const detailsHtml = projectDetailsHtml(project, { canEdit: canEditProject });
@@ -4995,7 +5112,10 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
           </div>
         </div>
         ${tracksHtml}
-        ${project.name ? `<h2 class="pd-name">${esc(project.name)}</h2>` : ""}
+        ${project.name || headBtnsHtml ? `<div class="pd-name-row">
+          ${headBtnsHtml ? `<span class="pd-head-btns">${headBtnsHtml}</span>` : ""}
+          ${project.name ? `<h2 class="pd-name">${esc(project.name)}</h2>` : ""}
+        </div>` : ""}
       </div>
 
       <div class="pd-body-row">
@@ -5014,7 +5134,6 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
         <div class="pd-team-section">
           <div class="pd-team-head">
             <h4 class="pd-team-title">Team</h4>
-            <span class="pd-head-btns">${editBtnHtml}${historyBtnHtml}${deleteBtnHtml}</span>
           </div>
           <div class="pd-member-grid">${membersHtml}</div>
         </div>
@@ -5075,6 +5194,11 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     // going away, so the reader goes with it rather than being left floating over
     // a page it no longer has anything to do with.
     if (typeof overlay._closeReader === "function") overlay._closeReader(true);
+    // Same for an open edit-history pane: it is part of this card, not a thing
+    // that outlives it. Told the entry is already gone (fromPopState), so it
+    // doesn't step back on its own — the card's own back() below is the one
+    // step this close is allowed to take.
+    if (typeof overlay._closeHistory === "function") overlay._closeHistory(true);
     overlay.classList.remove("is-open");
     setTimeout(() => {
       overlay.remove();
@@ -5097,6 +5221,12 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     closed = true;
     window.removeEventListener("popstate", onPop);
     document.removeEventListener("keydown", onKey);
+    // The history pane's listener goes with them — it closes over THIS render's
+    // pane node, which the refill is about to detach. Left attached, the next
+    // Back would run it against an orphan and step history back for a pane that
+    // is no longer on screen. It only unhooks the listener; the pane's open/
+    // closed state has to survive for keepHistoryOpen to read it.
+    if (typeof overlay._detachHistory === "function") overlay._detachHistory();
   };
   // Back pops the /project/<key> entry → the path is no longer the overlay's,
   // so tear the card down. Back from a member card ON TOP of this one lands
@@ -5257,14 +5387,59 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // that is what made this break the first time.
   const histBtn = overlay.querySelector(".pd-hist-btn:not(.pd-edit-btn):not(.pd-del-btn)");
   const histPane = overlay.querySelector(".pd-hist-pane");
+  // This render owns no pushed entry until it opens the pane. Reset explicitly:
+  // the flag lives on the ELEMENT, which an in-place refresh reuses, and an
+  // admin who has just been re-rendered as a non-admin has no pane to close.
+  // The keepHistoryOpen branch at the bottom puts it back when there is one.
+  overlay._histPushed = false;
   let histLoaded = false;
-  function closeHistory() {
+  // The pane covers the whole card, so on a phone it IS the screen — and Back
+  // (the gesture or the hardware key) is how you leave a screen. Without an
+  // entry of its own, that Back popped the card's /project/<key> entry instead:
+  // the pane and the card underneath both vanished and the reader was thrown
+  // out to the grid, having asked to undo one thing. It pushes the SAME path,
+  // exactly like the description reader, so the card's own popstate handler
+  // still recognises its path and stays open underneath while Back peels off
+  // one layer at a time.
+  function openHistory({ push = true } = {}) {
+    if (!histPane || !histPane.hidden) return;
+    histPane.hidden = false;
+    requestAnimationFrame(() => histPane.classList.add("is-open"));
+    histBtn.setAttribute("aria-expanded", "true");
+    histPane.querySelector(".pd-hist-close").focus();
+    if (push) {
+      try {
+        history.pushState(
+          { overlay: "history", project: projectId(project), mode: currentMode },
+          "",
+          location.pathname
+        );
+        overlay._histPushed = true;
+      } catch (_) {}
+    }
+    window.addEventListener("popstate", onHistPop);
+    loadHistory();
+  }
+  function closeHistory(fromPopState = false) {
     if (!histPane || histPane.hidden) return;
     histPane.classList.remove("is-open");
     histBtn.setAttribute("aria-expanded", "false");
     setTimeout(() => { histPane.hidden = true; }, 200);
     histBtn.focus();
+    window.removeEventListener("popstate", onHistPop);
+    // Closing from the UI (×, the toggle, Escape) consumes the entry we pushed.
+    // Closing BECAUSE it was popped must not step back again — that would take
+    // the card down with the pane.
+    const pushed = overlay._histPushed;
+    overlay._histPushed = false;
+    if (!fromPopState && pushed) { try { history.back(); } catch (_) {} }
   }
+  // Any Back/Forward while the pane is up closes the pane and nothing else.
+  const onHistPop = () => closeHistory(true);
+  // Lets the card take an open history pane with it when the card itself goes,
+  // and lets an in-place re-render retire this render's listener.
+  overlay._closeHistory = closeHistory;
+  overlay._detachHistory = () => window.removeEventListener("popstate", onHistPop);
   async function loadHistory() {
     if (histLoaded) return;
     histLoaded = true;
@@ -5289,13 +5464,18 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   if (histBtn && histPane) {
     histBtn.addEventListener("click", () => {
       if (!histPane.hidden) return closeHistory();
-      histPane.hidden = false;
-      requestAnimationFrame(() => histPane.classList.add("is-open"));
-      histBtn.setAttribute("aria-expanded", "true");
-      histPane.querySelector(".pd-hist-close").focus();
-      loadHistory();
+      openHistory();
     });
-    histPane.querySelector(".pd-hist-close").addEventListener("click", closeHistory);
+    histPane.querySelector(".pd-hist-close").addEventListener("click", () => closeHistory());
+    // Data landed while the pane was covering the card: this render replaced the
+    // markup, so put the pane back up. The entry from the first open is still on
+    // the stack, so this re-open must not push another one.
+    if (keepHistoryOpen) {
+      overlay._histPushed = keepHistoryPushed;
+      openHistory({ push: false });
+      // No open animation — it never left the screen as far as the reader saw.
+      histPane.classList.add("is-open");
+    }
   }
 }
 
@@ -5426,9 +5606,9 @@ function buildProjectFilterPanel() {
     </div>`;
   }).join("");
 
-  groupsWrap.innerHTML = html || (q
+  setHtmlIfChanged(groupsWrap, html || (q
     ? `<p class="filter-empty">Nothing matches “${escHtml(q)}”.</p>`
-    : `<p class="filter-empty">No filters available yet.</p>`);
+    : `<p class="filter-empty">No filters available yet.</p>`));
   _updateProjFilterButtonCount();
   _renderProjActiveChips();
 }
@@ -5457,7 +5637,7 @@ function _renderProjActiveChips() {
       </button>`);
     });
   });
-  wrap.innerHTML = chips.join("");
+  setHtmlIfChanged(wrap, chips.join(""));
   wrap.style.display = chips.length ? "" : "none";
 }
 function toggleProjectFilterValue(dimKey, val) {

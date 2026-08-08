@@ -2674,6 +2674,16 @@ body.reader-open .proj-detail-overlay {
        legible description can't both fit — and scrolling the panel there beats
        `overflow: hidden` silently clipping the team off the bottom. */
     overflow-y: auto;
+    /* Sideways, though, there is nothing legitimate to scroll to — the card is
+       a column and every row inside it either wraps or ellipses. When one row
+       DID overflow (the admin's three labelled buttons: 434px of content in a
+       372px panel on a 390px screen) the whole card became draggable
+       left/right, and .pd-hist-pane — `position:absolute; inset:0`, so sized to
+       the padding box — opened offset from the content under it and snapped
+       back on close. That snap is the "shudder" this rule ends: clip the axis
+       so a future overflowing row can only ever be clipped, never turn the
+       card into a horizontal scroller. */
+    overflow-x: hidden;
     overscroll-behavior: contain;
     scrollbar-width: thin;
     scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
@@ -3157,13 +3167,19 @@ body.reader-open .proj-detail-overlay {
     justify-content: space-between;
     gap: 0.6rem;
     margin-bottom: 0.6rem;
+    /* Without this the label's min-content width plus a rigid button row was
+       free to measure wider than the card and push .pd-panel into a sideways
+       scroll. The buttons keep their size (flex-shrink:0 below); the "TEAM"
+       label is what gives, and it has an ellipsis for it. */
+    min-width: 0;
 }
-/* Edit-project + Edit-history live together on the head's right side. */
+/* Edit-project + Edit-history + Delete live together on the head's right side. */
 .pd-head-btns {
     display: flex;
     align-items: center;
     gap: 0.5rem;
     flex-shrink: 0;
+    min-width: 0;
 }
 .pd-team-title {
     margin: 0;
@@ -3172,6 +3188,11 @@ body.reader-open .proj-detail-overlay {
     color: var(--text-primary);
     text-transform: uppercase;
     letter-spacing: 0.04em;
+    /* The one part of the row allowed to give way — see .pd-team-head. */
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 .pd-member-grid {
     /* A single horizontal strip of faces — no names, so a big team costs one row
@@ -3274,13 +3295,76 @@ body.reader-open .proj-detail-overlay {
     font-weight: 700;
     letter-spacing: 0.02em;
     cursor: pointer;
-    transition: background 0.2s, border-color 0.2s;
+    transition: background 0.2s, border-color 0.2s, color 0.2s, transform 0.12s;
 }
 .pd-hist-btn:hover {
     background: rgba(34, 211, 238, 0.16);
     border-color: rgba(34, 211, 238, 0.55);
 }
 .pd-hist-btn-icon { font-size: 0.85rem; line-height: 1; }
+
+/* ── The three project actions, as bare icons beside the project's name ──────
+   No pill, no outline: framed, three of them sat like a toolbar competing with
+   the name they belong to, and labelled they overran the card on a phone. The
+   icon alone carries it — a pencil, a clock, a trash can are each unambiguous —
+   and the colour still separates the destructive one from the other two.
+   The affordance moves to hover/active instead of a permanent border. */
+.pd-icon-only {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    gap: 0;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+}
+/* uiIcon() writes width/height attributes on the <svg>; override them here so
+   the three icons stay the same size whatever default it was called with. */
+.pd-icon-only .ui-icon { width: 18px; height: 18px; }
+.pd-icon-only:hover {
+    background: rgba(34, 211, 238, 0.14);
+    color: var(--accent-light, #a5f3fc);
+}
+.pd-icon-only:active { transform: scale(0.92); }
+/* .pd-del-btn is defined BELOW this block and gives the pill a red tint and
+   border; both have one class of specificity, so it would win on order alone.
+   Restate the bare-icon look here at two classes so the trash can stays
+   frameless like the other two. */
+.pd-icon-only.pd-del-btn {
+    background: transparent;
+    border: none;
+    color: rgba(252, 165, 165, 0.85);
+}
+.pd-icon-only.pd-del-btn:hover { background: rgba(239, 68, 68, 0.18); color: #fca5a5; }
+/* The open history pane keeps its toggle lit, so it's clear which icon is
+   showing what's on screen. */
+.pd-icon-only[aria-expanded="true"] {
+    background: rgba(34, 211, 238, 0.16);
+    color: var(--accent-light, #a5f3fc);
+}
+
+/* The actions sit beside the name — but only beside its FIRST line.
+   A flex row would have held the name to a narrow column for its whole height:
+   on a 390px screen the three icons take ~115px of the 302px available, and
+   "Application On Ad Hoc Using Wireless Sensor Networks" went from two lines to
+   four. Floated instead, the title flows around the icons and every line below
+   them gets the full width back. The float comes FIRST in the markup, as a
+   float must. */
+.pd-name-row { display: block; }
+.pd-name-row .pd-head-btns {
+    float: right;
+    margin-left: 0.6rem;
+    /* Optically level with the first line of the name rather than its box. */
+    margin-top: -0.15rem;
+}
+/* The row is the float's container: without this the tracks/description above
+   and below it would ride up alongside a title shorter than the icon row. */
+.pd-name-row::after {
+    content: "";
+    display: block;
+    clear: both;
+}
 
 /* Delete sits in the same button row but must never read as one more neutral
    action — it's the one click on this card that can't be undone. */
@@ -3527,6 +3611,10 @@ body.reader-open .proj-detail-overlay {
     /* Same sideways strip, slightly smaller faces. */
     .pd-member { width: 46px; height: 46px; }
     .proj-detail-overlay { padding: 1rem 0.5rem; }
+    /* A phone has the least room for the name, so give the icons a touch less
+       and let the title keep the difference. */
+    .pd-name-row { gap: 0.4rem; }
+    .pd-icon-only { width: 32px; height: 32px; }
     /* History pane: tighter, and the timestamp drops under the name instead of
        fighting it for the row. */
     .pd-hist-head { padding: 1rem 1.1rem 0.7rem; }
@@ -7325,6 +7413,21 @@ button.fp-edit {
     border-bottom: 1px solid rgba(34, 211, 238, 0.35);
 }
 .th-saved-to a:hover { border-bottom-color: rgba(34, 211, 238, 0.8); }
+
+/* A settled state that needs explaining, not an error. Amber rather than the red
+   of .th-error: the document IS published and citable, and the only thing
+   outstanding is a secondary copy — printing that in the same red as a failed
+   upload told the reader their book had broken when it hadn't. */
+.th-note {
+    margin: 0.5rem 0 0;
+    padding: 0.55rem 0.7rem;
+    border-radius: 10px;
+    border: 1px solid rgba(245, 158, 11, 0.28);
+    background: rgba(245, 158, 11, 0.08);
+    font-size: 0.76rem;
+    line-height: 1.55;
+    color: #fcd34d;
+}
 
 .th-actions {
     display: flex;

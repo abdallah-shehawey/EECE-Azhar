@@ -103,6 +103,13 @@ export interface ProjectDocument {
   sizeBytes?: number;
   license?: string;
   error?: string;
+  // archive.org validated the PDF and refused it (400 BadContent — its parser
+  // found a syntax error in the file). That is a verdict on these BYTES, not a
+  // transient failure: the same file will be refused identically every time.
+  // The flag stops the scheduled mirror job from re-uploading it on every run,
+  // and tells the editor to offer Replace instead of a retry that cannot work.
+  // Cleared by setProjectDoc, since a fresh upload is a different file.
+  mirrorRejected?: boolean;
   uploadedAt?: number;
   uploadedByUid?: string;
   uploadedByName?: string;

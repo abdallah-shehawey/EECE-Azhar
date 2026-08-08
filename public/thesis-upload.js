@@ -355,11 +355,23 @@
       const savedTo = where.length
         ? `<p class="th-saved-to">Saved to ${where.join(" and ")}.</p>`
         : "";
+      // archive.org read this PDF and refused it as damaged. Saying so plainly
+      // beats the raw 400 body it used to print — a wall of XML naming a
+      // "BadContent" code — and the retry button is dropped with it, because
+      // the same file earns the same refusal every time. The way forward is
+      // Replace (in MANAGE_BTNS), so that is all that's left on offer.
+      const rejected = status === "partial" && doc.mirrorRejected;
+      const mirrorNote = rejected
+        ? `<p class="th-note">archive.org checked this PDF and wouldn't take a copy — it reads as damaged to their
+             reader. Nothing is lost: the ${esc(meta.noun)} is live on Zenodo and its DOI works. For the archive.org
+             copy as well, re-export the PDF and use Replace.</p>`
+        : "";
       return `<div class="th-box th-done">
           ${fileLine(chip)}
           ${savedTo}
+          ${mirrorNote}
           <div class="th-actions">
-            ${status === "partial" ? '<button type="button" class="th-btn th-retry-ia">↻ Retry the archive.org mirror</button>' : ""}
+            ${status === "partial" && !rejected ? '<button type="button" class="th-btn th-retry-ia">↻ Retry the archive.org mirror</button>' : ""}
             ${MANAGE_BTNS}
           </div>
         </div>`;
