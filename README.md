@@ -220,7 +220,7 @@ Created once lazily and reused. When called:
 Filters `GRADUATION_PROJECTS` by `currentProjectCat`, then for each project builds a card with three sections:
 
 - **Top** — category badge + SVG/PNG icon
-- **Body** — the project's rendered description. A project with no description yet gets no body at all: the card keeps its height and reads as a plain solid card (no placeholder panel)
+- **Body** — the project's rendered description, or — when the team hasn't written one — the shared `.desc-empty` slot (`emptyDescriptionInner()`): a small mark and one quiet line, also used by the detail modal and the profile's project panel
 - **Team** — a row of clickable member pills. Each pill looks up the student in `STUDENTS` by name to get their photo/color. Clicking a pill calls `openPhotoModal(student)` (passing `teamLeader: true` for leaders to render the star badge in the modal).
 
 #### Project Discussion Mini-Countdown

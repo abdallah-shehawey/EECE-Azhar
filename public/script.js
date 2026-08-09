@@ -69,6 +69,8 @@ const UI_ICON_PATHS = {
   folder: '<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="M21 15.5l-4.4-4.4L5 21"/>',
   back: '<line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/>',
+  fileText:
+    '<path d="M14 2.5H6.5a2 2 0 0 0-2 2v15a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V8z"/><polyline points="14 2.5 14 8 19.5 8"/><line x1="8.2" y1="13" x2="14.5" y2="13"/><line x1="8.2" y1="16.6" x2="12.5" y2="16.6"/>',
 };
 
 /**
@@ -81,6 +83,23 @@ function uiIcon(name, { cls = "", size = 18 } = {}) {
   return `<svg class="ui-icon${cls ? " " + escHtml(cls) : ""}" viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${d}</svg>`;
 }
 window.uiIcon = uiIcon;
+
+/**
+ * The "this project has no write-up yet" slot. A project's abstract is the
+ * biggest thing on its card, so a project without one used to leave either a
+ * blank hole or a placeholder that announced the absence in gradient type.
+ * Neither reads well. This is the middle: a small mark and one quiet line,
+ * centred in the space the description would have filled.
+ *
+ * Three views render it — the grid card, the detail modal and the profile's
+ * project panel — so it is built once here. Each caller owns the container:
+ * this returns only what goes inside a `.desc-empty` box.
+ */
+function emptyDescriptionInner() {
+  return `<span class="de-mark">${uiIcon("fileText", { size: 20 })}</span>
+      <span class="de-title">No description yet</span>
+      <span class="de-sub">The team hasn't added one.</span>`;
+}
 
 
 
@@ -1963,7 +1982,9 @@ function _renderFullProfileSync(student, opts = {}) {
     projPanel.innerHTML = projects.map((p) => {
       const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
       const members = team.map(memberTile).join("");
-      const desc = p.description ? `<div class="fp-proj-desc md-rendered">${renderMarkdown(p.description)}</div>` : `<p class="fp-proj-desc fp-muted">No description yet.</p>`;
+      const desc = p.description
+        ? `<div class="fp-proj-desc md-rendered">${renderMarkdown(p.description)}</div>`
+        : `<div class="desc-empty desc-empty-panel">${emptyDescriptionInner()}</div>`;
       // Use the SAME family-based category icon as the Projects tab so the
       // profile's Graduation Project card matches the grid card exactly.
       const catKey = categoryFamily(p.category);
@@ -4687,11 +4708,16 @@ function renderProjects(animate = true) {
     }
 
     // ── Description (rendered Markdown, truncated on the card) ──
-    let descEl = null;
+    // No description → the same slot renders a quiet empty state instead, so
+    // the card keeps its shape and its rhythm rather than opening a hole
+    // between the track chips and the team row.
+    const descEl = document.createElement("div");
     if (project.description) {
-      descEl = document.createElement("div");
       descEl.className = "project-desc md-rendered";
       descEl.innerHTML = renderMarkdown(project.description);
+    } else {
+      descEl.className = "desc-empty desc-empty-card";
+      descEl.innerHTML = emptyDescriptionInner();
     }
 
     card.appendChild(cardTop);
@@ -4704,10 +4730,7 @@ function renderProjects(animate = true) {
       card.appendChild(nameEl);
     }
     if (tracksEl) card.appendChild(tracksEl);
-    if (descEl) card.appendChild(descEl);
-    // No description → nothing goes here. The card keeps its height (see the
-    // min-height on .project-card) and reads as a plain solid card rather than
-    // advertising a placeholder.
+    card.appendChild(descEl);
     card.appendChild(teamSection);
 
     // ── Book badge (appears only when published) ──
@@ -5060,7 +5083,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // Description (full, no clamp)
   const descHtml = project.description
     ? `<div class="pd-desc md-rendered">${renderMarkdown(project.description)}</div>`
-    : `<p class="pd-desc pd-muted">No description yet.</p>`;
+    : `<div class="desc-empty desc-empty-modal">${emptyDescriptionInner()}</div>`;
 
   // The Supervisor / repo / documents rectangle is built further down: it needs
   // canEditProject, which isn't known yet at this point.
@@ -5167,7 +5190,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
           Expand
         </button>` : ""}
       </div>
-      <div class="pd-body" tabindex="0">
+      <div class="pd-body${project.description ? "" : " pd-body-empty"}" tabindex="0">
         ${descHtml}
       </div>
 

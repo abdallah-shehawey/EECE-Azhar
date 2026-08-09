@@ -2206,9 +2206,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     animation: fadeInUp 0.55s ease-out backwards;
     content-visibility: auto;
     contain-intrinsic-size: 0 420px;
-    /* All cards share the same minimum height so a project with no description
-       yet renders as a plain solid card the size of its neighbours instead of
-       collapsing to a short stub. */
+    /* All cards share the same minimum height so a project still waiting on its
+       abstract matches the size of the cards that already have one. */
     min-height: 420px;
 }
 /* Returning from a member card → render the grid with no entrance animation. */
@@ -2934,6 +2933,91 @@ body.reader-open .proj-detail-overlay {
 .pd-desc .md-ol { list-style: decimal; }
 .pd-desc .md-li, .pd-desc .md-li-ol { margin: 0.25em 0; line-height: 1.6; }
 .pd-desc .md-hr { border: none; border-top: 1px solid rgba(255, 255, 255, 0.1); margin: 1em 0; }
+
+/* ===== "No description yet" slot =====
+   One composition, three homes: the grid card, the project detail modal and
+   the profile's project panel. Deliberately quiet — what's missing is an
+   abstract nobody has written yet, which is worth a note, not the pulsing
+   "Coming Soon" billboard that used to stand here. No animation: it can be on
+   screen a dozen times at once in the grid. */
+.desc-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    text-align: center;
+    position: relative;
+    z-index: 1;
+}
+.de-mark {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    color: var(--accent);
+    background: rgba(34, 211, 238, 0.08);
+    border: 1px solid rgba(34, 211, 238, 0.18);
+    opacity: 0.85;
+    transition: opacity 0.35s ease, background 0.35s ease, border-color 0.35s ease;
+}
+.de-title {
+    font-family: var(--font-secondary);
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--text-secondary);
+    letter-spacing: 0.01em;
+}
+.de-sub {
+    font-family: var(--font-secondary);
+    font-size: 0.72rem;
+    font-weight: 400;
+    color: var(--text-muted);
+}
+
+/* Card — this one draws its own box, because on a card the description IS the
+   box. Same margins and radius as .project-desc so a card missing its abstract
+   sits in the same grid as one that has it, and the same flex growth so the
+   pinned team row never floats away from it. */
+.desc-empty-card {
+    margin: 0.6rem 0.8rem 0;
+    padding: 1.4rem 1rem;
+    border: 1px solid rgba(255, 255, 255, 0.055);
+    border-radius: var(--radius-md, 12px);
+    background:
+        radial-gradient(115% 85% at 50% 0%, rgba(34, 211, 238, 0.055), transparent 72%),
+        rgba(255, 255, 255, 0.015);
+    flex: 1 1 auto;
+    overflow: hidden;
+}
+.project-card:hover .de-mark {
+    opacity: 1;
+    background: rgba(34, 211, 238, 0.12);
+    border-color: rgba(34, 211, 238, 0.3);
+}
+
+/* Modal — .pd-body is already the bordered reading box, so this one adds no
+   chrome of its own; it just centres itself in whatever height that box has. */
+.pd-body.pd-body-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+.desc-empty-modal { padding: 0.6rem 0; }
+
+/* Profile panel — a short bordered strip: the panel is a stack of rows, not a
+   full-height card, so a tall empty box would outweigh everything under it. */
+.desc-empty-panel {
+    margin: 0.7rem 0;
+    padding: 1.1rem 1rem;
+    gap: 0.4rem;
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: var(--radius-md, 12px);
+    background: rgba(255, 255, 255, 0.02);
+}
+.desc-empty-panel .de-mark { width: 34px; height: 34px; border-radius: 10px; }
 
 /* ===== Description reader (Expand) =====
    A dedicated, larger overlay for reading a long write-up comfortably — the
