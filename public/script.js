@@ -3411,10 +3411,42 @@ const CARD_STAGGER_STEP = 0.035; // seconds between neighbours
 const CARD_STAGGER_MAX = 11;     // …after which they all share the last delay
 const CARD_STAGGER_MS = 420;
 
+// How many cards take part. Capped independently of firstScreenCardCount(),
+// which is sized for photo warming and reaches 20+ on a wide laptop: past a
+// dozen the stagger is no longer a sequence anyone can follow, just more
+// elements moving at once. A project card is twice the size of a student card,
+// so a screen holds fewer of them — and firstScreenCardCount reads the
+// YEARBOOK's columns, which is why that one is a flat number.
+const yearbookStaggerLimit = () => Math.min(firstScreenCardCount(), 12);
+const PROJECT_STAGGER_LIMIT = 6;
+
 function staggerCardIn(card, i, limit) {
   if (i >= limit) return;
   card.style.animation = `cardIn ${CARD_STAGGER_MS}ms cubic-bezier(0.22, 1, 0.36, 1) both`;
   card.style.animationDelay = `${Math.min(i, CARD_STAGGER_MAX) * CARD_STAGGER_STEP}s`;
+}
+
+// The same entrance, on cards that are already there — opening the tab is meant
+// to deal the grid out every time, not only the first time (owner's call). The
+// DOM is deliberately NOT rebuilt for it: the grid keeps its nodes, its decoded
+// photos and its scroll position, and only the animation is replayed. That is
+// the whole difference between this and what the entrance used to do, which was
+// to throw 29 cards away and build 29 new ones on every visit.
+//
+// Only ever from a FRESH entry into the tab. A Back/Forward replay (returning
+// from a card or a profile) must still land on the grid exactly as it was left —
+// re-dealing it there is what made closing a card look like a page reload.
+function replayCardStagger(gridId, sel, limit) {
+  const grid = document.getElementById(gridId);
+  if (!grid || _reduceMotion.matches || !_gridsRevealed) return;
+  const cards = Array.from(grid.querySelectorAll(`:scope > ${sel}`)).slice(0, limit);
+  if (!cards.length) return;
+  // Clear first (each card was pinned with `animation: none` when its last
+  // entrance ended), then ONE reflow for the whole grid, then re-arm. Reading
+  // layout per card instead would be a forced synchronous layout per card.
+  cards.forEach((c) => { c.style.animation = "none"; });
+  void grid.offsetWidth;
+  cards.forEach((c, i) => staggerCardIn(c, i, limit));
 }
 
 const clearModeView = (n) =>
@@ -3578,14 +3610,12 @@ function renderYearbook(list = campusStudents(), animate = true) {
   }
   noResults.style.display = "none";
 
-  // Cards animate in when the content itself is new — the first reveal, a
-  // filter or search change, a campus switch. NOT on a tab switch: arriving at
-  // the yearbook is the section's animation to play (see playSectionTransition),
-  // and restaging the whole grid on top of it was both the flicker and the lag.
-  // Capped independently of firstScreenCardCount(), which is sized for photo
-  // warming and reaches 20+ on a wide laptop: past a dozen the stagger is no
-  // longer a sequence anyone can follow, just more elements moving at once.
-  const staggerLimit = animate ? Math.min(firstScreenCardCount(), 12) : 0;
+  // Cards animate in when this render is building them: the first reveal, a
+  // filter or search change, a campus switch. Arriving at the tab with the same
+  // cards already in place does NOT come through here — the DOM is kept and the
+  // entrance is replayed on the existing nodes (replayCardStagger, from
+  // switchMode). Skipped entirely on a Back/Forward replay.
+  const staggerLimit = animate ? yearbookStaggerLimit() : 0;
 
   list.forEach((student, i) => {
     const card = document.createElement("div");
@@ -5036,11 +5066,9 @@ function renderProjects(animate = true) {
   grid.innerHTML = "";
   grid.__lastHtml = null; // the cards are built node by node — drop the loading/empty marker
 
-  // Same rule as the yearbook: new content animates, a tab switch doesn't (the
-  // section's own transition covers that). A project card is twice the size of
-  // a student card, so a screen holds fewer — but firstScreenCardCount reads
-  // the yearbook's columns, and 9 projects were staggering up to 0.9s deep.
-  const staggerLimit = animate ? 6 : 0;
+  // Same rule as the yearbook: this render animates the cards it builds, and a
+  // tab entry onto an unchanged grid replays it on the nodes already there.
+  const staggerLimit = animate ? PROJECT_STAGGER_LIMIT : 0;
 
   filtered.forEach((project, idx) => {
     // Per-project key so "All" view colours each card by its own category. The
@@ -7245,6 +7273,11 @@ function switchMode(mode, fromHistory = false) {
     if (!(fromHistory && _yGrid && _yGrid.dataset.dbv === String(_dbVersion))) {
       applyFilters(!fromHistory);
     }
+    // Opening the tab deals the cards out again. applyFilters above only
+    // animates the ones it BUILDS, and coming back to a grid that hasn't
+    // changed keeps its DOM (which is the point — the photos stay decoded), so
+    // without this the entrance played once per session and never again.
+    if (!fromHistory) replayCardStagger("studentsGrid", ".student-card", yearbookStaggerLimit());
   } else if (mode === "projects") {
     sections.projects.style.display = "block";
     renderCampusTabs();
@@ -7266,6 +7299,9 @@ function switchMode(mode, fromHistory = false) {
       // → no animation, so it doesn't look like you're "entering" again.
       renderProjects(!fromHistory);
     }
+    // Same as the yearbook: the tab opening is itself worth an entrance, even
+    // when the cards under it are the ones that were already there.
+    if (!fromHistory) replayCardStagger("projectsGrid", ".project-card", PROJECT_STAGGER_LIMIT);
     updateDocumentTitle();
   } else if (mode === "submit" && sections.submit) {
     sections.submit.style.display = "block";
