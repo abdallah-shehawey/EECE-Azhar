@@ -122,13 +122,6 @@ body {
     transition: opacity 0.16s ease;
 }
 
-/* Kill stagger animation on coming-soon rings — saves GPU */
-.project-coming-soon .cs-pulse-ring {
-    animation: none !important;
-    opacity: 0.12;
-}
-
-
 
 /* ── 5. Disable hover transforms on touch devices (causes repaints on tap) ── */
 

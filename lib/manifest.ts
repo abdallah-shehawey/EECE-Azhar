@@ -87,7 +87,7 @@ export interface ProjectCard {
   memberUids: Record<string, true>;
   // Full write-up (markdown), same text the detail modal shows. Carried on
   // the card itself — not just fetched when a project is opened — so the
-  // grid renders it on first paint instead of showing "Coming Soon" until
+  // grid renders it on first paint instead of showing an empty card body until
   // someone opens the card once (which only ever primed one in-memory
   // object, not the shard everyone else's first load reads).
   description?: string;

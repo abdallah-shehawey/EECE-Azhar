@@ -4552,16 +4552,6 @@ function renderProjects(animate = true) {
             <div class="project-card-icon cat-${catKey}">${iconSvg}</div>
         `;
 
-    // ── Coming Soon Body ──
-    const comingSoonEl = document.createElement("div");
-    comingSoonEl.className = "project-coming-soon";
-    comingSoonEl.innerHTML = `
-            <div class="cs-pulse-ring"></div>
-            <span class="cs-clock">${uiIcon("clock", { size: 28 })}</span>
-            <span class="cs-text">Coming Soon</span>
-            <span class="cs-sub">Details will be announced shortly</span>
-        `;
-
     // ── Team Section ──
     const teamSection = document.createElement("div");
     teamSection.className = "project-team";
@@ -4715,8 +4705,9 @@ function renderProjects(animate = true) {
     }
     if (tracksEl) card.appendChild(tracksEl);
     if (descEl) card.appendChild(descEl);
-    // Only show "Coming Soon" if the project has no description yet
-    if (!project.description) card.appendChild(comingSoonEl);
+    // No description → nothing goes here. The card keeps its height (see the
+    // min-height on .project-card) and reads as a plain solid card rather than
+    // advertising a placeholder.
     card.appendChild(teamSection);
 
     // ── Book badge (appears only when published) ──

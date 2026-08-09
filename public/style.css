@@ -2179,7 +2179,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     /* A project card is a title, an abstract and a team list — it reads well at
        roughly 420–560px. Two fixed columns ignored the screen: on a 1700px
        laptop every card came out 786px wide, which is ~110 characters per line
-       of abstract and a "Coming Soon" placeholder the width of a paragraph.
+       of abstract.
        Let the column count follow the width instead — three on a laptop, two on
        a small one, one on a phone (the ≤768px rule below). The min() keeps a
        track from ever outgrowing a narrow container and forcing a sideways
@@ -2206,8 +2206,9 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     animation: fadeInUp 0.55s ease-out backwards;
     content-visibility: auto;
     contain-intrinsic-size: 0 420px;
-    /* All cards share the same minimum height so "Coming Soon" cards
-       match the size of cards that already have a description. */
+    /* All cards share the same minimum height so a project with no description
+       yet renders as a plain solid card the size of its neighbours instead of
+       collapsing to a short stub. */
     min-height: 420px;
 }
 /* Returning from a member card → render the grid with no entrance animation. */
@@ -3648,80 +3649,6 @@ body.reader-open .proj-detail-overlay {
     }
 }
 
-/* ===== Coming Soon Block ===== */
-.project-coming-soon {
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    padding: 28px 20px;
-    /* Same growth rule as .project-desc: cards stretch to the tallest one in
-       their row and .project-team is pinned to the bottom, so a placeholder
-       that kept its own content height left a 150–190px hole between itself
-       and the team. Fill the row's spare height instead. */
-    flex: 1 1 auto;
-    background: rgba(255, 255, 255, 0.025);
-    border: 1px dashed rgba(255, 255, 255, 0.1);
-    border-radius: 16px;
-    overflow: hidden;
-    text-align: center;
-}
-
-/* Pulsing background ring */
-.cs-pulse-ring {
-    position: absolute;
-    width: 140px;
-    height: 140px;
-    border-radius: 50%;
-    border: 1px solid rgba(34, 211, 238, 0.15);
-    animation: csPulse 2.4s ease-in-out infinite;
-    pointer-events: none;
-}
-
-@keyframes csPulse {
-    0%, 100% { transform: scale(0.85); opacity: 0.4; }
-    50%       { transform: scale(1.1);  opacity: 0.08; }
-}
-
-.cs-clock {
-    font-size: 28px;
-    animation: csTick 2s steps(1) infinite;
-    position: relative;
-    z-index: 1;
-}
-
-@keyframes csTick {
-    0%   { content: ''; filter: none; }
-    50%  { opacity: 0.6; }
-    100% { opacity: 1; }
-}
-
-.cs-text {
-    font-family: var(--font-primary);
-    font-size: 18px;
-    font-weight: 800;
-    background: linear-gradient(135deg, #a5f3fc, #93c5fd);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    letter-spacing: 1px;
-    position: relative;
-    z-index: 1;
-}
-
-
-
-.cs-sub {
-    font-family: var(--font-secondary);
-    font-size: 12px;
-    color: var(--text-muted);
-    font-weight: 400;
-    position: relative;
-    z-index: 1;
-}
-
 .member-avatar-sm {
     width: 24px;
     height: 24px;
@@ -4352,7 +4279,6 @@ body.reader-open .proj-detail-overlay {
     .skeleton-text,
     .skeleton-text-sub,
     .skeleton-social { animation: none !important; opacity: 0.4; }
-    .cs-pulse-ring { animation: none !important; }
 }
 
 /* ===== Number Flip Animation ===== */
@@ -7956,7 +7882,6 @@ button.fp-edit {
 .gate-icon,
 .drop-icon,
 .fp-proj-empty-icon,
-.cs-clock,
 .gp-mode-icon {
     color: var(--accent);
     line-height: 1;
