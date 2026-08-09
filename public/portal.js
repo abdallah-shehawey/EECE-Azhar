@@ -475,32 +475,127 @@ function deptShort(id) {
 }
 
 /*
- * Optimistic auth paint. Firebase restoring the session is async, so on a refresh
- * the header would briefly show a skeleton before the avatar reappears. We cached
- * the last-known sign-in state (eece-auth-hint); paint it immediately so a
- * returning user sees their avatar instantly. onAuthStateChanged still runs and
- * corrects this if the cached guess is wrong (rare — only after a real sign-out
- * elsewhere). We do NOT mark body.auth-ready here, so a wrong guess still gets
- * reconciled the moment Firebase resolves.
+ * ── The account control ──
+ *
+ * The navbar shows the same thing to everyone: an avatar and a chevron. What
+ * changes with the session is the DROPDOWN — #userMenu[data-auth] switches it
+ * between "pending", "out" (one Sign-in item) and "in" (name + Gmail + photo,
+ * then that account's options). Keeping the bar itself constant is what removed
+ * the refresh flicker: it used to paint a "Sign in" button, then replace it with
+ * a differently-sized name chip once Firebase answered.
+ */
+
+/**
+ * Show either the photo or the generic person glyph in one of the avatar
+ * circles. Both nodes stay in the DOM and we only toggle which is visible, so
+ * the circle never collapses while an image loads — and a photo that fails
+ * (Google's CDN 403s on some accounts) falls back to the glyph rather than
+ * leaving a broken image in the navbar.
+ */
+function paintAvatar(imgId, fallbackId, url) {
+  const img = $(imgId), fallback = $(fallbackId);
+  if (!img || !fallback) return;
+  if (url) {
+    img.onerror = () => { img.hidden = true; fallback.hidden = false; };
+    if (img.getAttribute("src") !== url) img.setAttribute("src", url); // don't re-fetch on every repaint
+    img.hidden = false;
+    fallback.hidden = true;
+  } else {
+    img.removeAttribute("src");   // not src="" — that re-requests the page itself
+    img.hidden = true;
+    fallback.hidden = false;
+  }
+}
+
+/** Paint an identity into the chip and the dropdown's header. */
+function paintAccount({ name = "", email = "", photo = "" } = {}) {
+  paintAvatar("userAvatar", "userAvatarFallback", photo);
+  paintAvatar("menuAccountAvatar", "menuAccountFallback", photo);
+  setText("menuAccountName", name || "Account");
+  setText("menuAccountEmail", email || "");
+  const chip = $("userChip");
+  if (chip) chip.setAttribute("aria-label", name ? `Account: ${name}` : "Account");
+}
+
+/** Switch the dropdown between "pending" / "out" / "in" (see style.css). */
+function setAuthMenuState(state) {
+  const menu = $("userMenu");
+  if (menu) menu.dataset.auth = state;
+}
+
+/**
+ * The one entry that changes wording with the account: "My profile" when this
+ * user already has a card, "Create profile" when they don't — icon to match (a
+ * plain person vs a person-with-plus). The hint caches the answer so a
+ * returning member doesn't watch the item rename itself a moment after the
+ * menu paints.
+ */
+function paintProfileEntry(hasProfile) {
+  const label = document.querySelector("#menuSubmitBtn span");
+  if (label) label.textContent = hasProfile ? "My profile" : "Create profile";
+  const icon = $("menuSubmitIcon");
+  if (icon) {
+    icon.innerHTML = hasProfile
+      ? `<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`
+      : `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>`;
+  }
+}
+
+/*
+ * Optimistic paint. Firebase restores the session asynchronously, so we cache
+ * the last resolved state (eece-auth-hint) and paint the menu from it before
+ * Firebase has said anything. onAuthStateChanged corrects a wrong guess when it
+ * lands — it can only be wrong if the session ended in another tab.
  */
 (function paintAuthHint() {
   let hint = null;
   try { hint = JSON.parse(localStorage.getItem("eece-auth-hint") || "null"); } catch (_) {}
-  if (!hint || !hint.signedIn) return;
   const apply = () => {
-    const loginBtn = $("loginBtn");
-    const userMenu = $("userMenu");
-    if (!userMenu) return;
-    if (loginBtn) loginBtn.style.display = "none";
-    userMenu.style.display = "flex";
-    const av = $("userAvatar"), nm = $("userName");
-    if (av && hint.photo) { av.src = hint.photo; av.style.display = ""; }
-    if (nm && hint.name) nm.textContent = hint.name;
-    document.body.classList.add("auth-ready", "is-authed");
+    if (hint && hint.signedIn) {
+      paintAccount(hint);
+      paintProfileEntry(!!hint.hasProfile);
+      setAuthMenuState("in");
+      document.body.classList.add("auth-ready", "is-authed");
+    } else {
+      // No hint means the last RESOLVED state was signed out (it's written on
+      // every sign-in and deleted on sign-out), so offer sign-in straight away
+      // instead of spinning. body.auth-ready deliberately stays off until
+      // Firebase confirms: it also reveals the home page's signed-out line,
+      // which must not flash at someone who turns out to be signed in.
+      setAuthMenuState("out");
+    }
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply, { once: true });
   else apply();
 })();
+
+/*
+ * Menu actions pressed while the session is still resolving.
+ *
+ * The optimistic paint means someone can open the menu and hit "My profile"
+ * before Firebase has answered — at which point currentUser is still null and
+ * myProfile unknown, so acting immediately would drop a registered member into
+ * a blank create form. Queue the action instead, mark the menu busy (a spinner
+ * row appears and the options grey out), and run it once the account is fully
+ * resolved — that's after the profile lookup, not just the first auth callback.
+ */
+const __authWaiters = [];
+let __accountResolved = false;
+function whenAccountResolved(fn) {
+  if (__accountResolved) { fn(); return; }
+  __authWaiters.push(fn);
+  const menu = $("userMenu");
+  if (menu) menu.dataset.busy = "1";
+}
+function flushAccountWaiters() {
+  __accountResolved = true;
+  const menu = $("userMenu");
+  if (menu) delete menu.dataset.busy;
+  while (__authWaiters.length) {
+    const fn = __authWaiters.shift();
+    try { fn(); } catch (e) { console.error("Queued account action failed:", e); }
+  }
+}
 
 /**
  * Populate a <select> with options + an "Other…" entry that reveals a free-text
@@ -1059,6 +1154,12 @@ function logout() {
   signOut(auth).catch((e) => console.error("Sign-out failed:", e));
 }
 
+/* The home page's signed-out line has a "Sign in" of its own. It's the same
+ * control, not a second code path — script.js's data-action="signin" calls
+ * this. Queued like the menu's item, so it can't start a second sign-in for
+ * someone whose session simply hadn't landed yet. */
+window.startSignIn = () => whenAccountResolved(() => { if (!currentUser) login(); });
+
 /* — Account dropdown menu — */
 function openUserMenu() {
   const chip = $("userChip");
@@ -1095,6 +1196,9 @@ function toggleUserMenu() {
 
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
+  // Anything the account menu was asked to do waits until this run finishes —
+  // the profile lookup below is what decides "My profile" vs "Create profile".
+  __accountResolved = false;
   isAdmin = !!user && user.email === ADMIN_EMAIL;
   window.__isAdmin = isAdmin; // so script.js can render admin-only controls
   window.__myUid = user ? user.uid : null; // so script.js can show the owner's Edit on the full profile
@@ -1228,7 +1332,10 @@ onAuthStateChanged(auth, async (user) => {
     // freshly stamped ownerUid is already in /students for the server to see.
     ensureProjectMembership(user);
   }
-  updateAuthUI();
+  updateAuthUI({ profileKnown: true });
+  // Everything the menu's actions depend on (currentUser, isAdmin, myProfile)
+  // is now known — run whatever was pressed while it wasn't.
+  flushAccountWaiters();
   // Signing in should NOT yank the user onto their profile — just sign in and
   // leave them where they are. Only refresh the submit page's form if they're
   // actually sitting on it; opening "My profile" is an explicit action.
@@ -1686,50 +1793,55 @@ function showExistingPhoto(photoName) {
 }
 
 /** Reflect auth state everywhere: header menu, admin items, gates. */
-function updateAuthUI() {
-  const loginBtn = $("loginBtn");
-  const userMenu = $("userMenu");
+function updateAuthUI({ profileKnown = false } = {}) {
   const adminItem = $("menuAdminBtn");
 
-  // Cache the resolved sign-in state so the NEXT page load can paint the right
-  // header instantly (optimistic UI) instead of flashing a skeleton while
-  // Firebase restores the session. Cleared on sign-out below.
-  try {
-    if (currentUser) {
-      localStorage.setItem("eece-auth-hint", JSON.stringify({
-        signedIn: true,
-        photo: currentUser.photoURL || "",
-        name: currentUser.displayName || currentUser.email || "Account",
-      }));
-    } else {
-      localStorage.removeItem("eece-auth-hint");
-    }
-  } catch (_) {}
-
-  if (currentUser) {
-    if (loginBtn) loginBtn.style.display = "none";
-    if (userMenu) {
-      userMenu.style.display = "flex";
-      const av = $("userAvatar");
-      const nm = $("userName");
-      if (av) {
-        if (currentUser.photoURL) {
-          av.src = currentUser.photoURL;
-          av.style.display = "";
-        } else {
-          av.style.display = "none";
-        }
+  /* init() calls this once at page load, BEFORE Firebase has said anything —
+   * and at that point currentUser is null because the answer is unknown, not
+   * because nobody is signed in. Everything that treats null as "signed out"
+   * therefore waits for __authResolved.
+   *
+   * This is what was really behind the flicker. The startup call used to clear
+   * eece-auth-hint on every single load, so the optimistic paint had nothing
+   * left to read on the NEXT one and the header genuinely did paint signed-out
+   * first, then swap — the cache was being deleted by the very function that
+   * fills it. */
+  if (__authResolved) {
+    // Cache the resolved state so the next load can paint the right menu
+    // immediately instead of guessing. Cleared on sign-out.
+    try {
+      if (currentUser) {
+        localStorage.setItem("eece-auth-hint", JSON.stringify({
+          signedIn: true,
+          photo: currentUser.photoURL || "",
+          name: currentUser.displayName || currentUser.email || "Account",
+          email: currentUser.email || "",
+          hasProfile: !!myProfile,
+        }));
+      } else {
+        localStorage.removeItem("eece-auth-hint");
       }
-      if (nm) nm.textContent = currentUser.displayName || currentUser.email || "Account";
-    }
-  } else {
-    if (loginBtn) loginBtn.style.display = "";
-    if (userMenu) userMenu.style.display = "none";
-    closeUserMenu();
-    // If a signed-out user was sitting on a portal page, send them home.
-    if (typeof window.switchMode === "function" &&
-        (document.body.dataset.mode === "submit" || document.body.dataset.mode === "admin")) {
-      window.switchMode("home");
+    } catch (_) {}
+
+    if (currentUser) {
+      paintAccount({
+        name: currentUser.displayName || currentUser.email || "Account",
+        email: currentUser.email || "",
+        photo: currentUser.photoURL || "",
+      });
+      setAuthMenuState("in");
+    } else {
+      // The chip itself stays exactly where it is — only the menu's contents
+      // change. An open menu is left open on purpose: when a stale hint gets
+      // corrected under the user's cursor, swapping the contents in place beats
+      // the menu vanishing. A deliberate sign-out closes it from its own handler.
+      paintAccount({});
+      setAuthMenuState("out");
+      // If a signed-out user was sitting on a portal page, send them home.
+      if (typeof window.switchMode === "function" &&
+          (document.body.dataset.mode === "submit" || document.body.dataset.mode === "admin")) {
+        window.switchMode("home");
+      }
     }
   }
 
@@ -1745,22 +1857,20 @@ function updateAuthUI() {
   if (menuAdminEditProj) menuAdminEditProj.style.display = isAdmin ? "" : "none";
 
   // Dropdown profile item: "Create profile" (no profile yet) → "My profile".
-  const menuSubmitLabel = document.querySelector("#menuSubmitBtn span");
-  if (menuSubmitLabel) menuSubmitLabel.textContent = myProfile ? "My profile" : "Create profile";
-  // Match the icon to the action: a plain person icon for "My profile" (it just
-  // opens the existing profile), a person-with-plus for "Create profile".
-  const menuSubmitIcon = $("menuSubmitIcon");
-  if (menuSubmitIcon) {
-    menuSubmitIcon.innerHTML = myProfile
-      ? `<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`
-      : `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>`;
-  }
+  // Only once the profile lookup has actually run — the early call below fires
+  // before it, and repainting from a not-yet-loaded myProfile would rename the
+  // item to "Create profile" under a member who has had a card for months.
+  if (profileKnown) paintProfileEntry(!!myProfile);
 
-  // Home CTA mirrors the same wording.
+  // Home CTA mirrors the same wording — and, for the same reason, only once the
+  // lookup has run. ("Create your profile" is also the markup's default, so
+  // skipping the early call leaves it reading exactly as it already does.)
   const homeCta = $("homeProfileCta");
-  if (homeCta) homeCta.textContent = currentUser
-    ? (myProfile ? "My profile" : "Create your profile")
-    : "Create your profile";
+  if (homeCta && (profileKnown || !currentUser)) {
+    homeCta.textContent = currentUser
+      ? (myProfile ? "My profile" : "Create your profile")
+      : "Create your profile";
+  }
 
   // Submit section: gate vs form
   const submitGate = $("submitLoginGate");
@@ -5120,13 +5230,29 @@ window.fetchProjectAudit = fetchProjectAudit;
    § 5 — WIRE UP
 ════════════════════════════════════════════ */
 function init() {
-  // Sign-in buttons (header + both page gates)
-  ["loginBtn", "gateLoginBtn", "adminGateLoginBtn"].forEach((id) => {
+  // Sign-in buttons on the two page gates — those only render once auth has
+  // resolved, so they can call login() directly.
+  ["gateLoginBtn", "adminGateLoginBtn"].forEach((id) => {
     const el = $(id);
     if (el) el.addEventListener("click", login);
   });
+  // The account menu's own Sign-in item can be pressed on an optimistic guess,
+  // so it goes through the queue: if the session turns out to be alive after
+  // all, the menu has already swapped to that account and there is nothing to do.
+  const menuSignInBtn = $("menuSignInBtn");
+  if (menuSignInBtn) {
+    menuSignInBtn.addEventListener("click", () => {
+      whenAccountResolved(() => {
+        if (currentUser) return;
+        closeUserMenu();
+        login();
+      });
+    });
+  }
   const logoutBtn = $("logoutBtn");
-  if (logoutBtn) logoutBtn.addEventListener("click", () => { closeUserMenu(); logout(); });
+  if (logoutBtn) logoutBtn.addEventListener("click", () => {
+    whenAccountResolved(() => { closeUserMenu(); logout(); });
+  });
 
   // Account dropdown: chip toggles it; clicking outside / Esc closes it.
   const chip = $("userChip");
@@ -5175,13 +5301,17 @@ function init() {
   window.requireSignInForProfile = () => {
     if (typeof window.switchMode === "function") window.switchMode("submit");
   };
+  // "My profile" can be pressed on the optimistic paint, before Firebase has
+  // confirmed the session and before the profile lookup has run — acting then
+  // would drop a registered member into a blank create form. The queue holds it
+  // for the fraction of a second that takes.
   const menuSubmit = $("menuSubmitBtn");
-  if (menuSubmit) menuSubmit.addEventListener("click", openProfileEntry);
+  if (menuSubmit) menuSubmit.addEventListener("click", () => whenAccountResolved(openProfileEntry));
   const homeCtaBtn = $("homeProfileCta");
-  if (homeCtaBtn) homeCtaBtn.addEventListener("click", () => {
+  if (homeCtaBtn) homeCtaBtn.addEventListener("click", () => whenAccountResolved(() => {
     if (!currentUser) { if (typeof window.switchMode === "function") window.switchMode("submit"); return; }
     openProfileEntry();
-  });
+  }));
 
   // Hide the edit form + leave submit mode (used when Back returns to the
   // profile from /profile/edit). editMode is reset so a later view re-renders.

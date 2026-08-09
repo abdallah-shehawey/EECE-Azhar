@@ -1874,8 +1874,8 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
         padding: 2px 6px;
     }
 
-    /* The bar has a brand, a Sign-in button and a hamburger to fit in 320px.
-       The button and the hamburger are tap targets and don't shrink, so the
+    /* The bar has a brand, the account chip and a hamburger to fit in 320px.
+       The chip and the hamburger are tap targets and don't shrink, so the
        brand gives up the room. The two crests are decorative (aria-hidden), and
        keeping both cost more width than the site's own name — which was
        truncating to "Azhar E…". One crest, whole name. */
@@ -1883,7 +1883,6 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     .brand-logo { width: 27px; height: 27px; }
     .brand-logos .brand-logo + .brand-logo { display: none; }
     .brand-title { font-size: 14px; }
-    .auth-btn { font-size: 0.74rem; padding: 0.36rem 0.6rem; }
 }
 
 /* ===== Projects Section ===== */
@@ -4231,12 +4230,10 @@ body.reader-open .proj-detail-overlay {
     .nav-toggle { display: flex; }
     .nav-submit-btn { display: none; }      /* Join Us moves into the drawer */
 
-    /* Signed-in chip collapses to just the avatar on phones (name + chevron
-       hidden) so the navbar doesn't get crowded next to the hamburger. */
-    .user-name { display: none; }
-    .user-chip .chevron { display: none; }
-    .user-chip { padding: 3px; gap: 0; border-radius: 50%; }
-    .user-avatar { margin: 0; }
+    /* Tighten the account chip next to the hamburger. The chevron stays — it
+       is what tells you the avatar opens a menu rather than a profile page. */
+    .user-chip { padding: 3px 4px 3px 3px; gap: 0.15rem; }
+    .user-avatar-wrap { width: 26px; height: 26px; }
 
     .navbar-links {
         position: absolute;
@@ -4600,60 +4597,17 @@ body.reader-open .proj-detail-overlay {
 #projectEditor .hidden { display: none !important; }   /* editor is appended to <body>, outside #mode-admin */
 .hidden-file { display: none; }
 
-/* ── Header auth area ── */
+/* ── Header auth area ──
+   ONE control for everybody: an avatar + a chevron. Signed out it's a generic
+   person glyph, signed in it's the Google photo — same size, same position,
+   same border either way.
+
+   That sameness is the point. The bar used to render a "Sign in" button and
+   then replace it with a name + avatar of a completely different width once
+   Firebase restored the session, half a second into the page — so every
+   refresh looked like the site had lagged and logged the user out. Nothing on
+   the bar depends on the session now; only what's INSIDE the dropdown does. */
 .auth-area { display: flex; align-items: center; }
-
-/* ── Auth hydration guard ──
-   Firebase restores the session asynchronously. Until that first auth callback
-   fires (body.auth-ready), we hide BOTH the Sign-in button and the account menu
-   so a logged-in user never sees a "Sign in" flash that then swaps to their
-   avatar on refresh. A slim skeleton chip holds the space to avoid layout shift. */
-body:not(.auth-ready) .auth-area #loginBtn,
-body:not(.auth-ready) .auth-area #userMenu { display: none !important; }
-.auth-skeleton {
-    width: 92px; height: 34px; border-radius: 99px;
-    background: linear-gradient(100deg, rgba(255,255,255,0.05) 30%, rgba(255,255,255,0.12) 50%, rgba(255,255,255,0.05) 70%);
-    background-size: 200% 100%;
-    animation: authSkeleton 1.1s ease-in-out infinite;
-}
-body.auth-ready .auth-skeleton { display: none; }
-@keyframes authSkeleton { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .auth-skeleton { animation: none; } }
-
-.auth-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-    background: rgba(34, 211, 238, 0.16);
-    border: 1px solid var(--border-accent);
-    border-radius: 99px;
-    color: var(--text-primary);
-    font-family: inherit;
-    font-size: 0.82rem;
-    font-weight: 600;
-    padding: 0.4rem 0.9rem;
-    cursor: pointer;
-    transition: background 0.2s, box-shadow 0.2s, transform 0.15s;
-    /* The navbar is a flex row on phones, so this button gets squeezed between
-       the brand and the hamburger — and "Sign in" broke across two lines,
-       which stretched the whole bar. It is two words; it stays two words on
-       one line, and the bar gives up width elsewhere instead. */
-    white-space: nowrap;
-    flex-shrink: 0;
-}
-.auth-btn:hover {
-    background: rgba(34, 211, 238, 0.3);
-    box-shadow: 0 0 14px var(--accent-glow);
-    transform: translateY(-1px);
-}
-.auth-logout {
-    background: rgba(239, 68, 68, 0.12);
-    border-color: rgba(239, 68, 68, 0.4);
-    color: #fca5a5;
-    padding: 0.3rem 0.7rem;
-    font-size: 0.74rem;
-}
-.auth-logout:hover { background: rgba(239, 68, 68, 0.22); box-shadow: 0 0 12px rgba(239, 68, 68, 0.25); }
 .g-icon { flex-shrink: 0; }
 
 /* ── Account dropdown menu ── */
@@ -4662,13 +4616,14 @@ body.auth-ready .auth-skeleton { display: none; }
 .user-chip {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.3rem;
     background: rgba(255, 255, 255, 0.05);
     border: 1px solid var(--border-glass);
     border-radius: 99px;
-    padding: 0.25rem 0.55rem 0.25rem 0.25rem;
+    padding: 0.25rem 0.5rem 0.25rem 0.25rem;
     cursor: pointer;
     font-family: inherit;
+    flex-shrink: 0;
     transition: background 0.2s, box-shadow 0.2s;
 }
 .user-chip:hover { background: rgba(34, 211, 238, 0.18); box-shadow: 0 0 12px var(--accent-glow); }
@@ -4679,21 +4634,29 @@ body.auth-ready .auth-skeleton { display: none; }
 }
 .user-chip[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 
-.user-avatar {
+/* The circle holds either the photo or the fallback glyph, so the chip keeps
+   its exact size while the photo loads (or fails — Google's CDN 403s often
+   enough that portal.js swaps back to the glyph on error). */
+.user-avatar-wrap {
+    position: relative;
     width: 28px; height: 28px;
     border-radius: 50%;
-    object-fit: cover;
-    border: 1px solid var(--border-accent);
-}
-.user-name {
-    font-size: 0.8rem;
-    font-weight: 600;
-    color: var(--text-primary);
-    max-width: 120px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    background: rgba(34, 211, 238, 0.14);
+    border: 1px solid var(--border-accent);
+    color: var(--accent-light);
 }
+.user-avatar {
+    width: 100%; height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+}
+.user-avatar[hidden], .user-avatar-fallback[hidden] { display: none; }
 
 .user-dropdown {
     position: absolute;
@@ -4714,6 +4677,95 @@ body.auth-ready .auth-skeleton { display: none; }
     transition: opacity 0.18s ease, transform 0.18s ease, visibility 0.18s;
 }
 .user-dropdown.open { opacity: 1; visibility: visible; transform: translateY(0); }
+
+/* ── Dropdown states ──
+   #userMenu[data-auth] is the single switch for what the menu offers:
+     pending — the very first paint, before portal.js has even read the cached
+               hint (in practice a few milliseconds);
+     out     — nobody signed in: one "Sign in with Google" item;
+     in      — the account header + that account's options.
+   portal.js guesses "in"/"out" from the cached hint on load and corrects it
+   when Firebase answers, so the menu is right immediately in the normal case
+   and self-heals in the rare one. data-busy is layered on top: it's set when
+   an item is pressed before the session has actually resolved. */
+/* The sign-in item is selected through #userMenu so it outranks .menu-item's
+   own display:flex further down — same specificity would lose on source order. */
+.menu-account, .menu-authed, .menu-pending { display: none; }
+#userMenu .menu-item-signin { display: none; }
+#userMenu[data-auth="in"] .menu-account { display: flex; }
+#userMenu[data-auth="in"] .menu-authed { display: block; }
+#userMenu[data-auth="out"] .menu-item-signin { display: flex; }
+#userMenu[data-auth="pending"] .menu-pending,
+#userMenu[data-busy="1"] .menu-pending { display: flex; }
+/* While an action waits on the session, the options stay visible but inert —
+   removing them would make the menu jump under the pointer. */
+#userMenu[data-busy="1"] .menu-authed { opacity: 0.45; pointer-events: none; }
+
+/* Who you are — name, Gmail and photo, at the top of the menu. */
+.menu-account {
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.6rem 0.6rem 0.7rem;
+    margin-bottom: 0.35rem;
+    border-bottom: 1px solid var(--border-glass);
+}
+.menu-account-avatar {
+    position: relative;
+    width: 38px; height: 38px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+    background: rgba(34, 211, 238, 0.14);
+    border: 1px solid var(--border-accent);
+    color: var(--accent-light);
+}
+.menu-account-avatar img {
+    width: 100%; height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+}
+.menu-account-avatar img[hidden], .menu-account-avatar svg[hidden] { display: none; }
+/* min-width:0 so a long Gmail address ellipsises instead of widening the menu. */
+.menu-account-id { display: flex; flex-direction: column; min-width: 0; }
+.menu-account-name {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.menu-account-email {
+    font-size: 0.74rem;
+    color: var(--text-muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.menu-account-email:empty { display: none; }
+
+/* "Restoring your session…" */
+.menu-pending {
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.6rem 0.7rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+}
+.menu-spinner {
+    width: 14px; height: 14px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    border: 2px solid rgba(34, 211, 238, 0.25);
+    border-top-color: var(--accent);
+    animation: menuSpin 0.7s linear infinite;
+}
+@keyframes menuSpin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .menu-spinner { animation: none; } }
 
 .menu-item {
     display: flex;
@@ -6032,8 +6084,7 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 
 @media (max-width: 600px) {
     .glass-panel { padding: 1.4rem 1.1rem; border-radius: var(--radius-lg); }
-    .user-name { max-width: 80px; }
-    .user-dropdown { min-width: 200px; max-width: calc(100vw - 1.5rem); }
+    .user-dropdown { min-width: 210px; max-width: calc(100vw - 1.5rem); }
 }
 
 /* ════════════════════════════════════════════

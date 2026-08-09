@@ -6499,9 +6499,9 @@ const CLICK_ACTIONS = {
   "portal-back": () => goBackFromPortal(),
   contact: () => openContactModal(),
   share: () => shareSite(),
-  // The real sign-in button lives in the navbar; the home-page prompt is a
-  // second entry point to the same control rather than a second code path.
-  signin: () => document.getElementById("loginBtn")?.click(),
+  // Sign-in itself lives in portal.js (the account menu's item calls the same
+  // helper); the home-page prompt is a second entry point, not a second path.
+  signin: () => window.startSignIn?.(),
   // Home's track breakdowns: reveal the tail, or fold it back.
   "tracks-more": (el) => {
     const grid = document.getElementById(el.dataset.grid || "");
