@@ -47,14 +47,20 @@ const somebodyElses = (id: string) => ({
 });
 
 let puts: string[] = [];
+/** Metadata rewrites: {identifier, patch} per POST to the metadata API. */
+let patches: { id: string; patch: { op: string; path: string; value: unknown }[] }[] = [];
 
 /** Serves `items` to the metadata API and accepts every PUT, recording where
  *  it went. `putStatus` overrides the upload response for the refusal tests. */
 function mockIa(items: Record<string, unknown>, putStatus: { status: number; body: string } | null = null) {
-  vi.stubGlobal("fetch", async (input: string, init?: { method?: string }) => {
+  vi.stubGlobal("fetch", async (input: string, init?: { method?: string; body?: URLSearchParams }) => {
     const url = String(input);
     if (url.startsWith("https://archive.org/metadata/")) {
       const id = decodeURIComponent(url.slice("https://archive.org/metadata/".length));
+      if (init?.method === "POST") {
+        patches.push({ id, patch: JSON.parse(String(init.body?.get("-patch"))) });
+        return { ok: true, json: async () => ({ success: true }) } as unknown as Response;
+      }
       return { ok: true, json: async () => items[id] ?? free } as unknown as Response;
     }
     if (init?.method === "PUT") {
@@ -67,6 +73,9 @@ function mockIa(items: Record<string, unknown>, putStatus: { status: number; bod
     throw new Error(`unexpected fetch: ${url}`);
   });
 }
+
+const patchedValue = (field: string) =>
+  patches[0]?.patch.find((op) => op.path === `/${field}`)?.value;
 
 const run = () =>
   publishToArchive({
@@ -82,6 +91,7 @@ const identifierUsed = () => puts[0].replace("https://s3.us.archive.org/", "").s
 
 beforeEach(() => {
   puts = [];
+  patches = [];
   vi.unstubAllGlobals();
 });
 
@@ -147,6 +157,50 @@ describe("archive.org identifier selection", () => {
     });
     await expect(run()).rejects.toThrow(/Could not reach archive\.org/);
     expect(puts).toEqual([]);
+  });
+});
+
+describe("re-describing an item we reused", () => {
+  it("rewrites a reused shell's metadata, because upload headers only describe a NEW item", async () => {
+    // The shell was left by an attempt made when the document had a different
+    // DOI; the item would otherwise keep pointing at the superseded record.
+    mockIa({
+      [BASE]: {
+        metadata: { identifier: BASE, contributor: "Al-Azhar University", "external-identifier": "urn:doi:10.5281/zenodo.OLD" },
+        files: [{ name: `${BASE}_meta.xml` }],
+      },
+    });
+
+    await run();
+
+    expect(identifierUsed()).toBe(BASE);
+    expect(patches).toHaveLength(1);
+    expect(patches[0].id).toBe(BASE);
+    expect(patchedValue("external-identifier")).toBe("urn:doi:10.5281/zenodo.1");
+    expect(patchedValue("eece-document")).toBe("p1/thesis");
+    expect(patchedValue("creator")).toEqual(["A Student"]);
+    // Set at creation and refused afterwards — see the header block.
+    expect(patchedValue("collection")).toBeUndefined();
+    expect(patchedValue("mediatype")).toBeUndefined();
+  });
+
+  it("leaves a freshly created item alone — its headers already described it", async () => {
+    mockIa({});
+    await run();
+    expect(patches).toEqual([]);
+  });
+
+  it("does not fail the mirror when the rewrite fails — the file is already up", async () => {
+    mockIa({ [BASE]: ourEmptyShell(BASE) });
+    const original = globalThis.fetch;
+    vi.stubGlobal("fetch", async (input: string, init?: { method?: string }) => {
+      if (String(input).startsWith("https://archive.org/metadata/") && init?.method === "POST") {
+        return { ok: true, json: async () => ({ success: false, error: "nope" }) } as unknown as Response;
+      }
+      return (original as typeof fetch)(input as never, init as never);
+    });
+
+    await expect(run()).resolves.toMatchObject({ archiveIdentifier: BASE });
   });
 });
 

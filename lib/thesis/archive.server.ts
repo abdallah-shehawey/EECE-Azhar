@@ -74,14 +74,16 @@ function documentStamp(projectId: string, kind: ThesisKind): string {
  * before the stamp existed carry no stamp and are reused only while empty,
  * which is the older, safer half of this rule.
  */
-async function identifierTaken(id: string, stamp: string): Promise<boolean> {
+type Verdict = "free" | "reusable" | "taken";
+
+async function inspectIdentifier(id: string, stamp: string): Promise<Verdict> {
   let j: {
     metadata?: { identifier?: string; contributor?: string; "eece-document"?: string };
     files?: { name?: string }[];
   };
   try {
     const r = await fetch(`https://archive.org/metadata/${encodeURIComponent(id)}`);
-    if (!r.ok) return false;
+    if (!r.ok) return "free";
     j = await r.json();
   } catch (e) {
     // Unreachable metadata API. Claiming a name we could not check is the one
@@ -93,13 +95,17 @@ async function identifierTaken(id: string, stamp: string): Promise<boolean> {
     );
   }
   // An unused identifier returns an empty object rather than a 404.
-  if (!j.metadata?.identifier) return false;
-  if (j.metadata.contributor !== IA_CONTRIBUTOR) return true;
-  if (j.metadata["eece-document"] === stamp) return false;
-  return (j.files ?? []).some((f) => !IA_GENERATED_FILE.test(f.name ?? ""));
+  if (!j.metadata?.identifier) return "free";
+  if (j.metadata.contributor !== IA_CONTRIBUTOR) return "taken";
+  if (j.metadata["eece-document"] === stamp) return "reusable";
+  return (j.files ?? []).some((f) => !IA_GENERATED_FILE.test(f.name ?? "")) ? "taken" : "reusable";
 }
 
-async function buildIdentifier(project: Project, projectId: string, kind: ThesisKind): Promise<string> {
+async function buildIdentifier(
+  project: Project,
+  projectId: string,
+  kind: ThesisKind
+): Promise<{ identifier: string; reused: boolean }> {
   // Every document but the book gets its own identifier suffix — IA
   // identifiers are permanent and unique, so without it a proposal would
   // collide with the book's item and land as a second file inside it.
@@ -112,12 +118,42 @@ async function buildIdentifier(project: Project, projectId: string, kind: Thesis
   const safeBase = /[a-z0-9]$/.test(base) ? base : `azhar-eece-${slugify(projectId) || Date.now()}${suffix}`;
 
   const stamp = documentStamp(projectId, kind);
-  if (!(await identifierTaken(safeBase, stamp))) return safeBase;
-  for (let i = 2; i <= 20; i++) {
-    const candidate = `${safeBase}-${i}`;
-    if (!(await identifierTaken(candidate, stamp))) return candidate;
+  for (const identifier of [safeBase, ...Array.from({ length: 19 }, (_, i) => `${safeBase}-${i + 2}`)]) {
+    const verdict = await inspectIdentifier(identifier, stamp);
+    if (verdict !== "taken") return { identifier, reused: verdict === "reusable" };
   }
   throw new Error("Could not find a free archive.org identifier");
+}
+
+/**
+ * Re-describe an item we did not create.
+ *
+ * archive.org applies `x-archive-meta-*` headers only when it CREATES an item;
+ * uploading into an existing one leaves every field exactly as the earlier
+ * attempt left it. So a reused shell keeps that attempt's description — most
+ * of it still correct, but `external-identifier` can point at a DOI the
+ * document has since replaced, and an item created before `eece-document`
+ * existed carries no stamp and would not be recognised again.
+ *
+ * Best-effort on purpose: this runs after the PUT, so the document is already
+ * safely mirrored and a metadata hiccup must not fail the publish.
+ */
+async function syncItemMetadata(identifier: string, meta: Record<string, string | string[]>): Promise<void> {
+  const body = new URLSearchParams({
+    "-target": "metadata",
+    // "add" overwrites a field that is already set, and is the only op that
+    // also works when it is not — "replace" is rejected outright for a field
+    // the item never had.
+    "-patch": JSON.stringify(Object.entries(meta).map(([k, v]) => ({ op: "add", path: `/${k}`, value: v }))),
+    access: env.ia.accessKey ?? "",
+    secret: env.ia.secretKey ?? "",
+  });
+  const r = await fetch(`https://archive.org/metadata/${encodeURIComponent(identifier)}`, {
+    method: "POST",
+    body,
+  });
+  const j = (await r.json()) as { success?: boolean; error?: string };
+  if (!j.success) throw new Error(j.error ?? `metadata patch failed (${r.status})`);
 }
 
 // x-archive-meta-* headers must be plain ASCII — a mangled header is worse
@@ -159,10 +195,41 @@ export async function publishToArchive(params: {
   size: number;
 }): Promise<ArchivePublishResult> {
   const { project, projectId, doc, kind, stream, size } = params;
-  const meta = KIND_META[kind];
-  const identifier = await buildIdentifier(project, projectId, kind);
+  const kindMeta = KIND_META[kind];
+  const { identifier, reused } = await buildIdentifier(project, projectId, kind);
   const fileName = (doc.fileName ?? "thesis.pdf").replace(/[^\w.\- ]+/g, "_").replace(/\s+/g, "_");
-  const creators = project.team.map((m) => m.name.trim()).filter(Boolean);
+
+  // How this item should describe itself. Built as data rather than straight
+  // into headers because it is needed twice: as creation headers, and again
+  // through the metadata API when the item already exists (syncItemMetadata).
+  const meta: Record<string, string | string[]> = {};
+  const put = (field: string, value: string | undefined) => {
+    const v = metaHeader(value);
+    if (v) meta[field] = v;
+  };
+  put("title", `${project.name}${kindMeta.iaTitleSuffix}`);
+  put("description", (project.description ?? "").slice(0, 900));
+  put(
+    "subject",
+    ["graduation project", kindMeta.keyword, project.department, ...(project.tracks ?? [])]
+      .filter(Boolean)
+      .join(";")
+  );
+  put("language", "eng");
+  put("date", project.classYear || String(new Date().getFullYear()));
+  put("licenseurl", LICENSE_URL[doc.license ?? ""] ?? "");
+  put("contributor", IA_CONTRIBUTOR);
+  // Which document this item holds, so a later upload of the same one lands
+  // HERE rather than beside it under a fresh name — see inspectIdentifier.
+  put("eece-document", documentStamp(projectId, kind));
+  // Cross-link the mirror back to the DOI, so anyone landing here first finds
+  // the citable record.
+  put("external-identifier", doc.doi ? `urn:doi:${doc.doi}` : undefined);
+  const creators = project.team
+    .map((m) => metaHeader(m.name.trim()))
+    .filter((n): n is string => !!n)
+    .slice(0, 10);
+  if (creators.length) meta.creator = creators;
 
   const headers: Record<string, string> = {
     authorization: creds(),
@@ -171,35 +238,19 @@ export async function publishToArchive(params: {
     // Without this, a re-upload to an existing identifier replaces the whole
     // item; keep-old-version preserves history instead.
     "x-archive-keep-old-version": "1",
+    // mediatype and collection are set at creation and cannot be changed
+    // afterwards ("Not authorized to remove collection(s)"), so they stay out
+    // of `meta` and out of the re-describe below.
     "x-archive-meta-mediatype": "texts",
     "x-archive-meta-collection": "opensource",
     ...(size ? { "Content-Length": String(size) } : {}),
   };
-  const put = (name: string, value: string | undefined) => {
-    const v = metaHeader(value);
-    if (v) headers[name] = v;
-  };
-  put("x-archive-meta-title", `${project.name}${meta.iaTitleSuffix}`);
-  put("x-archive-meta-description", (project.description ?? "").slice(0, 900));
-  put(
-    "x-archive-meta-subject",
-    ["graduation project", meta.keyword, project.department, ...(project.tracks ?? [])]
-      .filter(Boolean)
-      .join(";")
-  );
-  put("x-archive-meta-language", "eng");
-  put("x-archive-meta-date", project.classYear || String(new Date().getFullYear()));
-  put("x-archive-meta-licenseurl", LICENSE_URL[doc.license ?? ""] ?? "");
-  put("x-archive-meta-contributor", IA_CONTRIBUTOR);
-  // Which document this item holds, so a later upload of the same one lands
-  // HERE rather than beside it under a fresh name — see identifierTaken.
-  put("x-archive-meta-eece-document", documentStamp(projectId, kind));
-  // Cross-link the mirror back to the DOI, so anyone landing here first finds
-  // the citable record.
-  put("x-archive-meta-external-identifier", doc.doi ? `urn:doi:${doc.doi}` : undefined);
-  creators.slice(0, 10).forEach((name, i) => {
-    put(`x-archive-meta${i === 0 ? "" : String(i + 1).padStart(2, "0")}-creator`, name);
-  });
+  for (const [field, value] of Object.entries(meta)) {
+    // A repeated field is numbered from the second one: creator, 02-creator…
+    for (const [i, v] of (Array.isArray(value) ? value : [value]).entries()) {
+      headers[`x-archive-meta${i === 0 ? "" : String(i + 1).padStart(2, "0")}-${field}`] = v;
+    }
+  }
 
   const r = await fetch(`${IA_S3}/${identifier}/${encodeURIComponent(fileName)}`, {
     method: "PUT",
@@ -225,6 +276,14 @@ export async function publishToArchive(params: {
       );
     }
     throw new Error(`archive.org ${r.status}: ${t.slice(0, 200)}`);
+  }
+
+  // The headers above only described the item if archive.org created it just
+  // now. A reused one still wears whatever the attempt that made it wrote.
+  if (reused) {
+    await syncItemMetadata(identifier, meta).catch((e) => {
+      console.warn("archive.org metadata sync failed:", e instanceof Error ? e.message : e);
+    });
   }
 
   // IA's derive pipeline (page images, OCR, full-text search) runs
