@@ -396,6 +396,9 @@ function readOfflineCache() {
 function applyDbPayload({ studentsData, projectsData, profilesData, departmentsData }) {
   if (studentsData == null && projectsData == null) return false;
 
+  // Real data is here: the grids may show their empty states from now on.
+  _dataSettled = true;
+
   // New data invalidates every rendered grid: bump the version so history
   // replays know a stamped grid is stale and re-render it (see switchMode).
   _dbVersion++;
@@ -514,6 +517,14 @@ let GRADUATION_PROJECTS = [];
 // instead of the misleading empty state while the first fetch (which retries
 // with backoff for several seconds on a bad connection) is still running.
 let _projectsLoaded = false;
+
+// Has the first payload SETTLED — landed, or definitively failed? Until it has,
+// there is nothing to say about an empty grid, and saying it anyway is what a
+// broken site looks like: on a cold load the yearbook painted its 11 markup
+// skeletons, wiped them for "Couldn't load the yearbook just now", sat blank for
+// ~1.5s and only then filled with cards (measured). The grids keep their loading
+// state while this is false; the real empty state waits its turn.
+let _dataSettled = false;
 
 // Monotonic data version. Bumped whenever fresh Firebase data lands; the grids
 // stamp it when they render (dataset.dbv). A Back/Forward replay whose grid
@@ -824,6 +835,12 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
         prefetchStudentPhotos();
       } else {
         console.warn(`R2 fetch failed after ${maxAttempts} attempts and no offline cache was available:`, error.message);
+        // Every attempt is spent and there is no cache to fall back on. NOW the
+        // grids may drop their loading state and say so — until this point an
+        // empty grid only meant "still arriving" (see _dataSettled).
+        _dataSettled = true;
+        if (typeof applyFilters === "function") applyFilters(false);
+        if (typeof renderProjects === "function") renderProjects(false);
       }
     }
   }
@@ -1786,12 +1803,21 @@ function _renderFullProfileSync(student, opts = {}) {
 
   const aboutEl = document.getElementById("fpAbout");
   if (aboutEl) {
-    // Capture the pristine read-only template once, then ALWAYS restore it before
-    // rendering. Read-only uses it directly; the inline editor rebuilds on top of
-    // a clean panel. This guarantees exactly one editor and no orphaned nodes even
-    // if openFullProfile runs twice (e.g. auth resolving mid-edit).
+    // Capture the pristine read-only template once, then restore it before
+    // rendering — but ONLY when the panel is actually dirty, i.e. the inline
+    // editor has built its form on top of it. Read-only rendering writes into
+    // the template's own ids (setEl/setHtml/fpBlock), so re-rendering the same
+    // profile over an already-clean panel changes nothing but costs a full
+    // teardown: opening one profile runs this three times (the cached payload
+    // reopens it, auth resolves, then the live payload lands) and the About
+    // rows blinked out and back on each pass. Restoring only a dirty panel
+    // keeps the guarantee — exactly one editor, no orphaned nodes — without
+    // the flicker.
     if (_fpAboutTemplate == null) _fpAboutTemplate = aboutEl.innerHTML;
-    else aboutEl.innerHTML = _fpAboutTemplate;
+    else if (aboutEl.dataset.editor === "1") {
+      aboutEl.innerHTML = _fpAboutTemplate;
+      delete aboutEl.dataset.editor;
+    }
   }
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -1814,15 +1840,28 @@ function _renderFullProfileSync(student, opts = {}) {
     cover.style.backgroundImage = `url("${cover._previewUrl}")`;
     cover.classList.remove("is-loading");
     cover.classList.add("has-cover");
-  } else if (cover) {
+    cover._coverSrc = null; // a preview is not the saved banner — repaint on exit
+  } else if (cover && cover._coverSrc !== r2PhotoUrl(student.cover || "")) {
+    // Guarded on the cover the record points at, because opening ONE profile
+    // renders it three times (the cached payload reopens it, auth resolves, then
+    // the live payload lands) and this block used to run every time: it stripped
+    // the applied image, put the shimmer back, and re-decoded the same picture,
+    // so the banner blinked out and in twice on the way in. Only a cover that is
+    // actually different is worth taking off the screen.
+    // Compared RESOLVED, never raw: the shard card carries a bucket-relative key
+    // and the Firestore top-up an absolute URL, so the same banner arrives under
+    // two spellings and a raw comparison would call it a change on every open.
+    cover._coverSrc = r2PhotoUrl(student.cover || "");
     cover.classList.remove("is-loading", "has-cover");
     cover.style.backgroundImage = "";
+    // Bumped even when there is no cover: an in-flight load belonging to the
+    // profile we just left must not paint itself over this one's gradient.
+    // Token guards against a stale load winning after the user opened another
+    // profile (race): only the latest open for this element may apply.
+    const token = (cover._coverToken = (cover._coverToken || 0) + 1);
     if (student.cover) {
       const base = r2PhotoUrl(student.cover);
       cover.classList.add("is-loading");
-      // Token guards against a stale load winning after the user opened another
-      // profile (race): only the latest open for this element may apply.
-      const token = (cover._coverToken = (cover._coverToken || 0) + 1);
       let attempt = 0;
       const DELAYS = [0, 1500, 3500];
       const loadCover = () => {
@@ -1856,14 +1895,17 @@ function _renderFullProfileSync(student, opts = {}) {
   // Avatar
   const av = document.getElementById("fpAvatar");
   if (av) {
-    if (student.photo) {
-      const url = r2PhotoUrl(student.photo);
-      av.style.background = `center/cover no-repeat url("${url}")`;
-      av.textContent = "";
-    } else {
-      av.style.background = avatarColor(student);
-      av.textContent = initials;
+    // Assigned only when it actually changes — same reasoning as the cover: on
+    // the three renders one profile open costs, re-setting an identical
+    // background makes Chrome re-resolve the image and the face can blink.
+    const wantAv = student.photo
+      ? `center/cover no-repeat url("${r2PhotoUrl(student.photo)}")`
+      : avatarColor(student);
+    if (av._appliedAv !== wantAv) {
+      av._appliedAv = wantAv;
+      av.style.background = wantAv;
     }
+    av.textContent = student.photo ? "" : initials;
   }
   setEl("fpName", student.name || "");
   // The handle, when there is one. Rendered for everybody — the owner and any
@@ -1956,6 +1998,11 @@ function _renderFullProfileSync(student, opts = {}) {
   });
   if (projects.length && projTabBtn && projPanel) {
     projTabBtn.style.display = "";
+    // The handlers below are wired ONCE per markup change and then close over
+    // nothing but the panel: `_projects` is re-pointed at the live records on
+    // every render, so a kept panel never edits a project object from a
+    // superseded payload. (Same rule as the yearbook cards' `_student`.)
+    projPanel._projects = projects;
     // Look up each member's full yearbook record so we can show their photo and
     // open their card on click — by stable identifier only (stored uid, then
     // card id). No name fallback: names are not unique here, and resolving a
@@ -1979,7 +2026,7 @@ function _renderFullProfileSync(student, opts = {}) {
         ${avatar}<span class="fp-member-name">${m.leader ? "★ " : ""}${esc(m.name)}</span>
       </button>`;
     };
-    projPanel.innerHTML = projects.map((p) => {
+    const projHtml = projects.map((p) => {
       const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
       const members = team.map(memberTile).join("");
       const desc = p.description
@@ -2028,35 +2075,54 @@ function _renderFullProfileSync(student, opts = {}) {
         <div class="fp-member-grid">${members}</div>
       </div>`;
     }).join("");
-    // Wire "Edit project" buttons (shared ownership: any listed member / admin).
-    projPanel.querySelectorAll(".fp-proj-edit").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const proj = projects.find((p) => (p._key || "") === btn.dataset.projKey) || projects[0];
-        if (typeof window.openProjectEditor === "function") window.openProjectEditor(proj);
+    // Identical markup → keep the panel and skip the wiring. Rebuilding it
+    // re-decoded every team member's avatar, and since one profile open renders
+    // three times the team strip flashed its way in. The kept panel's listeners
+    // are still attached and read the refreshed `_projects` above, so they act
+    // on live records rather than on a superseded payload's copies.
+    if (setHtmlIfChanged(projPanel, projHtml)) {
+      const liveProject = (key) => (projPanel._projects || []).find((p) => (p._key || "") === key) || null;
+      // Wire "Edit project" buttons (shared ownership: any listed member / admin).
+      projPanel.querySelectorAll(".fp-proj-edit").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const proj = liveProject(btn.dataset.projKey) || (projPanel._projects || [])[0];
+          if (typeof window.openProjectEditor === "function") window.openProjectEditor(proj);
+        });
       });
-    });
-    // Same shortcut as the detail card: the empty Book / Proposal row opens the
-    // editor on that document. The key rides on the card because the button
-    // itself only knows which document it is, not which project.
-    projPanel.querySelectorAll("[data-add-doc]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const card = btn.closest(".fp-proj-card");
-        const key = card ? card.dataset.projKey : "";
-        const proj = projects.find((p) => (p._key || "") === key);
-        if (proj && typeof window.openProjectEditor === "function") {
-          window.openProjectEditor(proj, { focusDoc: btn.dataset.addDoc });
-        }
+      // Same shortcut as the detail card: the empty Book / Proposal row opens the
+      // editor on that document. The key rides on the card because the button
+      // itself only knows which document it is, not which project.
+      projPanel.querySelectorAll("[data-add-doc]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const card = btn.closest(".fp-proj-card");
+          const proj = liveProject(card ? card.dataset.projKey : "");
+          if (proj && typeof window.openProjectEditor === "function") {
+            window.openProjectEditor(proj, { focusDoc: btn.dataset.addDoc });
+          }
+        });
       });
-    });
-    // Clicking a registered member opens THEIR quick card (the photo modal) on
-    // top of this profile — from there the visitor can choose to open the full
-    // profile if they want. Non-registered names aren't clickable.
-    projPanel.querySelectorAll(".fp-member").forEach((btn) => {
-      const rec = resolveMember({ uid: btn.dataset.uid, studentId: btn.dataset.key, name: btn.dataset.name });
-      if (!rec) { btn.classList.add("fp-member-static"); btn.disabled = true; return; }
-      btn.addEventListener("click", () => openPhotoModal(rec));
-    });
+      // Clicking a registered member opens THEIR quick card (the photo modal) on
+      // top of this profile — from there the visitor can choose to open the full
+      // profile if they want. Non-registered names aren't clickable.
+      projPanel.querySelectorAll(".fp-member").forEach((btn) => {
+        // Resolved on click, not now: STUDENTS is rebuilt by every payload, so a
+        // record captured here would be a detached copy on a kept panel.
+        const ids = { uid: btn.dataset.uid, studentId: btn.dataset.key, name: btn.dataset.name };
+        if (!resolveMember(ids)) { btn.classList.add("fp-member-static"); btn.disabled = true; return; }
+        btn.addEventListener("click", () => {
+          const rec = resolveMember(ids);
+          if (rec) openPhotoModal(rec);
+        });
+      });
+    }
   } else if (projTabBtn && projPanel) {
+    // Same rule as the populated panel: every branch below writes through
+    // setHtmlIfChanged and wires its button only when the markup actually
+    // changed, so re-rendering the same profile leaves the panel alone. The
+    // buttons read `_projects`/`_student` off the panel rather than closing
+    // over this render's copies, which a kept panel would freeze in place.
+    projPanel._projects = null;
+    projPanel._student = student;
     // No project on this person yet. Projects are created by the ADMIN only
     // (who also picks the team); members then edit them — so the create CTA
     // is admin-only, seeded with the viewed student as the leader.
@@ -2066,12 +2132,12 @@ function _renderFullProfileSync(student, opts = {}) {
       // loading state; applyDbPayload reopens this profile when data lands,
       // and this same render then picks the real branch.
       projTabBtn.style.display = "";
-      projPanel.innerHTML = `
+      setHtmlIfChanged(projPanel, `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">${uiIcon("clock", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">Loading Projects…</h4>
           <p class="fp-proj-empty-sub">Checking whether ${esc(student.name || "this student")} has a graduation project.</p>
-        </div>`;
+        </div>`);
     } else if (student._isNewProfile) {
       // The card does not exist yet — this is the registration form, reached
       // through /profile/__new__/edit. Nothing downstream can attach a project
@@ -2079,27 +2145,27 @@ function _renderFullProfileSync(student, opts = {}) {
       // what actually happens next, and which of the two it will be depends on
       // the same flag the real branches read.
       projTabBtn.style.display = "";
-      projPanel.innerHTML = `
+      setHtmlIfChanged(projPanel, `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">Save Your Profile First</h4>
           <p class="fp-proj-empty-sub">${window.__autoApprove
             ? "Fill in the About tab and hit Save — you'll be asked for your graduation project straight after, and you can join your team's or create it."
             : "Fill in the About tab and hit Save. Graduation projects are added by the admin; once yours is added you'll be able to edit it from here."}</p>
-        </div>`;
+        </div>`);
     } else if (window.__isAdmin) {
       projTabBtn.style.display = "";
-      projPanel.innerHTML = `
+      const changed = setHtmlIfChanged(projPanel, `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Added Yet</h4>
           <p class="fp-proj-empty-sub">Create this student's graduation project and add their team.</p>
           <button type="button" class="btn-primary fp-add-proj">${uiIcon("plus")} Add Graduation Project</button>
-        </div>`;
-      const addBtn = projPanel.querySelector(".fp-add-proj");
+        </div>`);
+      const addBtn = changed ? projPanel.querySelector(".fp-add-proj") : null;
       if (addBtn) addBtn.addEventListener("click", () => {
         if (typeof window.openProjectEditor === "function") {
-          window.openProjectEditor({ team: [{ name: student.name, leader: true }] }, { isNew: true });
+          window.openProjectEditor({ team: [{ name: (projPanel._student || {}).name, leader: true }] }, { isNew: true });
         }
       });
     } else if (isOwnerViewing && window.__autoApprove) {
@@ -2108,16 +2174,16 @@ function _renderFullProfileSync(student, opts = {}) {
       // window.openGpChooser (portal.js), which re-checks the flag, and the
       // two API routes behind that check it again server-side.
       projTabBtn.style.display = "";
-      projPanel.innerHTML = `
+      const changed = setHtmlIfChanged(projPanel, `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
           <p class="fp-proj-empty-sub">Add yours now — join the one a teammate already added, or create it if you're first.</p>
           <button type="button" class="btn-primary fp-add-own-proj">${uiIcon("plus")} Add my graduation project</button>
-        </div>`;
-      const ownBtn = projPanel.querySelector(".fp-add-own-proj");
+        </div>`);
+      const ownBtn = changed ? projPanel.querySelector(".fp-add-own-proj") : null;
       if (ownBtn) ownBtn.addEventListener("click", () => {
-        if (typeof window.openGpChooser === "function") window.openGpChooser({ student });
+        if (typeof window.openGpChooser === "function") window.openGpChooser({ student: projPanel._student });
       });
     } else if (isOwnerViewing) {
       // The owner gets an actionable nudge: message the developer with the
@@ -2125,35 +2191,36 @@ function _renderFullProfileSync(student, opts = {}) {
       // added, this account's uid lands in memberUids and Edit unlocks here
       // automatically — no separate "request access" step needed.
       projTabBtn.style.display = "";
-      projPanel.innerHTML = `
+      const changed = setHtmlIfChanged(projPanel, `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
           <p class="fp-proj-empty-sub">Graduation projects are added by the admin. Want yours added? Send the project's name, track, and your name (as shown here) via Contact Developer — once it's added, you'll be able to edit it yourself.</p>
           <button type="button" class="btn-primary fp-request-proj">${uiIcon("mail")} Contact Developer</button>
-        </div>`;
-      const reqBtn = projPanel.querySelector(".fp-request-proj");
+        </div>`);
+      const reqBtn = changed ? projPanel.querySelector(".fp-request-proj") : null;
       if (reqBtn) reqBtn.addEventListener("click", () => {
         if (typeof openContactModal === "function") openContactModal();
+        const who = projPanel._student || {};
         const nameInput = document.getElementById("cfName");
-        if (nameInput && !nameInput.value) nameInput.value = student.name || "";
+        if (nameInput && !nameInput.value) nameInput.value = who.name || "";
         const emailInput = document.getElementById("cfEmail");
-        if (emailInput && !emailInput.value) emailInput.value = student.email || "";
+        if (emailInput && !emailInput.value) emailInput.value = who.email || "";
         const msg = document.getElementById("cfMessage");
         if (msg && !msg.value) {
-          msg.value = `Hi! I'd like to add my graduation project.\n\nProject name: \nTrack: \nMy name (as shown on the site): ${student.name || ""}`;
+          msg.value = `Hi! I'd like to add my graduation project.\n\nProject name: \nTrack: \nMy name (as shown on the site): ${who.name || ""}`;
         }
       });
     } else {
       // A visitor just learns there's nothing here yet — no CTA, since only the
       // admin (or the owner, via Contact Developer above) can act on it.
       projTabBtn.style.display = "";
-      projPanel.innerHTML = `
+      setHtmlIfChanged(projPanel, `
         <div class="fp-proj-empty">
           <div class="fp-proj-empty-icon">${uiIcon("cap", { size: 34 })}</div>
           <h4 class="fp-proj-empty-title">No Graduation Project Yet</h4>
           <p class="fp-proj-empty-sub">${esc(student.name || "This student")} hasn't added a graduation project yet.</p>
-        </div>`;
+        </div>`);
     }
   }
 
@@ -2402,6 +2469,9 @@ function _renderProfileEditInline(student) {
     ].join("");
   };
 
+  // Flag the panel as dirty: it no longer holds the read-only template, so the
+  // next openFullProfile has to restore it (see the restore guard there).
+  about.dataset.editor = "1";
   about.innerHTML = `
     <div class="fp-edit">
       <div class="fp-edit-field fp-edit-name">
@@ -3036,12 +3106,46 @@ function setHtmlIfChanged(el, html) {
   el.innerHTML = html;
   return true;
 }
+
+// ── An entrance animation plays ONCE, not on every visit to the tab ─────────
+// switchMode() shows one section with display:block and hides the rest with
+// display:none, and per the CSS Animations spec a display change RESTARTS every
+// animation on the element and its descendants. So every single visit to the
+// yearbook replayed fadeInUp on the section AND on all 29 student cards, and
+// every visit to Projects on all 9 project cards (both measured in Chrome):
+// the whole grid dropped back to opacity 0 and staggered itself in again
+// although not one node had changed and every photo was already decoded. That
+// is the flicker — the DOM was innocent, the animation wasn't.
+//
+// Once an entrance has finished — or was cut short by leaving the tab, which
+// fires animationcancel — it is pinned with `animation: none`, so coming back
+// paints the cards exactly where they were. Genuinely new cards (a filter or
+// search change rebuilds the grid) are new elements with no pin, so they still
+// animate in.
+const ENTRANCE_ANIMATIONS = new Set(["fadeInUp", "fadeInDown"]);
+// Only the long-lived nodes switchMode toggles. Modals, menus and the filter
+// sheet rebuild or re-flag their DOM on every open, so their own entrances are
+// deliberately left alone.
+const ENTRANCE_ONE_SHOT_SEL =
+  "#mode-home, .yearbook-section, .projects-section, .portal-section, .student-card, .project-card";
+function pinEntranceAnimation(e) {
+  const el = e.target;
+  if (!(el instanceof Element) || !ENTRANCE_ANIMATIONS.has(e.animationName)) return;
+  if (!el.matches(ENTRANCE_ONE_SHOT_SEL)) return;
+  el.style.animation = "none";
+}
+document.addEventListener("animationend", pinEntranceAnimation, true);
+document.addEventListener("animationcancel", pinEntranceAnimation, true);
+
 function setEl(id, t) { const el = document.getElementById(id); if (el) el.textContent = t; }
 // Same, for a line built out of already-escaped pieces (e.g. a department <abbr>).
 function setHtml(id, html) { const el = document.getElementById(id); if (el) el.innerHTML = html; }
 function fpBlock(wrapId, innerId, html) {
   const wrap = document.getElementById(wrapId), inner = document.getElementById(innerId);
-  if (inner) inner.innerHTML = html;
+  // Guarded: these blocks (tracks, skills, social) are re-rendered on each of
+  // the three passes one profile open costs, and a plain innerHTML assignment
+  // re-fetches every social icon each time.
+  if (inner) setHtmlIfChanged(inner, html);
   if (wrap) wrap.style.display = html ? "" : "none";
 }
 
@@ -3106,6 +3210,13 @@ function renderYearbook(list = campusStudents(), animate = true) {
   const grid = document.getElementById("studentsGrid");
   const noResults = document.getElementById("noResults");
   if (!grid) return;
+
+  // Nothing to draw and no payload has settled yet: the grid is still holding
+  // the loading skeletons from index.html, and they are the honest answer.
+  // Clearing them here is what made a cold load flash "Couldn't load the
+  // yearbook just now" and stand blank for a second and a half before the
+  // cards arrived — a working site that looked broken on the way in.
+  if (list.length === 0 && !_dataSettled) return;
 
   // ── Don't rebuild a grid that would come out identical ──────────────────
   // A warm load renders three times in the first second — the bundled fallback
@@ -4369,6 +4480,12 @@ function renderHomeProjects() {
 
 // Small count-up animation (reused by home stats).
 function animateCount(el, target) {
+  // A number that is already on screen does not count itself up again. Home is
+  // re-rendered by every payload (three in the first second of a warm load) and
+  // by every visit to the tab, and each pass restarted the roll from 0 — four
+  // stat tiles spinning for no reason, which is the "everything is flickering"
+  // the site was showing on reload.
+  if (el.textContent === String(target)) return;
   const duration = 1200;
   const start = performance.now();
   function tick(now) {
@@ -4521,8 +4638,21 @@ function renderProjects(animate = true) {
 
   if (filtered.length === 0) {
     grid.dataset.sig = "";
-    grid.innerHTML =
-      `<p class="no-projects">${projectsEmptyMessage()}</p>`;
+    // Same rule as the yearbook: before the first payload settles, an empty
+    // grid means "still arriving", not "there are none". Telling a visitor
+    // this campus has no projects and then filling the grid a second later is
+    // a lie that reads as a glitch — hold a loading skeleton instead.
+    if (!_dataSettled) {
+      setHtmlIfChanged(grid, Array.from({ length: 3 }).map(() => `
+        <div class="project-card project-skeleton" aria-hidden="true">
+          <span class="skeleton-box sk-line sk-title"></span>
+          <span class="skeleton-box sk-line sk-meta"></span>
+          <span class="skeleton-box sk-line sk-body"></span>
+          <span class="skeleton-box sk-line sk-body sk-short"></span>
+        </div>`).join(""));
+      return;
+    }
+    setHtmlIfChanged(grid, `<p class="no-projects">${projectsEmptyMessage()}</p>`);
     return;
   }
 
@@ -4546,6 +4676,7 @@ function renderProjects(animate = true) {
   grid.dataset.sig = sig;
 
   grid.innerHTML = "";
+  grid.__lastHtml = null; // the cards are built node by node — drop the loading/empty marker
 
   filtered.forEach((project, idx) => {
     // Per-project key so "All" view colours each card by its own category. The
