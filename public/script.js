@@ -452,6 +452,10 @@ function applyDbPayload({ studentsData, projectsData, profilesData, departmentsD
   }
   if (typeof renderStats === "function") renderStats();
 
+  // Data changed — this may be the moment the screen is allowed to go from
+  // skeletons to content. A no-op once that has already happened.
+  maybeRevealGrids();
+
   // A refresh / deep link landed on /profile/<id> before the data was ready —
   // reopen it now. Prefer the URL id (canonical), fall back to the saved key.
   if ((_pendingProfileId || _pendingProfileKey) && typeof openFullProfile === "function") {
@@ -525,6 +529,28 @@ let _projectsLoaded = false;
 // ~1.5s and only then filled with cards (measured). The grids keep their loading
 // state while this is false; the real empty state waits its turn.
 let _dataSettled = false;
+
+// ── ONE reveal, not three ───────────────────────────────────────────────────
+// A reload used to paint the grid from the offline cache, then repaint it when
+// the live payload landed, and each card then swapped its coloured initials for
+// a photo as that photo arrived — content appearing, changing and changing
+// again, which is what the site read as "flickering" on every refresh.
+//
+// Nothing is painted now until the data is FINAL and the first screen of photos
+// is decoded. The markup skeletons hold the screen for that whole window, and
+// the grid appears once, complete. The cache still populates the model
+// immediately (deep links, search and the profile page all need it) — it just
+// isn't allowed to paint a version of the page the network is about to change.
+let _liveDataLanded = false;   // the network answered; nothing better is coming
+let _gridsRevealed = false;    // the one-time switch from skeletons to content
+let _gridsRevealing = false;   // the photo warm-up is in flight — hold everything
+let _revealDeadlineHit = false;
+// How long the cached payload may be held back waiting for the network before
+// we show it anyway. Long enough for a normal round trip, short enough that a
+// dead connection doesn't leave someone staring at skeletons.
+const REVEAL_DEADLINE_MS = 2500;
+// And how long the first screen's photos may take before we reveal regardless.
+const PHOTO_WARM_BUDGET_MS = 1500;
 
 // Monotonic data version. Bumped whenever fresh Firebase data lands; the grids
 // stamp it when they render (dataset.dbv). A Back/Forward replay whose grid
@@ -805,9 +831,24 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
       });
     });
 
+    // The manifest loaded but not one shard did. fetchShard swallows its own
+    // errors and yields [], so this arrives looking like a legitimate "the
+    // faculty is empty" payload — and applying it EMPTIES a yearbook that is on
+    // screen and working, which on a flaky connection is the site visibly
+    // breaking in front of the reader. It is a failed attempt, not an answer:
+    // throw, and let the retry/backoff (and ultimately the offline cache) deal
+    // with it. A genuinely empty manifest lists no scopes and never gets here.
+    if (shardScopes.length && !Object.keys(studentsData).length && !Object.keys(projectsData).length) {
+      throw new Error(`manifest listed ${shardScopes.length} shard(s) but none of them loaded`);
+    }
+
     // No more /profiles overlay: the new schema writes ownerUid/claimed
     // straight onto the student doc, so a published student record is
     // already the single source of truth (see lib/schema.ts's Student doc).
+    // The network has spoken: this payload is the final word for this load, so
+    // the grids may reveal themselves against it (applyDbPayload calls
+    // maybeRevealGrids on the way out).
+    _liveDataLanded = true;
     applyDbPayload({ studentsData, projectsData, profilesData: null, departmentsData });
 
     // Persist the raw payload so the site renders fully offline next time.
@@ -830,8 +871,12 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
       // All network attempts failed (likely offline). Replay the last good
       // payload from localStorage so the yearbook/projects still render.
       const cached = readOfflineCache();
+      // Offline: the cache IS the final word — nothing better is coming, so it
+      // may paint (the bootstrap's earlier replay deliberately did not).
+      _liveDataLanded = true;
       if (cached && applyDbPayload(cached)) {
         console.info("Offline — rendered yearbook/projects from the local cache.");
+        maybeRevealGrids();
         prefetchStudentPhotos();
       } else {
         console.warn(`R2 fetch failed after ${maxAttempts} attempts and no offline cache was available:`, error.message);
@@ -839,6 +884,7 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
         // grids may drop their loading state and say so — until this point an
         // empty grid only meant "still arriving" (see _dataSettled).
         _dataSettled = true;
+        _gridsRevealed = true;
         if (typeof applyFilters === "function") applyFilters(false);
         if (typeof renderProjects === "function") renderProjects(false);
       }
@@ -942,6 +988,123 @@ async function loadDrivePhotos() {
  * decoding all images simultaneously. The IntersectionObserver in renderYearbook()
  * acts as a safety net for any cards that become visible before their batch runs.
  */
+// ── The first screen's photos, decoded before anything is shown ─────────────
+// Held by strong reference so the decoded bitmaps survive until the cards that
+// need them exist; the card builder reads this map and, for a photo already in
+// it, paints the <img> straight away instead of showing coloured initials and
+// swapping a frame later. That swap was the last visible flicker: the
+// IntersectionObserver can only fire AFTER the grid has painted once, so even a
+// fully cached photo cost one frame of initials on every single load.
+const _warmPhotos = new Map(); // absolute url -> HTMLImageElement (decoded)
+
+function warmedPhoto(url) {
+  const img = _warmPhotos.get(url);
+  return img && img.complete && img.naturalWidth > 0 ? img : null;
+}
+
+// Hand the DECODED element itself to the card, and restock the map behind it.
+//
+// A fresh <img> pointed at the same URL is `complete === false` for one more
+// frame even when the bytes are already cached, so the card would paint an
+// empty photo box and fill it a frame later — the very flicker being removed.
+// Only an element that has already loaded paints on the frame it is inserted.
+// The replacement put back in the map loads from the browser cache, so a later
+// re-render (a filter change, a campus switch) has one ready to adopt too.
+function adoptWarmedPhoto(url) {
+  const img = warmedPhoto(url);
+  if (!img) return null;
+  const spare = new Image();
+  spare.decoding = "async";
+  spare.src = url;
+  _warmPhotos.set(url, spare);
+  return img;
+}
+
+// How many cards can plausibly be on screen at once. Read off the grid's real
+// column count, so a phone waits for a phone's worth of images and not a
+// desktop's — the whole point is that the wait is short.
+function firstScreenCardCount() {
+  const grid = document.getElementById("studentsGrid");
+  let cols = 4;
+  if (grid) {
+    const tpl = getComputedStyle(grid).gridTemplateColumns;
+    // "none" while the section is still hidden — fall back to the desktop count.
+    if (tpl && tpl !== "none") cols = tpl.split(" ").filter(Boolean).length;
+  }
+  const rows = Math.ceil(window.innerHeight / 340) + 1;
+  return Math.max(4, Math.min(cols * rows, 24));
+}
+
+// Decode (not merely fetch) the photos the first paint will need. decode()
+// resolves only when the image can be painted without blocking — the guarantee
+// a plain `new Image().src = …` does not give.
+function warmFirstScreenPhotos() {
+  const urls = [];
+  const push = (v) => {
+    const url = r2PhotoUrl(v);
+    if (url && !urls.includes(url) && !_warmPhotos.has(url)) urls.push(url);
+  };
+  if (currentMode === "projects") {
+    // The projects grid paints team pills, not student cards — warm those.
+    // Fewer than the yearbook warms: a pill is a 30px circle, so the cost of
+    // getting one a moment late is far smaller than the cost of the wait.
+    campusProjects().slice(0, 3).forEach((p) => {
+      const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
+      team.forEach((m) => {
+        const rec = (STUDENTS || []).find((s) =>
+          (m.uid && s.ownerUid === m.uid) ||
+          (memberStudentId(m) && s._key === memberStudentId(m)));
+        if (rec && rec.photo) push(rec.photo);
+      });
+    });
+  } else {
+    campusStudents().slice(0, firstScreenCardCount()).forEach((s) => {
+      if (s.photo) push(s.photo);
+    });
+  }
+  if (!urls.length) return Promise.resolve();
+
+  const jobs = urls.slice(0, 24).map((url) => {
+    const img = new Image();
+    img.decoding = "async";
+    _warmPhotos.set(url, img);
+    img.src = url;
+    // A photo that 404s here is not an error: the card's own .jpg→.jpeg→.webp
+    // retry chain takes over, exactly as before. We just don't wait for it.
+    return (img.decode ? img.decode() : Promise.resolve()).catch(() => {});
+  });
+  // Never hold the page hostage to one slow image.
+  return Promise.race([
+    Promise.all(jobs),
+    new Promise((res) => setTimeout(res, PHOTO_WARM_BUDGET_MS)),
+  ]);
+}
+
+/**
+ * Flip the site from its loading skeletons to real content — once, when there
+ * is nothing left that would change what the user is looking at.
+ *
+ * Gated on three things: the data has settled, it is the data the NETWORK
+ * returned (a cached payload can still be superseded, and repainting over it is
+ * the reload flicker), and the first screen of photos has decoded. The deadline
+ * exists so a dead connection still gets the cached yearbook.
+ */
+function maybeRevealGrids() {
+  if (_gridsRevealed || _gridsRevealing) return;
+  if (!_dataSettled) return;
+  if (!_liveDataLanded && !_revealDeadlineHit) return;
+  _gridsRevealing = true;
+  warmFirstScreenPhotos().then(() => {
+    _gridsRevealing = false;
+    _gridsRevealed = true;
+    // Re-derived from the CURRENT model rather than replayed from whatever list
+    // was in flight when the gate closed, so the one paint is the latest truth.
+    if (typeof applyFilters === "function") applyFilters(true);
+    if (typeof renderProjects === "function") renderProjects(true);
+    if (typeof renderCampusTabs === "function") renderCampusTabs();
+  });
+}
+
 function prefetchStudentPhotos() {
   const BATCH_SIZE = 10;
   const photos = STUDENTS.filter((s) => s.photo).map((s) => s.photo);
@@ -3211,11 +3374,15 @@ function renderYearbook(list = campusStudents(), animate = true) {
   const noResults = document.getElementById("noResults");
   if (!grid) return;
 
-  // Nothing to draw and no payload has settled yet: the grid is still holding
-  // the loading skeletons from index.html, and they are the honest answer.
-  // Clearing them here is what made a cold load flash "Couldn't load the
-  // yearbook just now" and stand blank for a second and a half before the
-  // cards arrived — a working site that looked broken on the way in.
+  // Still loading: leave the markup skeletons exactly where they are. Two
+  // separate reasons, both meaning "what we'd paint now is not what the user
+  // will end up looking at" —
+  //   • the screen hasn't been released yet (data not final, or the first
+  //     screen of photos still decoding — see maybeRevealGrids), or
+  //   • there is nothing to show and no payload has settled, which used to
+  //     flash "Couldn't load the yearbook just now" and stand blank for a
+  //     second and a half before the cards arrived.
+  if (!_gridsRevealed) return;
   if (list.length === 0 && !_dataSettled) return;
 
   // ── Don't rebuild a grid that would come out identical ──────────────────
@@ -3286,7 +3453,19 @@ function renderYearbook(list = campusStudents(), animate = true) {
       }
     });
 
-    if (student.photo) {
+    // ── Already decoded (warmed before the reveal) → born with its face ──
+    // The card is built with the photo in place, no coloured-initials frame at
+    // all. This is what the reveal gate buys: the placeholder now shows only
+    // for a photo we genuinely don't have yet, instead of on every card on
+    // every load while the IntersectionObserver caught up — that observer
+    // cannot fire until the grid has painted once, so even a fully cached photo
+    // used to cost a frame of initials.
+    const warmImg = student.photo ? adoptWarmedPhoto(r2PhotoUrl(student.photo)) : null;
+    if (warmImg) {
+      warmImg.className = "student-photo";
+      warmImg.alt = student.name;
+      photoWrap.appendChild(warmImg);
+    } else if (student.photo) {
       // Avatar placeholder shown immediately; real photo loads only when card enters viewport
       const av = document.createElement("div");
       av.className = "student-avatar";
@@ -4607,10 +4786,26 @@ function switchProjectCat(cat) {
   renderProjects();
 }
 
+// The projects grid has no markup skeletons of its own (index.html leaves it
+// empty), so its loading state is built here — the shape of a card, none of its
+// claims. Used before the data settles AND while the reveal gate is shut.
+function projectsLoadingSkeleton(grid) {
+  setHtmlIfChanged(grid, Array.from({ length: 3 }).map(() => `
+    <div class="project-card project-skeleton" aria-hidden="true">
+      <span class="skeleton-box sk-line sk-title"></span>
+      <span class="skeleton-box sk-line sk-meta"></span>
+      <span class="skeleton-box sk-line sk-body"></span>
+      <span class="skeleton-box sk-line sk-body sk-short"></span>
+    </div>`).join(""));
+}
+
 function renderProjects(animate = true) {
   const grid = document.getElementById("projectsGrid");
   if (!grid) return;
   updateProjectsHeading();
+  // Held on the loading skeleton until the screen is released — the same single
+  // reveal as the yearbook (see maybeRevealGrids).
+  if (!_gridsRevealed) return projectsLoadingSkeleton(grid);
   grid.dataset.dbv = String(_dbVersion); // rendered against the current data
   // Returning from a member's card/profile (history replay) must NOT replay the
   // entrance animation — the grid should stay put, like the yearbook.
@@ -4642,16 +4837,7 @@ function renderProjects(animate = true) {
     // grid means "still arriving", not "there are none". Telling a visitor
     // this campus has no projects and then filling the grid a second later is
     // a lie that reads as a glitch — hold a loading skeleton instead.
-    if (!_dataSettled) {
-      setHtmlIfChanged(grid, Array.from({ length: 3 }).map(() => `
-        <div class="project-card project-skeleton" aria-hidden="true">
-          <span class="skeleton-box sk-line sk-title"></span>
-          <span class="skeleton-box sk-line sk-meta"></span>
-          <span class="skeleton-box sk-line sk-body"></span>
-          <span class="skeleton-box sk-line sk-body sk-short"></span>
-        </div>`).join(""));
-      return;
-    }
+    if (!_dataSettled) return projectsLoadingSkeleton(grid);
     setHtmlIfChanged(grid, `<p class="no-projects">${projectsEmptyMessage()}</p>`);
     return;
   }
@@ -6249,6 +6435,15 @@ document.addEventListener("DOMContentLoaded", async () => {
   // offline loads instead of waiting for ~30s of network retries to time out.
   const _cachedDb = readOfflineCache();
   if (_cachedDb) applyDbPayload(_cachedDb);
+
+  // The cached payload above fills the model but is not allowed to paint yet —
+  // the network is a moment away from confirming or replacing it, and painting
+  // twice is the reload flicker. This is the escape hatch: if the network is
+  // slow or gone, show what we have rather than skeletons forever.
+  setTimeout(() => {
+    _revealDeadlineHit = true;
+    maybeRevealGrids();
+  }, REVEAL_DEADLINE_MS);
 
   // Browser Back/Forward (and backspace) navigate between views in-page.
   window.addEventListener("popstate", (e) => {
