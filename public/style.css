@@ -468,6 +468,97 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     }
 }
 
+/* ═══ Route bootstrap ═══════════════════════════════════════════════════════
+   Which section is on screen is script.js's business, but script.js is ~350KB
+   and does not run for the best part of a second on a phone — and these six
+   divs used to carry `style="display:none"` in the markup, which nothing but
+   script.js could undo. So a reload spent that whole second showing a navbar
+   over an empty page while the loading skeletons sat in the markup, hidden.
+   Hidden here instead, and boot.js (which runs from <head>, before <body> is
+   even parsed) puts route-<name> on <html> for the three sections that need
+   nothing but their own markup. script.js then assigns `display` inline on
+   every section, which outranks both rules and takes over for good. */
+#mode-home,
+#mode-yearbook,
+#mode-projects,
+#mode-submit,
+#mode-admin,
+#fullProfile { display: none; }
+html.route-home #mode-home,
+html.route-yearbook #mode-yearbook,
+html.route-projects #mode-projects { display: block; }
+
+/* ═══ View transition — ONE animation per navigation ════════════════════════
+   Every tab change (nav click, swipe, ← →, Back) plays this on the section that
+   just appeared, and on nothing else. It replaces the four section-level
+   `animation: fadeInUp` rules that used to live on #mode-home,
+   .yearbook-section, .projects-section and .portal-section: those were CSS
+   entrances, so they fired on the display:none→block flip and could not tell a
+   navigation from a re-show, which is why they had to be pinned one-shot and
+   the site then stopped animating after the first visit. This one is applied by
+   playSectionTransition() in script.js, so it plays exactly when the user
+   navigates — every time.
+
+   Why the section and not the cards: a tab switch used to restage all 29
+   student cards, each a backdrop-filter pane, which is 29 blurs recomputed per
+   frame. This moves ONE composited layer instead. Cards keep their own entrance
+   for content that is genuinely new (first reveal, a filter or search change).
+
+   The fade finishes at 55%, before the slide does: an element at opacity < 1 is
+   a backdrop root, so the cards' glass is suppressed for as long as the section
+   is translucent. Landing the opacity early brings the glass back while the
+   section is still moving, where the eye reads it as motion rather than as a
+   pop on a still frame. */
+.mode-view {
+    animation: modeIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    will-change: transform, opacity;
+}
+.mode-view-next { animation-name: modeInNext; }
+.mode-view-prev { animation-name: modeInPrev; }
+
+@keyframes modeIn {
+    from { opacity: 0; transform: translate3d(0, 14px, 0); }
+    55%  { opacity: 1; }
+    to   { opacity: 1; transform: translateZ(0); }
+}
+/* Forward through the tabs (swipe left, → , Home→Yearbook): the new section
+   comes in from the right, the direction the content moved. */
+@keyframes modeInNext {
+    from { opacity: 0; transform: translate3d(34px, 0, 0); }
+    55%  { opacity: 1; }
+    to   { opacity: 1; transform: translateZ(0); }
+}
+@keyframes modeInPrev {
+    from { opacity: 0; transform: translate3d(-34px, 0, 0); }
+    55%  { opacity: 1; }
+    to   { opacity: 1; transform: translateZ(0); }
+}
+
+/* Do NOT try to "help" this transition by switching the cards' glass off while
+   it runs. It was tried, and it cost twice what it saved: setting
+   `backdrop-filter: none` on 29 cards and putting it back 300ms later is two
+   forced restyles of every card, and re-layerising a grid of glass panes twice
+   per tab switch. Measured over four switches on a throttled phone profile —
+   with the toggle 999ms of render work and 1420 Paint events, without it 481ms
+   and 153. The blur is suppressed anyway for the part of the animation that
+   would have cost anything: an element at opacity < 1 is a backdrop root, so
+   its descendants have nothing to blur. Leave the glass alone and the browser
+   handles it in the compositor, for free. */
+
+/* The card entrance: shorter and shallower than the section's, because a card
+   is one tile of many and a 20px rise across a grid reads as the whole page
+   sliding. Applied inline by renderYearbook/renderProjects. */
+@keyframes cardIn {
+    from { opacity: 0; transform: translate3d(0, 12px, 0); }
+    to   { opacity: 1; transform: translateZ(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .mode-view,
+    .mode-view-next,
+    .mode-view-prev { animation: none !important; }
+}
+
 .tab {
     padding: 12px 24px;
     border: none;
@@ -629,9 +720,11 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 }
 
 /* ===== Yearbook Section ===== */
+/* No entrance here: navigating into this section plays .mode-view (see the view
+   transition block above), which fires on the navigation rather than on the
+   display flip. */
 .yearbook-section {
     width: 100%;
-    animation: fadeInUp 0.6s ease-out;
 }
 
 .yearbook-header {
@@ -1210,6 +1303,9 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 /* ===== Students Grid Containers ===== */
 .students-grid {
     display: grid;
+    /* Anchors .skeleton-veil, which fades the loading state out over the cards
+       arriving in this same grid. */
+    position: relative;
     grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: 22px;
     width: 100%;
@@ -1886,9 +1982,9 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
 }
 
 /* ===== Projects Section ===== */
+/* Entrance handled by .mode-view — see .yearbook-section. */
 .projects-section {
     width: 100%;
-    animation: fadeInUp 0.6s ease-out;
 }
 
 .projects-header {
@@ -2038,6 +2134,12 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     background: rgba(255, 255, 255, 0.22);
     color: #fff;
 }
+/* Waiting for the payload: a pill the width a two-digit count will be, so the
+   tab doesn't resize when the number lands. Never "0" — see renderCampusTabs. */
+.campus-tab-count.is-loading {
+    min-width: 1.6em;
+    opacity: 0.55;
+}
 
 @media (max-width: 480px) {
     .campus-tabs { width: 100%; justify-content: center; }
@@ -2186,6 +2288,7 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
     gap: 24px;
     width: 100%;
+    position: relative;   /* anchors .skeleton-veil — see .students-grid */
 }
 
 /* ===== Project Card ===== */
@@ -2202,18 +2305,16 @@ body.nav-open .nav-toggle-bar:nth-child(3) { transform: translateY(-7.5px) rotat
     -webkit-backdrop-filter: blur(14px);
     transition: all 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
     overflow: hidden;
-    animation: fadeInUp 0.55s ease-out backwards;
+    /* Entrance applied inline by renderProjects (staggerCardIn), for the same
+       reason the student card's is: a CSS entrance here fires on the display
+       flip too, so it could not tell "these are new projects" from "you came
+       back to this tab". */
     content-visibility: auto;
     contain-intrinsic-size: 0 420px;
     /* All cards share the same minimum height so a project still waiting on its
        abstract matches the size of the cards that already have one. */
     min-height: 420px;
 }
-/* Returning from a member card → render the grid with no entrance animation. */
-#projectsGrid.no-anim .project-card {
-    animation: none !important;
-}
-
 .project-card::before {
     content: '';
     position: absolute;
@@ -3774,13 +3875,19 @@ body.reader-open .proj-detail-overlay {
    claims. It stands in until the first payload settles, because painting
    "No graduation projects yet" first and the real cards a second later reads as
    a glitch rather than as loading (see renderProjects). */
+/* Card parity, same reasoning as .skeleton-card. A project card has no fixed
+   height — it grows with its abstract and its team list — so this is the middle
+   of the measured range (526px on a phone, 671px at 1280, 733px at 1600) rather
+   than an exact match. The old 260px was shorter than every one of them. */
 .project-card.project-skeleton {
     gap: 14px;
-    min-height: 260px;
+    min-height: 600px;
     justify-content: flex-start;
-    animation: none;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
+}
+@media (max-width: 768px) {
+    .project-card.project-skeleton { min-height: 500px; }
 }
 .project-skeleton .sk-line { height: 14px; width: 100%; }
 .project-skeleton .sk-title { height: 22px; width: 70%; }
@@ -4377,6 +4484,19 @@ body.reader-open .proj-detail-overlay {
     .skeleton-text,
     .skeleton-text-sub,
     .skeleton-social { animation: none !important; opacity: 0.4; }
+    /* The sweep is the only thing that says "still loading" here, so it stays —
+       reduced to a slow, non-directional breath rather than travelling light. */
+    .skeleton-card::after,
+    .project-skeleton::after,
+    .home-track-skeleton::after {
+        animation: skeletonBreathe 2.4s ease-in-out infinite !important;
+        transform: none;
+        background: rgba(255, 255, 255, 0.04);
+    }
+    @keyframes skeletonBreathe {
+        0%, 100% { opacity: 0.25; }
+        50% { opacity: 0.6; }
+    }
 }
 
 /* ===== Number Flip Animation ===== */
@@ -4416,7 +4536,13 @@ body.reader-open .proj-detail-overlay {
     }
 }
 
-/* ===== Skeleton Loader ===== */
+/* ═══ Skeleton Loader ═══════════════════════════════════════════════════════
+   One loading language for the whole site: a placeholder is a still grey block,
+   and ONE band of light sweeps across the card it belongs to. Every skeleton
+   here used to pulse its own opacity on its own 1.5s cycle — four blocks per
+   card, a dozen cards, all breathing out of step, which reads as a page full of
+   broken images rather than as one thing arriving. The sweep is a single
+   composited layer per card, so it also costs less than the pulses did. */
 .skeleton-card {
     position: relative;
     background: rgba(255, 255, 255, 0.02);
@@ -4427,8 +4553,26 @@ body.reader-open .proj-detail-overlay {
     flex-direction: column;
     align-items: center;
     gap: 18px;
-    height: 330px;
+    /* Card parity. Measured, not guessed: a real student card settles at ~420px
+       on a laptop and ~276px on a phone (two narrow columns, `grid-auto-rows:
+       auto`, a smaller photo). A placeholder of the wrong height makes the page
+       resize under the user at the reveal and leaves the dissolving skeleton
+       overhanging the card it is fading into. Phone value below, with the rest
+       of the small-screen geometry. */
+    min-height: 400px;
     overflow: hidden;
+}
+@media (max-width: 768px) {
+    .skeleton-card {
+        min-height: 280px;
+        padding: 20px 12px 16px;
+        gap: 12px;
+        border-radius: 18px;
+    }
+    /* The photo the card will show is 95px here, not 120px. */
+    .skeleton-card .skeleton-photo { width: 95px; height: 95px; }
+    .skeleton-card .skeleton-social { width: 26px; height: 26px; }
+    .skeleton-card .skeleton-socials { margin-top: 4px; gap: 6px; }
 }
 
 .skeleton-photo {
@@ -4465,20 +4609,96 @@ body.reader-open .proj-detail-overlay {
     background: rgba(255, 255, 255, 0.05);
 }
 
-.skeleton-photo,
-.skeleton-text,
-.skeleton-text-sub,
-.skeleton-social {
-    animation: skeletonPulse 1.5s ease-in-out infinite;
+/* ── How many placeholders ──────────────────────────────────────────────────
+   A screenful, whatever the screen is. The markup ships twelve student and six
+   project placeholders and this decides how many of them are visible, because
+   the alternative — JS counting the columns — cannot run until script.js has
+   parsed, which on a phone is well over a second into the load. Four grey tiles
+   adrift on a laptop, or a column of them running off the bottom of a phone,
+   both read as a broken page rather than as a loading one.
+   Deliberately unscoped: these cards spend the last quarter-second of the load
+   inside .skeleton-veil, where .students-grid is no longer their parent. */
+/* Two rows of whatever the grid gives at that width: 2 columns up to 480px
+   (see the .students-grid rules further down), 3-4 through the tablet range,
+   4-6 on a laptop. */
+.skeleton-card:nth-child(n+5),
+.project-skeleton:nth-child(n+3) { display: none; }
+@media (min-width: 481px) {
+    .skeleton-card:nth-child(-n+6) { display: flex; }
+    .skeleton-card:nth-child(n+7) { display: none; }
+}
+@media (min-width: 769px) {
+    .skeleton-card:nth-child(-n+8) { display: flex; }
+    .skeleton-card:nth-child(n+9) { display: none; }
+    .project-skeleton:nth-child(-n+4) { display: flex; }
+    .project-skeleton:nth-child(n+5) { display: none; }
+}
+@media (min-width: 1100px) {
+    .skeleton-card:nth-child(-n+10) { display: flex; }
+    .skeleton-card:nth-child(n+11) { display: none; }
+}
+@media (min-width: 1500px) {
+    .skeleton-card:nth-child(-n+12) { display: flex; }
+    .project-skeleton:nth-child(-n+6) { display: flex; }
 }
 
-@keyframes skeletonPulse {
-    0%, 100% {
-        opacity: 0.6;
-    }
-    50% {
-        opacity: 0.35;
-    }
+/* The sweep — one per skeleton card, and one per project/track skeleton, so a
+   loading grid reads as a single surface catching the light. Each card starts a
+   beat after the one before it (below), which turns the row into a wave instead
+   of a flashbulb. */
+.skeleton-card::after,
+.project-skeleton::after,
+.home-track-skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+        100deg,
+        transparent 20%,
+        rgba(255, 255, 255, 0.07) 42%,
+        rgba(34, 211, 238, 0.07) 52%,
+        transparent 78%
+    );
+    transform: translate3d(-100%, 0, 0);
+    animation: skeletonSweep 1.7s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@keyframes skeletonSweep {
+    to { transform: translate3d(100%, 0, 0); }
+}
+.skeleton-card:nth-child(2)::after,
+.project-skeleton:nth-child(2)::after { animation-delay: 0.09s; }
+.skeleton-card:nth-child(3)::after,
+.project-skeleton:nth-child(3)::after { animation-delay: 0.18s; }
+.skeleton-card:nth-child(4)::after,
+.project-skeleton:nth-child(4)::after { animation-delay: 0.27s; }
+.skeleton-card:nth-child(n+5)::after,
+.project-skeleton:nth-child(n+5)::after { animation-delay: 0.36s; }
+
+/* ── Leaving ────────────────────────────────────────────────────────────────
+   The skeletons don't get cut away; they dissolve over the cards arriving
+   underneath them. `veilSkeletons()` in script.js lifts the skeleton cards out
+   of the grid into this overlay AFTER the real cards have been rendered into
+   the same grid, so for a quarter of a second both exist and one fades through
+   the other. Without it the swap has a blank frame in it — the skeletons are
+   removed and the cards start their entrance at opacity 0 — which is the one
+   moment of a load the user is most likely to be looking at. */
+.skeleton-veil {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    display: grid;
+    pointer-events: none;   /* never intercepts a click meant for a real card */
+    z-index: 2;
+    animation: veilOut 260ms ease-out both;
+}
+@keyframes veilOut {
+    from { opacity: 1; }
+    to   { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .skeleton-veil { display: none; }
 }
 
 /* ===== Contact us — the footer's primary action, so it carries the accent.
@@ -4858,11 +5078,11 @@ body.portal-active .footer { display: none !important; }
 /* ════════════════════════════════════════════
    HOME / Landing page
 ════════════════════════════════════════════ */
+/* Entrance handled by .mode-view — see .yearbook-section. */
 #mode-home {
     width: 100%;
     margin: 0 auto;
     padding: 1rem 0 3rem;
-    animation: fadeInUp 0.5s ease-out backwards;
 }
 /* Inner sections still get comfortable reading width but stretch on big screens */
 .home-stats, .home-feature-grid, .home-step-row { max-width: 1400px; margin-left: auto; margin-right: auto; }
@@ -4994,6 +5214,15 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
     -webkit-text-fill-color: transparent;
     line-height: 1;
 }
+/* Same as the campus pills: a placeholder bar, not a zero. Sized in `em` so it
+   tracks the clamped font size and the tile keeps its height either way. */
+.home-stat-num.is-loading {
+    width: 2.2em;
+    height: 1em;
+    margin: 0 auto;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.07);
+}
 .home-stat-label {
     display: block;
     margin-top: 0.4rem;
@@ -5087,23 +5316,22 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
 /* ── Loading skeleton for the track breakdown (shown until data arrives) ── */
 .home-track-skeleton {
     pointer-events: none;
+    position: relative;   /* the sweep overlay is absolute inside it */
+    overflow: hidden;
 }
 .home-track-skeleton:hover {
     border-color: var(--glass-border);
     background: rgba(255, 255, 255, 0.03);
     transform: none;
 }
+/* A placeholder block is STILL — the light that moves is the one sweeping the
+   card it sits in (see .skeleton-card::after). It used to run a gradient of its
+   own on a different clock, so a project skeleton had four independent
+   shimmers inside one card. */
 .skeleton-box {
     display: inline-block;
     border-radius: 8px;
-    background: linear-gradient(
-        90deg,
-        rgba(255, 255, 255, 0.05) 25%,
-        rgba(255, 255, 255, 0.12) 37%,
-        rgba(255, 255, 255, 0.05) 63%
-    );
-    background-size: 400% 100%;
-    animation: skeleton-shimmer 1.4s ease-in-out infinite;
+    background: rgba(255, 255, 255, 0.06);
 }
 .home-track-skeleton .home-track-count {
     width: 1.6em;
@@ -5322,6 +5550,7 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
 }
 
 /* ── Portal sections (Submit / Admin) ── */
+/* Entrance handled by .mode-view — see .yearbook-section. */
 .portal-section {
     position: relative;
     z-index: 10;
@@ -5329,7 +5558,6 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
     max-width: 1100px;     /* roomy, full-feel page (form fields stay readable) */
     margin: 0 auto;
     padding: 0 0.25rem 2rem;
-    animation: fadeInUp 0.5s ease-out backwards;
 }
 .portal-header { text-align: center; margin-bottom: 1.5rem; }
 .portal-title {

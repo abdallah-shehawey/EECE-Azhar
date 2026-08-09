@@ -1097,12 +1097,68 @@ function maybeRevealGrids() {
   warmFirstScreenPhotos().then(() => {
     _gridsRevealing = false;
     _gridsRevealed = true;
+    // Lift the skeletons out of both grids BEFORE the render wipes them, and
+    // put them back as an overlay after, so the loading state dissolves over
+    // the cards instead of being cut away a frame ahead of them.
+    const veils = [liftSkeletons("studentsGrid"), liftSkeletons("projectsGrid")];
     // Re-derived from the CURRENT model rather than replayed from whatever list
     // was in flight when the gate closed, so the one paint is the latest truth.
     if (typeof applyFilters === "function") applyFilters(true);
     if (typeof renderProjects === "function") renderProjects(true);
     if (typeof renderCampusTabs === "function") renderCampusTabs();
+    // Home is on the same gate: its stat tiles hold a placeholder until here,
+    // and this is the moment they have a real number to count up to.
+    if (currentMode === "home" && typeof renderHomeStats === "function") renderHomeStats();
+    veils.forEach(dissolveVeil);
   });
+}
+
+// ── The handoff from skeletons to cards ─────────────────────────────────────
+// Detach the loading placeholders (so the render that follows can wipe the grid
+// freely) and hand back an overlay holding them, laid out on a copy of the
+// grid's own tracks so every placeholder stays exactly where it was.
+// Both halves carry `:scope >` — a bare ".project-skeleton" after the comma
+// would be a descendant match, not a child one.
+const SKELETON_SEL = ":scope > .skeleton-card, :scope > .project-skeleton";
+// A grid holds its cards and, for the quarter-second the loading state takes to
+// dissolve, the overlay too. Every "is this grid already the right one?" guard
+// counts cards, so it has to count past the overlay — otherwise a payload
+// landing inside that window sees a length mismatch and rebuilds a grid that
+// was already correct, which is the rebuild flicker the guards exist to stop.
+const gridCardCount = (grid) =>
+  grid.children.length - (grid.querySelector(":scope > .skeleton-veil") ? 1 : 0);
+function liftSkeletons(gridId) {
+  const grid = document.getElementById(gridId);
+  if (!grid) return null;
+  const skels = Array.from(grid.querySelectorAll(SKELETON_SEL));
+  if (!skels.length) return null;
+  // Nothing to dissolve over if the grid isn't the section on screen — the
+  // hidden one just drops its skeletons and renders.
+  const cs = getComputedStyle(grid);
+  if (cs.display === "none" || !grid.offsetParent) {
+    skels.forEach((n) => n.remove());
+    return null;
+  }
+  const veil = document.createElement("div");
+  veil.className = "skeleton-veil";
+  veil.setAttribute("aria-hidden", "true");
+  veil.style.gridTemplateColumns = cs.gridTemplateColumns;
+  veil.style.gap = cs.gap;
+  skels.forEach((n) => veil.appendChild(n));
+  return { grid, veil };
+}
+
+function dissolveVeil(entry) {
+  if (!entry) return;
+  const { grid, veil } = entry;
+  grid.appendChild(veil);
+  // The veil carries its own `animation: veilOut … both`, so it starts opaque
+  // and ends invisible on its own; all that's left is to take it out of the DOM
+  // — on the animation's own event, with a timer as the backstop for the tab
+  // being hidden (a background tab never fires animationend).
+  const drop = () => veil.remove();
+  veil.addEventListener("animationend", drop, { once: true });
+  setTimeout(drop, 600);
 }
 
 function prefetchStudentPhotos() {
@@ -3270,27 +3326,32 @@ function setHtmlIfChanged(el, html) {
   return true;
 }
 
-// ── An entrance animation plays ONCE, not on every visit to the tab ─────────
+// ── A CARD's entrance plays once, not on every visit to the tab ─────────────
 // switchMode() shows one section with display:block and hides the rest with
 // display:none, and per the CSS Animations spec a display change RESTARTS every
 // animation on the element and its descendants. So every single visit to the
-// yearbook replayed fadeInUp on the section AND on all 29 student cards, and
-// every visit to Projects on all 9 project cards (both measured in Chrome):
-// the whole grid dropped back to opacity 0 and staggered itself in again
-// although not one node had changed and every photo was already decoded. That
-// is the flicker — the DOM was innocent, the animation wasn't.
+// yearbook replayed the entrance on all 29 student cards, and every visit to
+// Projects on all 9 project cards (both measured in Chrome): the whole grid
+// dropped back to opacity 0 and staggered itself in again although not one node
+// had changed and every photo was already decoded. That is the flicker — the
+// DOM was innocent, the animation wasn't.
 //
-// Once an entrance has finished — or was cut short by leaving the tab, which
-// fires animationcancel — it is pinned with `animation: none`, so coming back
-// paints the cards exactly where they were. Genuinely new cards (a filter or
-// search change rebuilds the grid) are new elements with no pin, so they still
-// animate in.
-const ENTRANCE_ANIMATIONS = new Set(["fadeInUp", "fadeInDown"]);
-// Only the long-lived nodes switchMode toggles. Modals, menus and the filter
-// sheet rebuild or re-flag their DOM on every open, so their own entrances are
-// deliberately left alone.
-const ENTRANCE_ONE_SHOT_SEL =
-  "#mode-home, .yearbook-section, .projects-section, .portal-section, .student-card, .project-card";
+// Once a card's entrance has finished — or was cut short by leaving the tab,
+// which fires animationcancel — it is pinned with `animation: none`, so coming
+// back paints the cards exactly where they were. Genuinely new cards (a filter
+// or search change rebuilds the grid) are new elements with no pin, so they
+// still animate in.
+//
+// The SECTION is the opposite case and is deliberately not pinned: its entrance
+// is playSectionTransition(), applied per navigation rather than per display
+// flip, so it is meant to play every single time. See below.
+const ENTRANCE_ANIMATIONS = new Set(["fadeInUp", "fadeInDown", "cardIn"]);
+// Only the cards. The SECTIONS used to be here too, back when their entrance
+// was a CSS rule that the display flip restarted; their entrance is now
+// playSectionTransition() below, which is driven by the navigation itself and
+// is supposed to play every time. Modals, menus and the filter sheet rebuild or
+// re-flag their DOM on every open, so their own entrances are left alone.
+const ENTRANCE_ONE_SHOT_SEL = ".student-card, .project-card";
 function pinEntranceAnimation(e) {
   const el = e.target;
   if (!(el instanceof Element) || !ENTRANCE_ANIMATIONS.has(e.animationName)) return;
@@ -3299,6 +3360,97 @@ function pinEntranceAnimation(e) {
 }
 document.addEventListener("animationend", pinEntranceAnimation, true);
 document.addEventListener("animationcancel", pinEntranceAnimation, true);
+
+// ── The navigation animation ────────────────────────────────────────────────
+// One animation per navigation, on the section that just appeared. Everything
+// about the old arrangement was inside-out: the entrance lived in CSS on the
+// section, so it fired whenever `display` flipped — which is not the same event
+// as "the user navigated". It replayed on every re-show (the flicker), so it
+// was pinned one-shot to stop that, and then the site animated on the first
+// visit to a tab and never again. Both symptoms, one cause.
+//
+// Driven from switchMode instead, so it fires on the navigation and only on the
+// navigation: swipes, nav clicks, ← →, Back/Forward — every time, forever.
+const _reduceMotion = window.matchMedia
+  ? window.matchMedia("(prefers-reduced-motion: reduce)")
+  : { matches: false };
+
+// Set by the gesture/key that caused the switch, so the section can enter from
+// the side the content came from. Consumed (and cleared) by the next transition
+// — a direction only ever describes the navigation that set it.
+let _navDirection = null;
+let _switchingTimer = 0;
+let _firstTransition = true;
+const MODE_TRANSITION_MS = 300;
+
+function navDirectionBetween(prevMode, mode) {
+  // A cold load has no previous tab to have come from, so it never slides
+  // sideways — whatever the URL was. `currentMode` starts at "home", which used
+  // to make a reload of /yearbook enter from the right as though the user had
+  // just swiped there, while a reload of / (home → home) got no entrance at all.
+  // One neutral settle, the same on every route.
+  if (_firstTransition) return null;
+  if (_navDirection) return _navDirection;
+  // Home / Yearbook / Projects sit in a row, so moving between them has a
+  // direction. Anything else (a portal page, a profile) is not part of that
+  // row and gets the plain vertical entrance.
+  const from = MODES.indexOf(prevMode), to = MODES.indexOf(mode);
+  if (from < 0 || to < 0 || from === to) return null;
+  return to > from ? "next" : "prev";
+}
+
+// ── How a grid of NEW cards arrives ─────────────────────────────────────────
+// Only the first screen is staggered. A card below the fold has
+// `content-visibility: auto`, so it isn't rendered at all — animating it is
+// work the browser does for something nobody can see, and 29 of those (each one
+// a backdrop-filter pane being re-blurred per frame) is what made the yearbook
+// feel heavy on the way in. Cards past the cap are simply in place by the time
+// they are scrolled to. The delay is capped as well, so the last visible card
+// starts within ~0.4s of the first however wide the screen is.
+const CARD_STAGGER_STEP = 0.035; // seconds between neighbours
+const CARD_STAGGER_MAX = 11;     // …after which they all share the last delay
+const CARD_STAGGER_MS = 420;
+
+function staggerCardIn(card, i, limit) {
+  if (i >= limit) return;
+  card.style.animation = `cardIn ${CARD_STAGGER_MS}ms cubic-bezier(0.22, 1, 0.36, 1) both`;
+  card.style.animationDelay = `${Math.min(i, CARD_STAGGER_MAX) * CARD_STAGGER_STEP}s`;
+}
+
+const clearModeView = (n) =>
+  n.classList.remove("mode-view", "mode-view-next", "mode-view-prev");
+
+function playSectionTransition(el, prevMode, mode) {
+  const dir = navDirectionBetween(prevMode, mode);
+  const wasBootstrapped =
+    _firstTransition && document.documentElement.classList.contains(`route-${mode}`);
+  _navDirection = null;
+  _firstTransition = false;
+  if (!el || _reduceMotion.matches) return;
+  // boot.js already had this section on screen before script.js parsed, so the
+  // user has been looking at it for the better part of a second. Fading it in
+  // from nothing now would be the page re-entering after it had arrived. The
+  // entrance it does get is the real one: the skeletons dissolving into cards.
+  if (wasBootstrapped) return;
+
+  // Clear the previous transition wherever it landed: a switch that interrupts
+  // a switch cancels the cleanup timer below, and a hidden section left holding
+  // `will-change` is a compositing layer the GPU keeps for nothing.
+  document.querySelectorAll(".mode-view").forEach(clearModeView);
+  // Reading layout between the removal and the re-add is what restarts the
+  // animation; without it the class list ends the frame unchanged and nothing
+  // replays. (Cheap: one style recalc on an element that was just shown.)
+  void el.offsetWidth;
+  el.classList.add("mode-view");
+  if (dir) el.classList.add(dir === "next" ? "mode-view-next" : "mode-view-prev");
+
+  // Take the classes off once it has played: `will-change` on a section that is
+  // no longer animating is a compositing layer the GPU holds for nothing. One
+  // timer, restarted by a switch that interrupts a switch — and the sweep above
+  // catches whatever an interrupted one left behind.
+  clearTimeout(_switchingTimer);
+  _switchingTimer = setTimeout(() => clearModeView(el), MODE_TRANSITION_MS + 40);
+}
 
 function setEl(id, t) { const el = document.getElementById(id); if (el) el.textContent = t; }
 // Same, for a line built out of already-escaped pieces (e.g. a department <abbr>).
@@ -3400,7 +3552,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
   // The empty grid never takes this path: two different filter states both
   // matching nobody share a signature but not the message under them.
   const sig = yearbookRenderSignature(list);
-  if (list.length > 0 && grid.dataset.sig === sig && grid.children.length === list.length) {
+  if (list.length > 0 && grid.dataset.sig === sig && gridCardCount(grid) === list.length) {
     grid.dataset.dbv = String(_dbVersion);
     // The DOM is right, but these cards close over student objects from the
     // PREVIOUS payload — applyDbPayload rebuilds STUDENTS from scratch, so
@@ -3426,16 +3578,19 @@ function renderYearbook(list = campusStudents(), animate = true) {
   }
   noResults.style.display = "none";
 
+  // Cards animate in when the content itself is new — the first reveal, a
+  // filter or search change, a campus switch. NOT on a tab switch: arriving at
+  // the yearbook is the section's animation to play (see playSectionTransition),
+  // and restaging the whole grid on top of it was both the flicker and the lag.
+  // Capped independently of firstScreenCardCount(), which is sized for photo
+  // warming and reaches 20+ on a wide laptop: past a dozen the stagger is no
+  // longer a sequence anyone can follow, just more elements moving at once.
+  const staggerLimit = animate ? Math.min(firstScreenCardCount(), 12) : 0;
+
   list.forEach((student, i) => {
     const card = document.createElement("div");
     card.className = "student-card";
-    // Entrance animation plays on fresh entry + every filter/search change
-    // (the user WANTS the grid to "re-open" then). It's skipped only when
-    // returning from a card/profile so the grid stays put on the way back.
-    if (animate) {
-      card.style.animation = "fadeInUp 0.5s ease-out both";
-      card.style.animationDelay = `${(i % 10) * 0.06}s`; // cycle delay so it doesn't get too long
-    }
+    staggerCardIn(card, i, staggerLimit);
 
     const photoWrap = document.createElement("div");
     photoWrap.className = "student-photo-wrap";
@@ -4185,15 +4340,22 @@ function renderCampusTabs() {
   ["yearbook", "projects"].forEach((mode) => {
     const host = document.querySelector(`#mode-${mode} .campus-tabs`);
     if (!host) return;
-    host.innerHTML = CAMPUSES.map((c) => {
+    // Same rule as the home stats: a campus whose students haven't arrived does
+    // not have "0" of them. The count is a placeholder pill until they do.
+    const loading = !_gridsRevealed;
+    const html = CAMPUSES.map((c) => {
       const n = mode === "yearbook" ? campusStudents(c.gender).length : campusProjects(c.gender).length;
       const on = c.gender === currentCampus;
       return `<button type="button" class="campus-tab${on ? " active" : ""}" role="tab"
         aria-selected="${on}" data-campus="${c.slug}">
         <span class="campus-tab-label">${c.label}</span>
-        <span class="campus-tab-count">${n}</span>
+        <span class="campus-tab-count${loading ? " is-loading" : ""}">${loading ? "" : n}</span>
       </button>`;
     }).join("");
+    // Idempotent: this runs on every entry to either tab, and re-assigning the
+    // same innerHTML would throw away the buttons (and their listeners) to build
+    // identical ones — the flicker rule the grids already follow.
+    if (!setHtmlIfChanged(host, html)) return;
     host.querySelectorAll(".campus-tab").forEach((btn) => {
       btn.addEventListener("click", () => setCampus(campusFromSlug(btn.dataset.campus)));
     });
@@ -4319,9 +4481,17 @@ function archivedDocCount(projects) {
 }
 
 function renderHomeStats() {
+  // A stat that hasn't loaded is not zero. Until the payload settles these read
+  // as a placeholder bar rather than "0 Students", which is both wrong and the
+  // one number on the page nobody would want to see. The count-up then runs
+  // once, from 0 to the real figure, when there is a real figure to run to.
+  const loading = !_gridsRevealed;
   const set = (id, n) => {
     const el = document.getElementById(id);
-    if (el) animateCount(el, n);
+    if (!el) return;
+    el.classList.toggle("is-loading", loading);
+    if (loading) el.textContent = "";
+    else animateCount(el, n);
   };
   const years = new Set(STUDENTS.map((s) => s.classYear).filter(Boolean));
   set("statStudents", STUDENTS.length);
@@ -4789,8 +4959,13 @@ function switchProjectCat(cat) {
 // The projects grid has no markup skeletons of its own (index.html leaves it
 // empty), so its loading state is built here — the shape of a card, none of its
 // claims. Used before the data settles AND while the reveal gate is shut.
+// The placeholders ship in the markup (index.html), so the usual case here is
+// "leave them exactly where they are" — repainting identical HTML would restart
+// every sweep mid-stroke. This rebuilds them only if something has already
+// emptied the grid, e.g. a campus switch back into a still-loading state.
 function projectsLoadingSkeleton(grid) {
-  setHtmlIfChanged(grid, Array.from({ length: 3 }).map(() => `
+  if (grid.querySelector(":scope > .project-skeleton")) return;
+  setHtmlIfChanged(grid, Array.from({ length: 6 }).map(() => `
     <div class="project-card project-skeleton" aria-hidden="true">
       <span class="skeleton-box sk-line sk-title"></span>
       <span class="skeleton-box sk-line sk-meta"></span>
@@ -4807,9 +4982,6 @@ function renderProjects(animate = true) {
   // reveal as the yearbook (see maybeRevealGrids).
   if (!_gridsRevealed) return projectsLoadingSkeleton(grid);
   grid.dataset.dbv = String(_dbVersion); // rendered against the current data
-  // Returning from a member's card/profile (history replay) must NOT replay the
-  // entrance animation — the grid should stay put, like the yearbook.
-  grid.classList.toggle("no-anim", !animate);
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -4852,7 +5024,7 @@ function renderProjects(animate = true) {
     (p.team || []).map((m) => [m.name, m.leader ? 1 : 0, memberStudentId(m), m.uid || ""]),
     window.Thesis ? String(window.Thesis.cardBadge(p) || "") : "",
   ]));
-  if (grid.dataset.sig === sig && grid.children.length === filtered.length) {
+  if (grid.dataset.sig === sig && gridCardCount(grid) === filtered.length) {
     filtered.forEach((project, i) => {
       const card = grid.children[i];
       if (card) card._project = project;
@@ -4864,6 +5036,12 @@ function renderProjects(animate = true) {
   grid.innerHTML = "";
   grid.__lastHtml = null; // the cards are built node by node — drop the loading/empty marker
 
+  // Same rule as the yearbook: new content animates, a tab switch doesn't (the
+  // section's own transition covers that). A project card is twice the size of
+  // a student card, so a screen holds fewer — but firstScreenCardCount reads
+  // the yearbook's columns, and 9 projects were staggering up to 0.9s deep.
+  const staggerLimit = animate ? 6 : 0;
+
   filtered.forEach((project, idx) => {
     // Per-project key so "All" view colours each card by its own category. The
     // family (digital/embedded/…) drives both the colour and the icon, so any
@@ -4871,7 +5049,7 @@ function renderProjects(animate = true) {
     const catKey = categoryFamily(project.category);
     const card = document.createElement("div");
     card.className = `project-card cat-${catKey}`;
-    card.style.animationDelay = `${idx * 0.1}s`;
+    staggerCardIn(card, idx, staggerLimit);
     if (project._key) card.dataset.projKey = project._key;
 
     // ── Card Top: badge + icon ──
@@ -6349,13 +6527,19 @@ function initSwipeGesture() {
       if (Math.abs(deltaX) < 60 || Math.abs(deltaX) < Math.abs(deltaY)) return;
 
       const currentIdx = MODES.indexOf(currentMode);
+      // Tell the transition which way the finger went, so the new section comes
+      // in from the side the old one left towards. The gesture is the authority,
+      // not the tab order: swiping left off the LAST tab wraps round to Home,
+      // and that still has to look like moving forwards.
       if (deltaX < 0) {
         // Swipe LEFT → next mode
         const nextIdx = (currentIdx + 1) % MODES.length;
+        _navDirection = "next";
         switchMode(MODES[nextIdx]);
       } else {
         // Swipe RIGHT → previous mode
         const prevIdx = (currentIdx - 1 + MODES.length) % MODES.length;
+        _navDirection = "prev";
         switchMode(MODES[prevIdx]);
       }
     },
@@ -6391,9 +6575,11 @@ function initKeyboardNav() {
     const idx = MODES.indexOf(currentMode);
     switch (e.key) {
       case "ArrowRight":
+        _navDirection = "next"; // wraps like the swipe, and reads like it too
         switchMode(MODES[(idx + 1) % MODES.length]);
         break;
       case "ArrowLeft":
+        _navDirection = "prev";
         switchMode(MODES[(idx - 1 + MODES.length) % MODES.length]);
         break;
       case "1":
@@ -7088,6 +7274,16 @@ function switchMode(mode, fromHistory = false) {
   } else if (mode === "profile" && sections.profile) {
     // The DOM is populated by openFullProfile() before it calls switchMode().
     sections.profile.style.display = "block";
+  }
+
+  // The one animation this navigation gets. Last, so it runs on a section that
+  // is already shown and already filled — an animation started before the grid
+  // renders into it plays against an empty box and finishes as the cards land.
+  // Same-mode calls (an edit↔view toggle, re-opening the same profile) aren't
+  // navigations and don't get one — except the very first, which is the page
+  // itself arriving and has to play even when the route happens to be Home.
+  if (prevMode !== mode || _firstTransition) {
+    playSectionTransition(sections[mode], prevMode, mode);
   }
 }
 

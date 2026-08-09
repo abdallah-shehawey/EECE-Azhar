@@ -42,7 +42,14 @@
 // A cached v11 index.html has no such element, so the fresh script.js falls
 // back to a toast — the one case where the old shell degrades quietly rather
 // than breaking, but the whole point of the change is that it must be seen.
-const CACHE_VERSION = "eece-v12";
+// v13: the six mode sections lost their inline `style="display:none"` — they are
+// hidden by style.css now, so boot.js can unhide the one the URL asks for before
+// script.js has parsed. A fresh index.html next to a cached v12 style.css has
+// nothing hiding them at all: home, the yearbook, projects, the submit form, the
+// admin panel and a profile shell would all paint at once until script.js ran.
+// (The reverse pairing is harmless — a cached v12 index.html still carries the
+// inline attribute and simply never gets the early section.)
+const CACHE_VERSION = "eece-v13";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -54,6 +61,10 @@ const PRECACHE_URLS = [
   // Blocking <head> script — an offline load without it paints at the wrong
   // root font size on a phone with large system text.
   "./font-guard.js",
+  // The other blocking <head> script: it decides which section is on screen for
+  // the first second of a load, so an offline visitor without it stares at a
+  // navbar over nothing until script.js finishes parsing.
+  "./boot.js",
   "./script.js",
   "./portal.js",
   "./thesis-upload.js",
