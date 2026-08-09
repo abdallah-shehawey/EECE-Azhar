@@ -94,17 +94,18 @@
 
             <div class="navbar-actions">
                 <div class="auth-area" id="authArea">
-                    <!-- ONE control on the bar, signed in or not: a profile avatar
-                         and a chevron. It looks identical before and after the
-                         session resolves, so a refresh can no longer flash
-                         "Sign in" and then swap to an avatar — only what's INSIDE
-                         the dropdown depends on the session (data-auth below:
+                    <!-- ONE control on the bar, signed in or not: a generic person
+                         glyph and a chevron. It is byte-for-byte the same before
+                         and after the session resolves — the Google photo is NOT
+                         painted here on purpose (owner's call), it only appears in
+                         the dropdown's account header. So a refresh can never flash
+                         one thing and swap to another; only what's INSIDE the
+                         dropdown depends on the session (data-auth below:
                          pending → out / in). -->
                     <div id="userMenu" class="user-menu" data-auth="pending">
                         <button id="userChip" class="user-chip" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="userDropdown" aria-label="Account">
                             <span class="user-avatar-wrap">
-                                <img id="userAvatar" class="user-avatar" alt="" referrerpolicy="no-referrer" hidden />
-                                <svg id="userAvatarFallback" class="user-avatar-fallback" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+                                <svg class="user-avatar-fallback" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                             </span>
                             <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
                         </button>

@@ -477,39 +477,47 @@ function deptShort(id) {
 /*
  * ── The account control ──
  *
- * The navbar shows the same thing to everyone: an avatar and a chevron. What
- * changes with the session is the DROPDOWN — #userMenu[data-auth] switches it
- * between "pending", "out" (one Sign-in item) and "in" (name + Gmail + photo,
- * then that account's options). Keeping the bar itself constant is what removed
- * the refresh flicker: it used to paint a "Sign in" button, then replace it with
- * a differently-sized name chip once Firebase answered.
+ * The navbar shows the same thing to everyone: a generic person glyph and a
+ * chevron — the signed-in photo is deliberately NOT painted there, so the bar
+ * is identical signed in and signed out. What changes with the session is the
+ * DROPDOWN — #userMenu[data-auth] switches it between "pending", "out" (one
+ * Sign-in item) and "in" (name + Gmail + photo, then that account's options).
+ * Keeping the bar itself constant is what removed the refresh flicker: it used
+ * to paint a "Sign in" button, then replace it with a differently-sized name
+ * chip once Firebase answered.
  */
 
 /**
- * Show either the photo or the generic person glyph in one of the avatar
- * circles. Both nodes stay in the DOM and we only toggle which is visible, so
+ * Show either the photo or the generic person glyph in the dropdown's avatar
+ * circle. Both nodes stay in the DOM and we only toggle which is visible, so
  * the circle never collapses while an image loads — and a photo that fails
  * (Google's CDN 403s on some accounts) falls back to the glyph rather than
- * leaving a broken image in the navbar.
+ * leaving a broken image in the menu.
+ *
+ * Toggle it with the ATTRIBUTE, never `el.hidden = …`: `hidden` is an IDL
+ * attribute of HTMLElement, and the fallback here is an <svg>. `svg.hidden =
+ * true` therefore sets a plain JS expando and reflects nothing, so the glyph
+ * stayed on screen next to the photo — the two of them squeezed side by side
+ * inside a 38px circle, which is what made the signed-in avatar look broken.
  */
 function paintAvatar(imgId, fallbackId, url) {
   const img = $(imgId), fallback = $(fallbackId);
   if (!img || !fallback) return;
+  const show = (el, on) => { if (on) el.removeAttribute("hidden"); else el.setAttribute("hidden", ""); };
   if (url) {
-    img.onerror = () => { img.hidden = true; fallback.hidden = false; };
+    img.onerror = () => { show(img, false); show(fallback, true); };
     if (img.getAttribute("src") !== url) img.setAttribute("src", url); // don't re-fetch on every repaint
-    img.hidden = false;
-    fallback.hidden = true;
+    show(img, true);
+    show(fallback, false);
   } else {
     img.removeAttribute("src");   // not src="" — that re-requests the page itself
-    img.hidden = true;
-    fallback.hidden = false;
+    show(img, false);
+    show(fallback, true);
   }
 }
 
-/** Paint an identity into the chip and the dropdown's header. */
+/** Paint an identity into the dropdown's header (the bar never shows a photo). */
 function paintAccount({ name = "", email = "", photo = "" } = {}) {
-  paintAvatar("userAvatar", "userAvatarFallback", photo);
   paintAvatar("menuAccountAvatar", "menuAccountFallback", photo);
   setText("menuAccountName", name || "Account");
   setText("menuAccountEmail", email || "");
