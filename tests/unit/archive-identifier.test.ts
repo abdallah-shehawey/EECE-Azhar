@@ -35,8 +35,10 @@ const ourEmptyShell = (id: string) => ({
   // Exactly what a rejected upload leaves behind: IA's own bookkeeping, no PDF.
   files: [{ name: `${id}_meta.xml` }, { name: `${id}_files.xml` }, { name: `${id}_archive.torrent` }],
 });
-const ourItemWithABook = (id: string) => ({
-  metadata: { identifier: id, contributor: "Al-Azhar University" },
+/** Holds a document, but not ours — e.g. another cohort's project that
+ *  slugifies to the same base, or an item predating the stamp. */
+const ourItemWithABook = (id: string, stamp?: string) => ({
+  metadata: { identifier: id, contributor: "Al-Azhar University", ...(stamp ? { "eece-document": stamp } : {}) },
   files: [{ name: `${id}_meta.xml` }, { name: "book.pdf" }],
 });
 const somebodyElses = (id: string) => ({
@@ -96,10 +98,39 @@ describe("archive.org identifier selection", () => {
     expect(identifierUsed()).toBe(BASE);
   });
 
-  it("steps past an item that already holds a document", async () => {
+  it("steps past an item holding a document that predates the stamp", async () => {
     mockIa({ [BASE]: ourItemWithABook(BASE) });
     await run();
     expect(identifierUsed()).toBe(`${BASE}-2`);
+  });
+
+  it("REPLACES INTO its own item rather than landing beside it", async () => {
+    // Three copies of one 62 MB book came from this: re-uploading the same
+    // document saw a name holding a file, called it taken, and took the next.
+    mockIa({ [BASE]: ourItemWithABook(BASE, "p1/thesis") });
+    await run();
+    expect(identifierUsed()).toBe(BASE);
+  });
+
+  it("does not overwrite a DIFFERENT document that slugifies the same", async () => {
+    // The 2026 male and female "V2X - Collision Avoidance" share a base name.
+    mockIa({ [BASE]: ourItemWithABook(BASE, "another-project/thesis") });
+    await run();
+    expect(identifierUsed()).toBe(`${BASE}-2`);
+  });
+
+  it("stamps the document it uploaded, so the next attempt can find it", async () => {
+    let headers: Record<string, string> = {};
+    vi.stubGlobal("fetch", async (input: string, init?: { method?: string; headers?: Record<string, string> }) => {
+      if (String(input).startsWith("https://archive.org/metadata/")) {
+        return { ok: true, json: async () => free } as unknown as Response;
+      }
+      headers = init?.headers ?? {};
+      puts.push(String(input));
+      return { ok: true, status: 200, text: async () => "" } as unknown as Response;
+    });
+    await run();
+    expect(headers["x-archive-meta-eece-document"]).toBe("p1/thesis");
   });
 
   it("never uploads into a stranger's item, empty or not", async () => {

@@ -42,24 +42,41 @@ const IA_CONTRIBUTOR = "Al-Azhar University";
  *  outside this set is something somebody uploaded. */
 const IA_GENERATED_FILE = /_(?:meta\.xml|files\.xml|meta\.sqlite|reviews\.xml|archive\.torrent)$/;
 
+/** Which document an item holds, stamped so a later upload can recognise its
+ *  own item — see identifierTaken. Two cohorts can name a project identically
+ *  (the 2026 male and female "V2X - Collision Avoidance" both slugify to the
+ *  same base), so the project NAME cannot answer this; the document id has to. */
+function documentStamp(projectId: string, kind: ThesisKind): string {
+  return `${projectId}/${kind}`;
+}
+
 /**
- * Is `id` unusable for this upload?
+ * Is `id` unusable for this document?
  *
- * Deliberately NOT the same question as "does the item exist".
+ * Deliberately NOT the question "does the item exist", which is what this used
+ * to ask and what produced the mess it now avoids.
+ *
  * `x-archive-auto-make-bucket` creates the item BEFORE archive.org validates
  * the PDF, so every upload its parser refuses (ArchiveContentRejected below)
  * leaves a fully-described item behind with no file in it. Counting those as
- * taken is what walked one book onto `…-v2v-and-v2x-5`: four rejections, four
- * names burned, and an IA identifier can never be released again.
+ * taken walked one book onto `…-v2v-and-v2x-5`: four rejections, four names
+ * burned, and an IA identifier can never be released again.
  *
- * An EMPTY item carrying our own contributor stamp is therefore reusable — it
- * is a previous attempt at this exact document, and uploading into it is what
- * should have happened on the second try. Anything holding a real file, or
- * belonging to somebody else, stays off limits.
+ * Re-uploading the SAME document did the same thing for a different reason —
+ * the item held a file, so it read as taken and the replacement landed under a
+ * new name beside its own predecessor. Three copies of one 62 MB book came
+ * from that. `x-archive-keep-old-version` was always there to make an
+ * overwrite safe; nothing ever let it happen.
+ *
+ * So an item is reusable when it is OURS and either empty or stamped with this
+ * same document. Anything else — a stranger's item, or one holding a different
+ * document that happens to slugify the same — stays off limits. Items uploaded
+ * before the stamp existed carry no stamp and are reused only while empty,
+ * which is the older, safer half of this rule.
  */
-async function identifierTaken(id: string): Promise<boolean> {
+async function identifierTaken(id: string, stamp: string): Promise<boolean> {
   let j: {
-    metadata?: { identifier?: string; contributor?: string };
+    metadata?: { identifier?: string; contributor?: string; "eece-document"?: string };
     files?: { name?: string }[];
   };
   try {
@@ -77,8 +94,9 @@ async function identifierTaken(id: string): Promise<boolean> {
   }
   // An unused identifier returns an empty object rather than a 404.
   if (!j.metadata?.identifier) return false;
-  const holdsAFile = (j.files ?? []).some((f) => !IA_GENERATED_FILE.test(f.name ?? ""));
-  return holdsAFile || j.metadata.contributor !== IA_CONTRIBUTOR;
+  if (j.metadata.contributor !== IA_CONTRIBUTOR) return true;
+  if (j.metadata["eece-document"] === stamp) return false;
+  return (j.files ?? []).some((f) => !IA_GENERATED_FILE.test(f.name ?? ""));
 }
 
 async function buildIdentifier(project: Project, projectId: string, kind: ThesisKind): Promise<string> {
@@ -93,10 +111,11 @@ async function buildIdentifier(project: Project, projectId: string, kind: Thesis
   // An Arabic-only project name slugifies to nothing; fall back to the doc id.
   const safeBase = /[a-z0-9]$/.test(base) ? base : `azhar-eece-${slugify(projectId) || Date.now()}${suffix}`;
 
-  if (!(await identifierTaken(safeBase))) return safeBase;
+  const stamp = documentStamp(projectId, kind);
+  if (!(await identifierTaken(safeBase, stamp))) return safeBase;
   for (let i = 2; i <= 20; i++) {
     const candidate = `${safeBase}-${i}`;
-    if (!(await identifierTaken(candidate))) return candidate;
+    if (!(await identifierTaken(candidate, stamp))) return candidate;
   }
   throw new Error("Could not find a free archive.org identifier");
 }
@@ -172,6 +191,9 @@ export async function publishToArchive(params: {
   put("x-archive-meta-date", project.classYear || String(new Date().getFullYear()));
   put("x-archive-meta-licenseurl", LICENSE_URL[doc.license ?? ""] ?? "");
   put("x-archive-meta-contributor", IA_CONTRIBUTOR);
+  // Which document this item holds, so a later upload of the same one lands
+  // HERE rather than beside it under a fresh name — see identifierTaken.
+  put("x-archive-meta-eece-document", documentStamp(projectId, kind));
   // Cross-link the mirror back to the DOI, so anyone landing here first finds
   // the citable record.
   put("x-archive-meta-external-identifier", doc.doi ? `urn:doi:${doc.doi}` : undefined);
