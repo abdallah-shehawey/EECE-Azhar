@@ -443,9 +443,13 @@ function applyDbPayload({ studentsData, projectsData, profilesData, departmentsD
   if (currentMode === "home" && typeof renderHomeStats === "function") renderHomeStats();
 
   // Re-render whichever view is currently active so it reflects the new data.
+  // Never animated: a payload landing in the background is not something the
+  // user did, and restaging the grid under them reads as the page reloading.
+  // (The projects branch used to default to `true` and animate, which the
+  // yearbook branch beside it has never done.)
   if (typeof currentMode !== "undefined") {
     if (currentMode === "projects" && typeof renderProjects === "function") {
-      renderProjects();
+      renderProjects(false);
     } else if (currentMode === "yearbook" && typeof applyFilters === "function") {
       applyFilters(false);
     }
@@ -4422,8 +4426,14 @@ function setCampus(gender, { fromHistory = false } = {}) {
   buildProjectFilterPanel();
   if (typeof renderActiveFilterChips === "function") renderActiveFilterChips();
   if (typeof renderProjectActiveChips === "function") renderProjectActiveChips();
-  applyFilters(false);
-  renderProjects(false);
+  // Boys ↔ Girls swaps every card on the screen for a different set of people —
+  // as much of a change as any filter, and those have always animated. Both
+  // grids, because switching campus on one tab changes the other one too.
+  // Not when the campus didn't actually change (tapping the tab you're on), and
+  // not on a Back/Forward replay, which lands you where you left off.
+  const entrance = changed && !fromHistory;
+  applyFilters(entrance);
+  renderProjects(entrance);
 }
 window.setCampus = setCampus;
 window.currentCampusGender = () => currentCampus;
