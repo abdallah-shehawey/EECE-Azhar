@@ -63,9 +63,18 @@
     }
   }
 
-  /** Paint an identity into the dropdown's header (the bar never shows a photo). */
+  /**
+   * Paint an identity into the navbar chip AND the dropdown's header.
+   *
+   * The chip shows the account's own Google photo (owner's call, 2026-08-10).
+   * That was deliberately not done while the photo could only arrive after
+   * Firebase answered — a generic glyph turning into a face a second into every
+   * load is worse than no face at all. It is safe now because this runs from
+   * the snapshot before anything else paints, so the photo is simply there.
+   */
   function paintAccount(a) {
     a = a || {};
+    paintChipPhoto(a.photo || "");
     paintAvatar("menuAccountAvatar", "menuAccountFallback", a.photo || "");
     setText("menuAccountName", a.name || "Account");
     setText("menuAccountEmail", a.email || "");
@@ -73,8 +82,14 @@
     if (chip) chip.setAttribute("aria-label", a.name ? "Account: " + a.name : "Account");
   }
 
-  /** Switch the dropdown between "pending" / "out" / "in" (see style.css). */
+  /**
+   * Switch the dropdown between "pending" / "out" / "in" (see style.css), and
+   * mirror it onto <html> — that is the copy boot.js can set from <head>, and
+   * leaving it saying "in" after a sign-out would keep the head-time rules
+   * describing a session that has ended.
+   */
   function setAuthMenuState(state) {
+    if (state !== "pending") document.documentElement.dataset.auth = state;
     var menu = $("userMenu");
     if (menu) menu.dataset.auth = state;
   }
@@ -95,11 +110,55 @@
     }
   }
 
-  /** The home hero's primary button says the same thing as the menu entry. */
+  /**
+   * The home hero's primary button says the same thing as the menu entry. Both
+   * labels are in the markup and this only picks one, via <html data-hasprofile>
+   * — the same switch boot.js can throw from <head>, before the button exists.
+   */
   function paintHomeCta(signedIn, hasProfile) {
-    var cta = $("homeProfileCta");
-    if (!cta) return;
-    cta.textContent = (signedIn && hasProfile) ? "My profile" : "Create your profile";
+    document.documentElement.dataset.hasprofile = (signedIn && hasProfile) ? "1" : "0";
+  }
+
+  /**
+   * The chip's photo. A CSS variable rather than an <img> so that boot.js can
+   * declare it from <head>, before the navbar is parsed; this is the same
+   * mechanism, used later, for the confirmed value.
+   */
+  function paintChipPhoto(url) {
+    var root = document.documentElement;
+    var safe = /^(https:\/\/|data:image\/)/.test(url || "") && !/["'()\\\s]/.test(url);
+    var style = document.getElementById("authChipPhoto");
+    if (!safe) {
+      root.classList.remove("chip-photo");
+      if (style) style.textContent = "";
+      return;
+    }
+    if (!style) {
+      style = document.createElement("style");
+      style.id = "authChipPhoto";
+      document.head.appendChild(style);
+    }
+    var css = ':root{--chip-photo:url("' + url + '")}';
+    if (style.textContent !== css) style.textContent = css;
+    root.classList.add("chip-photo");
+  }
+
+  /**
+   * The admin's own options. They are `display:none` in the markup, so without
+   * this the one account that has them watched them appear a second into every
+   * reload — the most visible "the site is still thinking" tell there was.
+   */
+  var ADMIN_ITEMS = ["menuAdminBtn", "menuAdminAddBtn", "menuAdminEditBtn",
+                     "menuAdminAddProjBtn", "menuAdminEditProjBtn"];
+  function paintAdminItems(isAdmin) {
+    // The attribute is what boot.js can set from <head>; the inline value is
+    // explicit on BOTH branches so this always wins over the attribute, whatever
+    // the snapshot guessed.
+    document.documentElement.dataset.admin = isAdmin ? "1" : "0";
+    ADMIN_ITEMS.forEach(function (id) {
+      var el = $(id);
+      if (el) el.style.display = isAdmin ? "flex" : "none";
+    });
   }
 
   function readHint() {
@@ -114,7 +173,8 @@
 
   /** Paint the last resolved session, before anything can contradict it. */
   function applySnapshot() {
-    var hint = readHint();
+    // boot.js already parsed it in <head>; re-read only if it didn't run.
+    var hint = window.__authHint || readHint();
     if (hint && hint.signedIn) {
       /* The globals come FIRST. script.js runs next and decides the owner's
          "Edit profile" button, the project-edit controls and the admin controls
@@ -134,6 +194,7 @@
       paintAccount(hint);
       paintProfileEntry(!!hint.hasProfile);
       paintHomeCta(true, !!hint.hasProfile);
+      paintAdminItems(!!hint.isAdmin);
       setAuthMenuState("in");
       document.body.classList.add("auth-ready", "is-authed");
     } else {
@@ -144,6 +205,11 @@
          localStorage was cleared while the Firebase session survived would
          flash that line at someone who turns out to be signed in. */
       setAuthMenuState("out");
+      // Only ever clears what a snapshot put up; on a genuinely signed-out load
+      // boot.js set none of it and these are already the defaults.
+      paintHomeCta(false, false);
+      paintAdminItems(false);
+      paintChipPhoto("");
     }
     return hint;
   }
@@ -156,6 +222,7 @@
     setAuthMenuState: setAuthMenuState,
     paintProfileEntry: paintProfileEntry,
     paintHomeCta: paintHomeCta,
+    paintAdminItems: paintAdminItems,
     readHint: readHint,
     writeHint: writeHint,
   };

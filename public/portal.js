@@ -477,14 +477,17 @@ function deptShort(id) {
 /*
  * ── The account control ──
  *
- * The navbar shows the same thing to everyone: a generic person glyph and a
- * chevron — the signed-in photo is deliberately NOT painted there, so the bar
- * is identical signed in and signed out. What changes with the session is the
- * DROPDOWN — #userMenu[data-auth] switches it between "pending", "out" (one
- * Sign-in item) and "in" (name + Gmail + photo, then that account's options).
- * Keeping the bar itself constant is what removed the refresh flicker: it used
- * to paint a "Sign in" button, then replace it with a differently-sized name
- * chip once Firebase answered.
+ * One control on the bar: a 28px avatar circle and a chevron, the same SIZE
+ * signed in or out, so nothing on the navbar can ever reflow. Signed in it
+ * carries the account's own Google photo, signed out a generic person glyph
+ * (the photo was left off entirely until 2026-08-10, when the snapshot made it
+ * available on the first frame — before that it could only have popped in a
+ * second late, which is worse than not showing it). What the session really
+ * changes is the DROPDOWN — #userMenu[data-auth] switches it between "pending",
+ * "out" (one Sign-in item) and "in" (name + Gmail + photo, then that account's
+ * options). Keeping the bar's geometry constant is what removed the original
+ * refresh flicker: it used to paint a "Sign in" button, then replace it with a
+ * differently-sized name chip once Firebase answered.
  */
 
 /*
@@ -503,6 +506,7 @@ const {
   setAuthMenuState,
   paintProfileEntry,
   paintHomeCta,
+  paintAdminItems,
   readHint: readAuthHint,
   writeHint: writeAuthHint,
 } = window.__authUI;
@@ -1134,6 +1138,19 @@ function toggleUserMenu() {
 
 onAuthStateChanged(auth, async (user) => {
   currentUser = user;
+  // What the page is ALREADY painted with — auth-boot.js put these up from the
+  // session snapshot before this module could run. In the normal case (the same
+  // account, still signed in) every one of them is already correct, and then
+  // there is nothing here to repaint: re-rendering a grid or reopening a profile
+  // to arrive at the identical result is exactly the "scratch" a returning user
+  // sees on a site that has, in fact, never lost their session.
+  const painted = {
+    uid: window.__myUid || null,
+    isAdmin: !!window.__isAdmin,
+    projectId: window.__myProjectId || null,
+    studentKey: window.__myStudentKey || null,
+    handle: window.__myHandle || null,
+  };
   // Anything the account menu was asked to do waits until this run finishes —
   // the profile lookup below is what decides "My profile" vs "Create profile".
   __accountResolved = false;
@@ -1167,11 +1184,20 @@ onAuthStateChanged(auth, async (user) => {
     document.body.classList.toggle("is-authed", !!user);
     updateAuthUI();
   }
-  // Re-render the yearbook so admin delete buttons appear/disappear.
+  // Re-render the yearbook so admin delete buttons appear/disappear — but ONLY
+  // if admin-ness actually changed from what the grid was drawn with. For the
+  // admin's own reload the snapshot already said "admin", so the buttons are
+  // there and rebuilding 34 cards would just be a visible hiccup.
   // No entrance animation — this is a silent in-place refresh, not a navigation.
-  if (typeof window.applyFilters === "function" && document.body.dataset.mode === "yearbook") {
-    window.applyFilters(false);
-  }
+  let renderedAdmin = painted.isAdmin;
+  const syncAdminGrids = () => {
+    if (renderedAdmin === isAdmin) return;
+    renderedAdmin = isAdmin;
+    if (typeof window.applyFilters === "function" && document.body.dataset.mode === "yearbook") {
+      window.applyFilters(false);
+    }
+  };
+  syncAdminGrids();
   // Set by any lookup below that could not answer "does this account have a
   // card?" — a rules rejection, an offline read, a half-finished claim. The
   // onboarding nudge treats "don't know" as "has one": pushing an existing
@@ -1279,12 +1305,40 @@ onAuthStateChanged(auth, async (user) => {
   // The lookup is done: publish this account's card identity (claimKey is the
   // /students doc id on the signed-in user's own copy) before updateAuthUI
   // saves the snapshot that the next load paints from.
-  window.__myStudentKey = (myProfile && (myProfile.claimKey || myProfile._key || myProfile.id)) || null;
-  window.__myHandle = (myProfile && (myProfile.username || myProfile.slug)) || null;
-  updateAuthUI({ profileKnown: true });
+  if (cardLookupFailed) {
+    // The read never answered, so it is not evidence of anything. Put back what
+    // the snapshot was painting — wiping it here would pull the owner's own
+    // controls off the page they are already looking at.
+    window.__myStudentKey = painted.studentKey;
+    window.__myHandle = painted.handle;
+    window.__myProjectId = painted.projectId;
+  } else {
+    window.__myStudentKey = (myProfile && (myProfile.claimKey || myProfile._key || myProfile.id)) || null;
+    window.__myHandle = (myProfile && (myProfile.username || myProfile.slug)) || null;
+  }
+  /* `profileKnown` means the lookup ANSWERED, not that it ran. A read that was
+   * rejected, went offline, or was cut off by the user reloading again before it
+   * came back leaves myProfile null — which is indistinguishable from "this
+   * account has no card" unless we look at cardLookupFailed. Saying "known"
+   * there wrote hasProfile:false and a null card id into the snapshot, so the
+   * NEXT load painted "Create your profile" and dropped the owner's Edit button:
+   * the reason the lag came and went instead of being simply fixed or simply
+   * broken, and why reloading fast several times in a row is what reproduces it.
+   * "Don't know" keeps the last good answer — the same rule the onboarding nudge
+   * already follows for the same reason. */
+  updateAuthUI({ profileKnown: !cardLookupFailed });
+  syncAdminGrids();   // the /profiles pointer can promote this account to admin
   // Everything the menu's actions depend on (currentUser, isAdmin, myProfile)
   // is now known — run whatever was pressed while it wasn't.
   flushAccountWaiters();
+  // Did any of this actually differ from what the page was already showing? On
+  // an ordinary reload of a live session the answer is no, and then the views
+  // below must be left completely alone.
+  const authChanged =
+    painted.uid !== (user ? user.uid : null) ||
+    painted.isAdmin !== isAdmin ||
+    painted.projectId !== (window.__myProjectId || null) ||
+    painted.studentKey !== (window.__myStudentKey || null);
   // Signing in should NOT yank the user onto their profile — just sign in and
   // leave them where they are. Only refresh the submit page's form if they're
   // actually sitting on it; opening "My profile" is an explicit action.
@@ -1299,11 +1353,12 @@ onAuthStateChanged(auth, async (user) => {
   }
 
   // The full profile may already be open (e.g. a refresh on /profile/<id>
-  // reopened it before auth resolved). Now that we know who's signed in, re-run
-  // openFullProfile for the SAME student so the owner's "Edit profile" button
-  // appears and the project-edit controls unlock — without it the Edit button
-  // would stay hidden until the next navigation. (script.js exposes the helper.)
-  if (document.body.dataset.mode === "profile" &&
+  // reopened it before auth resolved). Re-run openFullProfile for the SAME
+  // student so the owner's "Edit profile" button appears and the project-edit
+  // controls unlock — but only when this callback actually told us something
+  // new. The snapshot normally got it right, and re-opening the profile the
+  // user is already reading, to redraw it identically, is pure flicker.
+  if (authChanged && document.body.dataset.mode === "profile" &&
       typeof window.refreshOpenProfileAuth === "function") {
     window.refreshOpenProfileAuth();
   }
@@ -1311,7 +1366,7 @@ onAuthStateChanged(auth, async (user) => {
   // Same idea for an open project card: its Edit / history buttons render by
   // auth state, which may resolve after a /project/<key> deep link already put
   // the card on screen. No-op when no card is open.
-  if (typeof window.refreshOpenProjectAuth === "function") {
+  if (authChanged && typeof window.refreshOpenProjectAuth === "function") {
     window.refreshOpenProjectAuth();
   }
 
@@ -1743,8 +1798,6 @@ function showExistingPhoto(photoName) {
 
 /** Reflect auth state everywhere: header menu, admin items, gates. */
 function updateAuthUI({ profileKnown = false } = {}) {
-  const adminItem = $("menuAdminBtn");
-
   /* init() calls this once at page load, BEFORE Firebase has said anything —
    * and at that point currentUser is null because the answer is unknown, not
    * because nobody is signed in. Everything that treats null as "signed out"
@@ -1823,16 +1876,9 @@ function updateAuthUI({ profileKnown = false } = {}) {
     }
   }
 
-  // Admin-only menu items
-  if (adminItem) adminItem.style.display = isAdmin ? "" : "none";
-  const menuAdminAdd = $("menuAdminAddBtn");
-  const menuAdminEdit = $("menuAdminEditBtn");
-  const menuAdminAddProj = $("menuAdminAddProjBtn");
-  const menuAdminEditProj = $("menuAdminEditProjBtn");
-  if (menuAdminAdd) menuAdminAdd.style.display = isAdmin ? "" : "none";
-  if (menuAdminEdit) menuAdminEdit.style.display = isAdmin ? "" : "none";
-  if (menuAdminAddProj) menuAdminAddProj.style.display = isAdmin ? "" : "none";
-  if (menuAdminEditProj) menuAdminEditProj.style.display = isAdmin ? "" : "none";
+  // Admin-only menu items (auth-boot.js has usually put them up already, from
+  // the snapshot — this is the confirmation, and normally changes nothing).
+  paintAdminItems(isAdmin);
 
   // Dropdown profile item: "Create profile" (no profile yet) → "My profile",
   // and the home CTA says the same thing. Both only once the profile lookup has
@@ -5277,17 +5323,45 @@ function init() {
   window.requireSignInForProfile = () => {
     if (typeof window.switchMode === "function") window.switchMode("submit");
   };
-  // "My profile" can be pressed on the optimistic paint, before Firebase has
-  // confirmed the session and before the profile lookup has run — acting then
-  // would drop a registered member into a blank create form. The queue holds it
-  // for the fraction of a second that takes.
+  /*
+   * "My profile" pressed before Firebase has answered.
+   *
+   * It used to queue: the menu greyed out, "Restoring your session…" spun, and
+   * the profile opened when the session and the /profiles lookup had both come
+   * back. That wait was the last place the site admitted it was still checking
+   * who you are — and it was the one the owner actually pressed.
+   *
+   * It doesn't have to wait. The snapshot knows this account has a card and
+   * what its @handle is, that profile is public data already sitting in the
+   * loaded shard, and its owner-only controls come from the same snapshot. So
+   * open it now, exactly as the resolved path would. Anything else — no card
+   * yet (the create editor needs the Google identity), a handle this browser
+   * hasn't loaded, or a session that has already resolved — falls back to the
+   * queue, which is still correct, just no longer the common case.
+   */
+  function openProfileNow() {
+    if (__accountResolved) return false;          // the real answer is in — use it
+    const hint = readAuthHint();
+    if (!hint || !hint.signedIn || !hint.hasProfile || !hint.handle) return false;
+    if (typeof window.openProfileByHandle !== "function") return false;
+    const base = document.body.dataset.mode || "yearbook";
+    const returnMode = (base === "submit" || base === "admin") ? "yearbook" : base;
+    if (!window.openProfileByHandle(hint.handle, { returnMode })) return false;
+    closeUserMenu();
+    return true;
+  }
   const menuSubmit = $("menuSubmitBtn");
-  if (menuSubmit) menuSubmit.addEventListener("click", () => whenAccountResolved(openProfileEntry));
+  if (menuSubmit) menuSubmit.addEventListener("click", () => {
+    if (!openProfileNow()) whenAccountResolved(openProfileEntry);
+  });
   const homeCtaBtn = $("homeProfileCta");
-  if (homeCtaBtn) homeCtaBtn.addEventListener("click", () => whenAccountResolved(() => {
-    if (!currentUser) { if (typeof window.switchMode === "function") window.switchMode("submit"); return; }
-    openProfileEntry();
-  }));
+  if (homeCtaBtn) homeCtaBtn.addEventListener("click", () => {
+    if (openProfileNow()) return;
+    whenAccountResolved(() => {
+      if (!currentUser) { if (typeof window.switchMode === "function") window.switchMode("submit"); return; }
+      openProfileEntry();
+    });
+  });
 
   // Hide the edit form + leave submit mode (used when Back returns to the
   // profile from /profile/edit). editMode is reset so a later view re-renders.

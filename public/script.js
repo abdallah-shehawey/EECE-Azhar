@@ -1968,6 +1968,23 @@ function viewerOwnsStudent(student) {
 }
 window.viewerOwnsStudent = viewerOwnsStudent;
 
+/**
+ * Open a profile by its @handle, from the data this page already has.
+ *
+ * portal.js uses it for "My profile" pressed before Firebase has answered: the
+ * yearbook shard is already in memory, and the owner's own controls come from
+ * the session snapshot (viewerOwnsStudent), so there is nothing left to wait
+ * for. Returns false if the handle isn't in the loaded set, and the caller
+ * falls back to queueing the action.
+ */
+window.openProfileByHandle = function (handle, opts = {}) {
+  if (!handle || typeof findStudentById !== "function") return false;
+  const s = findStudentById(String(handle));
+  if (!s) return false;
+  openFullProfile(s, opts);
+  return true;
+};
+
 // Re-render the open profile after the auth state changes (called by portal.js
 // from onAuthStateChanged). Re-running openFullProfile with fromHistory keeps
 // the URL/history untouched but recomputes owner-only controls.

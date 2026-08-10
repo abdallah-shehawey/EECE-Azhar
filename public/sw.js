@@ -55,7 +55,14 @@
 // fresh portal.js would destructure `undefined` and throw before its first
 // line — killing sign-in, the account menu and every portal page at once. This
 // pairing MUST be wiped, not degraded.
-const CACHE_VERSION = "eece-v14";
+// v15: the signed-in state is now declared in <head> — boot.js stamps
+// <html data-auth/data-hasprofile/data-admin> + --chip-photo, and style.css is
+// what turns those into the account photo on the chip, the right home CTA label
+// (two spans in index.html, one shown) and the admin's menu items (whose inline
+// display:none had to go, since nothing can outrank it). All four files have to
+// move together: a cached v14 style.css beside a fresh index.html would show
+// BOTH CTA labels and every admin item to everyone.
+const CACHE_VERSION = "eece-v15";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.

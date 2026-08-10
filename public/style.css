@@ -4871,20 +4871,58 @@ body.reader-open .proj-detail-overlay {
 }
 .user-chip[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 
-/* The circle on the bar holds the person glyph and nothing else — no photo, so
-   it can never resize, reflow or 403 mid-session. */
+/* The circle on the bar carries the signed-in account's own photo (owner's call,
+   2026-08-10 — it deliberately did NOT, back when the photo could only arrive
+   after Firebase answered and would have popped in a second late; the session
+   snapshot in auth-boot.js paints it on the first frame, so that objection is
+   gone). Fixed 28px whatever loads, and the photo is LAYERED over the glyph
+   exactly like the dropdown's — see .menu-account-avatar img for why being flex
+   siblings made the avatar look broken. */
 .user-avatar-wrap {
+    position: relative;
     width: 28px; height: 28px;
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     flex-shrink: 0;
+    overflow: hidden;
     background: rgba(34, 211, 238, 0.14);
     border: 1px solid var(--border-accent);
     color: var(--accent-light);
 }
 .user-avatar-fallback { display: block; flex-shrink: 0; }
+
+/* ── Signed-in bootstrap ──
+   boot.js runs in <head> and, if the session snapshot says someone is signed
+   in, stamps <html data-auth="in" data-hasprofile="…"> and (when there is a
+   photo) `--chip-photo` + .chip-photo. Everything below is what those mean on
+   screen. It exists because auth-boot.js, which does the real paint, sits at
+   the end of <body> — the browser can paint the navbar before the parser gets
+   there, and did so on half of a run of twelve fast reloads. A rule in <head>
+   cannot lose that race: there is no frame before it applies. */
+/* The home CTA carries both labels and CSS picks one, so the wording is right
+   in the markup's own first paint rather than corrected by a script later. */
+#homeProfileCta .cta-mine { display: none; }
+html[data-hasprofile="1"] #homeProfileCta .cta-mine { display: inline; }
+html[data-hasprofile="1"] #homeProfileCta .cta-create { display: none; }
+
+/* The admin's own menu items: hidden by default and up from the FIRST frame for
+   the one account that has them. They used to carry style="display:none" in the
+   markup, which no stylesheet can outrank — so the only way to reveal them was
+   a script, and the admin watched them appear a second into every reload. The
+   default lives here now; paintAuthUI still writes an explicit inline value on
+   both paths, which is what lets a wrong guess be corrected either way. */
+.admin-item { display: none; }
+html[data-admin="1"] .admin-item { display: flex; }
+
+html.chip-photo .user-avatar-wrap {
+    background-image: var(--chip-photo);
+    background-size: cover;
+    background-position: center;
+    border-color: transparent;
+}
+html.chip-photo .user-avatar-fallback { display: none; }
 
 .user-dropdown {
     position: absolute;
@@ -4927,6 +4965,14 @@ body.reader-open .proj-detail-overlay {
 #userMenu[data-auth="out"] .menu-item-signin { display: flex; }
 #userMenu[data-auth="pending"] .menu-pending,
 #userMenu[data-busy="1"] .menu-pending { display: flex; }
+/* "pending" lasts until auth-boot.js runs at the end of <body>. If the snapshot
+   already told <head> who this is, the menu is not pending at all — it just
+   hasn't been told yet. Opening it in that sliver used to show a spinner to
+   someone whose session was never in doubt. The queue's own spinner
+   (data-busy) still wins, because that one is waiting on something real. */
+html[data-auth="in"] #userMenu[data-auth="pending"] .menu-account { display: flex; }
+html[data-auth="in"] #userMenu[data-auth="pending"] .menu-authed { display: block; }
+html[data-auth="in"] #userMenu[data-auth="pending"]:not([data-busy="1"]) .menu-pending { display: none; }
 /* While an action waits on the session, the options stay visible but inert —
    removing them would make the menu jump under the pointer. */
 #userMenu[data-busy="1"] .menu-authed { opacity: 0.45; pointer-events: none; }
