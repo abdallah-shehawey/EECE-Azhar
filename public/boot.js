@@ -87,14 +87,16 @@
       decls += '--chip-photo:url("' + photo + '");';
       root.classList.add("chip-photo");
     }
-    /* The name beside the photo on wide screens. A CSS `content` string, for
-       the same reason the photo is a background: <head> has no chip element to
-       write into. Only the first word — the bar has room for a first name, not
-       for four — and quotes/backslashes are stripped rather than escaped, since
-       this string came back out of localStorage and is treated as untrusted. */
-    var first = String(hint.name || "").trim().split(/\s+/)[0] || "";
-    first = first.replace(/["'\\\r\n]/g, "").slice(0, 18);
-    if (first) decls += '--chip-name:"' + first + '";';
+    /* The name beside the photo on wide screens: the WHOLE Google account name
+       (owner's call), not just the first word. A CSS `content` string, for the
+       same reason the photo is a background — <head> has no chip element to
+       write into. Quotes/backslashes are stripped rather than escaped, since
+       this string came back out of localStorage and is treated as untrusted.
+       The cap is a sanity bound on a pathological display name; the visible
+       width is CSS's job (.chip-name ellipsises). */
+    var who = String(hint.name || "").trim().replace(/\s+/g, " ");
+    who = who.replace(/["'\\\r\n]/g, "").slice(0, 60);
+    if (who) decls += '--chip-name:"' + who + '";';
     if (decls) {
       var style = document.createElement("style");
       style.id = "authChipPhoto";

@@ -4969,9 +4969,13 @@ html.chip-photo .user-avatar-fallback { display: none; }
     line-height: 1;
     color: var(--text-primary);
     white-space: nowrap;
-    max-width: 9ch;
     overflow: hidden;
     text-overflow: ellipsis;
+    /* The full account name, so it has to hold a real one — "Abdallah
+       Shehawey" is 17 characters. The ellipsis is for the pathological case
+       only; the side columns of .navbar-inner are both 1fr, so a chip this
+       wide still cannot push Home/Yearbook/Projects off centre. */
+    max-width: 24ch;
 }
 /* The name is `content` because <head> has nothing to write text into — see
    --chip-name in boot.js. Empty until a session declares one, which is also

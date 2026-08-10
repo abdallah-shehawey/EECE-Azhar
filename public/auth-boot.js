@@ -139,11 +139,11 @@
     if (photoOk) root.classList.add("chip-photo");
     else root.classList.remove("chip-photo");
 
-    // First word only, and the characters that could close the string or start
-    // another declaration are dropped — see boot.js for why this is untrusted.
-    var first = String(name || "").trim().split(/\s+/)[0] || "";
-    first = first.replace(/["'\\\r\n]/g, "").slice(0, 18);
-    if (first) decls += '--chip-name:"' + first + '";';
+    // The whole account name, with the characters that could close the string
+    // or start another declaration dropped — see boot.js for why it's untrusted.
+    var who = String(name || "").trim().replace(/\s+/g, " ");
+    who = who.replace(/["'\\\r\n]/g, "").slice(0, 60);
+    if (who) decls += '--chip-name:"' + who + '";';
 
     var style = document.getElementById("authChipPhoto");
     if (!decls) {
