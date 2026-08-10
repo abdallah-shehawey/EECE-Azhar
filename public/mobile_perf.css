@@ -160,6 +160,17 @@ body {
     contain: layout style;
 }
 
+/* ── 7b. The height a project card reserves before it is laid out ──
+   Only the phone needs a number at all: at 1440px the seven project cards fit
+   in rows the browser lays out immediately, and every value from 420 to 730
+   measured exactly 0 drift. At 393px they don't, and the value matters a lot —
+   drift over a full scroll was 399 at the 420px this used to inherit, 281 at
+   580, and bottoms out at 520: drift 135, largest single jump 96px. That is
+   the projects tab no longer growing under the finger as you scroll it. */
+.project-card {
+    contain-intrinsic-size: auto 520px;
+}
+
 /* ── 8. Disable scroll-behavior for performance (GPU handles it via momentum) ── */
 html {
     scroll-behavior: auto;

@@ -62,7 +62,15 @@
 // display:none had to go, since nothing can outrank it). All four files have to
 // move together: a cached v14 style.css beside a fresh index.html would show
 // BOTH CTA labels and every admin item to everyone.
-const CACHE_VERSION = "eece-v15";
+// v16: the account chip gained two labels in index.html (.chip-name and
+// .chip-signin) and style.css now HIDES the avatar and chevron when
+// <html data-auth> isn't "in". A cached v15 index.html has neither span, so a
+// fresh style.css beside it hides the only three things the chip contains and
+// leaves a signed-out visitor with an empty pill and no way to sign in. This
+// pairing must be wiped, not degraded. (The grids' thumbnail URLs ride along:
+// a cached v15 script.js just requests full-size photos, which is slower but
+// not broken.)
+const CACHE_VERSION = "eece-v16";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -137,6 +145,33 @@ self.addEventListener("fetch", (event) => {
   // Cross-origin (Firebase Realtime DB, Cloudflare R2 photos, Google Fonts…)
   // is never intercepted — those must always hit the network for fresh data.
   if (url.origin !== self.location.origin) return;
+
+  // ── Card thumbnails: cache-first, and no revalidation ──
+  //
+  // `/_next/image?url=…&w=…&q=…` is a pure function of its query string, and
+  // every bucket object it can name is immutable (the cropper writes a fresh
+  // photo-<uuid> key on every re-crop, it never overwrites one). So a hit here
+  // can be answered from the cache without asking the network first — which is
+  // the difference between a yearbook that paints its faces instantly on a
+  // second visit and one that re-fetches thirty thumbnails over mobile data
+  // before it can. The network-first rule below stays exactly as it was for
+  // everything else: a deploy is still seen immediately.
+  if (url.pathname === "/_next/image") {
+    event.respondWith(
+      caches.match(request).then(
+        (hit) =>
+          hit ||
+          fetch(request).then((response) => {
+            if (response && response.status === 200 && response.type === "basic") {
+              const copy = response.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            }
+            return response;
+          })
+      )
+    );
+    return;
+  }
 
   const isNavigation =
     request.mode === "navigate" || request.destination === "document";

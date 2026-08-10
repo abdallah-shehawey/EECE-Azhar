@@ -74,7 +74,7 @@
    */
   function paintAccount(a) {
     a = a || {};
-    paintChipPhoto(a.photo || "");
+    paintChipIdentity(a.photo || "", a.name || "");
     paintAvatar("menuAccountAvatar", "menuAccountFallback", a.photo || "");
     setText("menuAccountName", a.name || "Account");
     setText("menuAccountEmail", a.email || "");
@@ -120,16 +120,33 @@
   }
 
   /**
-   * The chip's photo. A CSS variable rather than an <img> so that boot.js can
-   * declare it from <head>, before the navbar is parsed; this is the same
-   * mechanism, used later, for the confirmed value.
+   * The chip's photo AND the name beside it. Both are CSS variables rather than
+   * an <img> and a text node, so that boot.js can declare them from <head>
+   * before the navbar is parsed; this is the same mechanism, used later, for
+   * the confirmed values.
+   *
+   * They share one <style> element and one write. Writing them separately is
+   * the obvious version and it is wrong: whichever function ran second would
+   * replace the element's whole textContent and take the other one's variable
+   * down with it — the photo would clear the name, or the name the photo.
    */
-  function paintChipPhoto(url) {
+  function paintChipIdentity(url, name) {
     var root = document.documentElement;
-    var safe = /^(https:\/\/|data:image\/)/.test(url || "") && !/["'()\\\s]/.test(url);
+    var decls = "";
+
+    var photoOk = /^(https:\/\/|data:image\/)/.test(url || "") && !/["'()\\\s]/.test(url);
+    if (photoOk) decls += '--chip-photo:url("' + url + '");';
+    if (photoOk) root.classList.add("chip-photo");
+    else root.classList.remove("chip-photo");
+
+    // First word only, and the characters that could close the string or start
+    // another declaration are dropped — see boot.js for why this is untrusted.
+    var first = String(name || "").trim().split(/\s+/)[0] || "";
+    first = first.replace(/["'\\\r\n]/g, "").slice(0, 18);
+    if (first) decls += '--chip-name:"' + first + '";';
+
     var style = document.getElementById("authChipPhoto");
-    if (!safe) {
-      root.classList.remove("chip-photo");
+    if (!decls) {
       if (style) style.textContent = "";
       return;
     }
@@ -138,9 +155,8 @@
       style.id = "authChipPhoto";
       document.head.appendChild(style);
     }
-    var css = ':root{--chip-photo:url("' + url + '")}';
+    var css = ":root{" + decls + "}";
     if (style.textContent !== css) style.textContent = css;
-    root.classList.add("chip-photo");
   }
 
   /**
@@ -209,7 +225,7 @@
       // boot.js set none of it and these are already the defaults.
       paintHomeCta(false, false);
       paintAdminItems(false);
-      paintChipPhoto("");
+      paintChipIdentity("", "");
     }
     return hint;
   }

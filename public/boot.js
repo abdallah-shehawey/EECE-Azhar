@@ -82,12 +82,24 @@
        localStorage, so it is treated as untrusted input even though we wrote
        it. */
     var photo = String(hint.photo || "");
+    var decls = "";
     if (/^(https:\/\/|data:image\/)/.test(photo) && !/["'()\\\s]/.test(photo)) {
+      decls += '--chip-photo:url("' + photo + '");';
+      root.classList.add("chip-photo");
+    }
+    /* The name beside the photo on wide screens. A CSS `content` string, for
+       the same reason the photo is a background: <head> has no chip element to
+       write into. Only the first word — the bar has room for a first name, not
+       for four — and quotes/backslashes are stripped rather than escaped, since
+       this string came back out of localStorage and is treated as untrusted. */
+    var first = String(hint.name || "").trim().split(/\s+/)[0] || "";
+    first = first.replace(/["'\\\r\n]/g, "").slice(0, 18);
+    if (first) decls += '--chip-name:"' + first + '";';
+    if (decls) {
       var style = document.createElement("style");
       style.id = "authChipPhoto";
-      style.textContent = ':root{--chip-photo:url("' + photo + '")}';
+      style.textContent = ":root{" + decls + "}";
       document.head.appendChild(style);
-      root.classList.add("chip-photo");
     }
   } catch (_) {
     /* Storage denied or a malformed snapshot: the page simply resolves the

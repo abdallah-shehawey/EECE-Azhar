@@ -131,6 +131,16 @@
                             <span class="user-avatar-wrap">
                                 <svg id="userAvatarFallback" class="user-avatar-fallback" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
                             </span>
+                            <!-- BOTH labels ship in the markup and the stylesheet
+                                 picks one off <html data-auth>, the same trick
+                                 #homeProfileCta uses: the bar is right on its own
+                                 first paint instead of being corrected by a script
+                                 a frame later. The name arrives as CSS `content`
+                                 from --chip-name (boot.js, from <head>) for exactly
+                                 the same reason the photo does — there is no
+                                 element to write to that early. -->
+                            <span class="chip-name" aria-hidden="true"></span>
+                            <span class="chip-signin">Sign in</span>
                             <svg class="chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
                         </button>
                         <div id="userDropdown" class="user-dropdown" role="menu" aria-label="Account menu">

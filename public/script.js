@@ -938,6 +938,50 @@ function r2PhotoUrl(v) {
   return `${CLOUDFLARE_BASE_URL}/${key.includes(".") ? key : key + CLOUDFLARE_IMAGE_EXT}`;
 }
 
+/* ── The same photo, at the size it is actually shown ──────────────────────
+ *
+ * Every photo in the bucket is the cropper's output: a square original of
+ * 640-1600px, which is what the full-screen photo modal and the profile header
+ * need. The GRIDS need nothing like it. A yearbook card shows that file at 70
+ * CSS px on a phone and 120 on a laptop; a team pill shows it at 24.
+ *
+ * The cost of the difference is not the bytes, it is the DECODE. A decoded
+ * frame is width x height x 4 bytes no matter how small the box it lands in,
+ * so an 800x800 card photo is 2.5 MB of bitmap for a 70px circle, and the one
+ * 1600x1600 record left over from the Drive import is 10 MB. Twenty-nine of
+ * those going past under a finger is what the yearbook felt like on a phone:
+ * ImageDecodeTask was the largest main-thread item in the trace of a scroll.
+ *
+ * `next/image`'s optimizer is already part of this app and reachable (proxy.ts
+ * deliberately exempts `/_next/image` from the SPA rewrite), so the small
+ * renders ask it for a derivative and the large ones keep the original. Widths
+ * must come from `images.imageSizes` in next.config.ts or the optimizer answers
+ * 400 — hence PHOTO_WIDTHS, which is that list.
+ *
+ * Anything that is not a bucket URL is returned untouched: a data:/blob: URL
+ * from a photo the user just picked, and — importantly — a `?r2base=` dev
+ * override, so the local test rigs still serve their own shards and photos.
+ */
+// Both lists are the ones declared in next.config.ts. The optimizer answers a
+// width or a quality outside them with 400 — a broken photo, not a rounded
+// request — so they have to be kept in step with that file.
+const PHOTO_WIDTHS = [96, 160, 256, 384];
+const PHOTO_QUALITY = 70;
+
+// The four renders, each named after the box it fills, measured at DPR 3 (the
+// phone) and DPR 2 (the laptop) — whichever needs more pixels picks the width.
+const PHOTO_W_PILL = 96;    // 24px team pill / home project face  -> 72 device px
+const PHOTO_W_MEMBER = 160; // 42-48px member avatar on a card      -> 144
+const PHOTO_W_CARD = 256;   // 70px phone card / 120px laptop card  -> 240
+
+function sizedPhotoUrl(v, w) {
+  const url = r2PhotoUrl(v);
+  if (!url || !/^https:\/\/[^/]+\.r2\.dev\//i.test(url)) return url;
+  const width = PHOTO_WIDTHS.includes(w) ? w : 256;
+  return `/_next/image?url=${encodeURIComponent(url)}&w=${width}&q=${PHOTO_QUALITY}`;
+}
+window.sizedPhotoUrl = sizedPhotoUrl;
+
 // Normalise a record's image fields in place. Idempotent, so it can run on
 // every payload, after every enrichment, and after a photo edit.
 function patchRecordPhotos(rec) {
@@ -1044,8 +1088,12 @@ function firstScreenCardCount() {
 // a plain `new Image().src = …` does not give.
 function warmFirstScreenPhotos() {
   const urls = [];
-  const push = (v) => {
-    const url = r2PhotoUrl(v);
+  // Warm the EXACT url the card builder will ask for, thumbnail width and all —
+  // `adoptWarmedPhoto` looks the map up by url, so warming the full-size
+  // original would decode a second copy of every face and still hand the card
+  // nothing to adopt.
+  const push = (v, w) => {
+    const url = sizedPhotoUrl(v, w);
     if (url && !urls.includes(url) && !_warmPhotos.has(url)) urls.push(url);
   };
   if (currentMode === "projects") {
@@ -1058,12 +1106,12 @@ function warmFirstScreenPhotos() {
         const rec = (STUDENTS || []).find((s) =>
           (m.uid && s.ownerUid === m.uid) ||
           (memberStudentId(m) && s._key === memberStudentId(m)));
-        if (rec && rec.photo) push(rec.photo);
+        if (rec && rec.photo) push(rec.photo, PHOTO_W_PILL);
       });
     });
   } else {
     campusStudents().slice(0, firstScreenCardCount()).forEach((s) => {
-      if (s.photo) push(s.photo);
+      if (s.photo) push(s.photo, PHOTO_W_CARD);
     });
   }
   if (!urls.length) return Promise.resolve();
@@ -2286,7 +2334,7 @@ function _renderFullProfileSync(student, opts = {}) {
       const ini = (m.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
       let avatar;
       if (rec && rec.photo) {
-        const url = r2PhotoUrl(rec.photo);
+        const url = sizedPhotoUrl(rec.photo, PHOTO_W_PILL);
         avatar = `<span class="fp-member-av" style='background:center/cover no-repeat url("${url}")'></span>`;
       } else {
         avatar = `<span class="fp-member-av" style="background:${(rec && rec.color) || "var(--gradient-2)"}">${ini}</span>`;
@@ -3696,7 +3744,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
     // every load while the IntersectionObserver caught up — that observer
     // cannot fire until the grid has painted once, so even a fully cached photo
     // used to cost a frame of initials.
-    const warmImg = student.photo ? adoptWarmedPhoto(r2PhotoUrl(student.photo)) : null;
+    const warmImg = student.photo ? adoptWarmedPhoto(sizedPhotoUrl(student.photo, PHOTO_W_CARD)) : null;
     if (warmImg) {
       warmImg.className = "student-photo";
       warmImg.alt = student.name;
@@ -3724,6 +3772,9 @@ function renderYearbook(list = campusStudents(), animate = true) {
 
       function tryLoad() {
         if (cancelled) return;
+        // Munge the extension FIRST and size afterwards: the retry chain exists
+        // for legacy keys whose real extension isn't the one on record, and the
+        // optimizer has to be pointed at whichever one turns out to exist.
         let url = r2PhotoUrl(student.photo);
         if (retryCount === 1) url = url.replace(/\.jpg$/i, '.jpeg');
         else if (retryCount === 2) url = url.replace(/\.jpg$/i, '.webp');
@@ -3739,11 +3790,19 @@ function renderYearbook(list = campusStudents(), animate = true) {
         };
         img.onerror = () => {
           if (cancelled) return;
+          // Last resort before giving up on a face: the bucket original,
+          // unoptimized. A thumbnail is a nicety; the optimizer being down (or
+          // a source it declines) must never cost the student their photo.
+          if (retryCount >= MAX_RETRIES && !img._triedRaw) {
+            img._triedRaw = true;
+            img.src = r2PhotoUrl(student.photo);
+            return;
+          }
           if (retryCount < MAX_RETRIES) {
             setTimeout(() => { retryCount++; tryLoad(); }, RETRY_DELAYS[retryCount] || 8000);
           }
         };
-        img.src = url;
+        img.src = sizedPhotoUrl(url, PHOTO_W_CARD);
       }
 
       // ── Lazy load: start fetching only when card enters the viewport ──
@@ -4879,7 +4938,7 @@ function renderHomeProjects() {
       // here (the grid's cards own that) — this is a preview, and one failed
       // request must not turn into four.
       const img = student && student.photo
-        ? `<img class="home-proj-face-img" alt="" loading="lazy" decoding="async" src="${esc(r2PhotoUrl(student.photo))}">`
+        ? `<img class="home-proj-face-img" alt="" loading="lazy" decoding="async" src="${esc(sizedPhotoUrl(student.photo, PHOTO_W_PILL))}">`
         : "";
       return `<span class="home-proj-face" style="background:${bg}" title="${esc(m.name || "")}">${initials}${img}</span>`;
     }).join("");
@@ -5217,6 +5276,7 @@ function renderProjects(animate = true) {
             const sep = url.includes("?") ? "&" : "?";
             url = url.replace(/\.jpg$/i, '.webp') + sep + "_r=" + retryCount;
           }
+          url = sizedPhotoUrl(url, PHOTO_W_PILL);
           img.onload = () => {
             if (cancelled) return;
             img.style.display = "";
@@ -5348,12 +5408,121 @@ const PD_ICON_GITHUB = `<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden
 const PD_ICON_LINK = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`;
 const PD_ICON_SUPERVISOR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>`;
 
-// A repo can be stored as a full URL, a bare host path, or an SSH remote — and
-// it may be missing entirely. These normalise all of that for display.
-function isGithubUrl(repo) {
-  return /^(https?:\/\/)?(www\.)?github\.com\//i.test(String(repo || "").trim()) ||
-         /^git@github\.com:/i.test(String(repo || "").trim());
+const PD_ICON_GITLAB = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 21.4-3.3-10.2H15.3L12 21.4Zm-9.3-10.2h6L12 21.4 2.7 11.2Zm18.6 0L12 21.4l3.3-10.2h6ZM8.7 11.2 6.6 4.7c-.1-.3-.6-.3-.7 0l-2.1 6.5h4.9Zm11.5 0L18 4.7c-.1-.3-.5-.3-.6 0l-2.1 6.5h4.9Z"/></svg>`;
+const PD_ICON_CODE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>`;
+const PD_ICON_VIDEO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="3"/><path d="m10 9 5 3-5 3V9Z"/></svg>`;
+const PD_ICON_DOC = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5Z"/><path d="M14 2v5h5"/><path d="M9 13h6M9 17h6"/></svg>`;
+const PD_ICON_DESIGN = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19l7-7 2 2-7 7-2-2Z"/><path d="M18 13 8.5 3.5a2.1 2.1 0 0 0-3 3L15 16"/><path d="M2 22l4-1-3-3-1 4Z"/></svg>`;
+const PD_ICON_DATA = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/></svg>`;
+const PD_ICON_SITE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 0 20a15.3 15.3 0 0 1 0-20Z"/></svg>`;
+
+/* ── What is this link? ────────────────────────────────────────────────────
+ *
+ * The field started life as "the GitHub repo", so a link was either a GitHub
+ * URL (GitHub mark) or Not-GitHub (a chain link) — and once teams could add
+ * several links with their own names, "Not-GitHub" started covering the demo
+ * video, the dataset, the Drive folder with the poster, and the deployed site.
+ * A chain link on all of them tells the reader nothing about which is which.
+ *
+ * So the host decides an ICON and a fallback NAME. Two rules:
+ *
+ *   1. The name the team typed ALWAYS wins. This only fills a blank.
+ *   2. The fallback is the SERVICE, not a category — a YouTube link nobody
+ *      named says "YouTube", not "Video"; a Drive link says "Google Drive".
+ *      "Video" describes it, but the reader already knows it is a video from
+ *      the icon; what they don't know, and what decides whether they click,
+ *      is where it is going.
+ *
+ * Icons are shared across a family (one play glyph for every video host) —
+ * a per-service logo set is a maintenance burden and the family is what the
+ * picture is for. Names are not shared.
+ *
+ * Ordered: the first pattern that matches wins, so `drive.google.com` is
+ * matched before any generic google rule could claim it.
+ */
+const LINK_KINDS = [
+  { re: /(^|\.)github\.com$/i,          icon: PD_ICON_GITHUB, name: "GitHub" },
+  { re: /(^|\.)gitlab\.com$/i,          icon: PD_ICON_GITLAB, name: "GitLab" },
+  { re: /(^|\.)bitbucket\.org$/i,       icon: PD_ICON_CODE,   name: "Bitbucket" },
+  { re: /(^|\.)codeberg\.org$/i,        icon: PD_ICON_CODE,   name: "Codeberg" },
+  { re: /(^|\.)sourceforge\.net$/i,     icon: PD_ICON_CODE,   name: "SourceForge" },
+
+  { re: /(^|\.)(youtube\.com|youtu\.be)$/i, icon: PD_ICON_VIDEO, name: "YouTube" },
+  { re: /(^|\.)vimeo\.com$/i,           icon: PD_ICON_VIDEO,  name: "Vimeo" },
+  { re: /(^|\.)dailymotion\.com$/i,     icon: PD_ICON_VIDEO,  name: "Dailymotion" },
+
+  { re: /(^|\.)drive\.google\.com$/i,   icon: PD_ICON_DOC,    name: "Google Drive" },
+  { re: /(^|\.)docs\.google\.com$/i,    icon: PD_ICON_DOC,    name: "Google Docs" },
+  { re: /(^|\.)dropbox\.com$/i,         icon: PD_ICON_DOC,    name: "Dropbox" },
+  { re: /(^|\.)(onedrive\.live\.com|1drv\.ms)$/i, icon: PD_ICON_DOC, name: "OneDrive" },
+  { re: /(^|\.)notion\.(so|site)$/i,    icon: PD_ICON_DOC,    name: "Notion" },
+
+  { re: /(^|\.)zenodo\.org$/i,          icon: PD_ICON_DOC,    name: "Zenodo" },
+  { re: /(^|\.)arxiv\.org$/i,           icon: PD_ICON_DOC,    name: "arXiv" },
+  { re: /(^|\.)doi\.org$/i,             icon: PD_ICON_DOC,    name: "DOI" },
+  { re: /(^|\.)researchgate\.net$/i,    icon: PD_ICON_DOC,    name: "ResearchGate" },
+  { re: /(^|\.)ieee\.org$/i,            icon: PD_ICON_DOC,    name: "IEEE" },
+  { re: /(^|\.)archive\.org$/i,         icon: PD_ICON_DOC,    name: "Internet Archive" },
+  { re: /(^|\.)academia\.edu$/i,        icon: PD_ICON_DOC,    name: "Academia.edu" },
+
+  { re: /(^|\.)figma\.com$/i,           icon: PD_ICON_DESIGN, name: "Figma" },
+  { re: /(^|\.)behance\.net$/i,         icon: PD_ICON_DESIGN, name: "Behance" },
+  { re: /(^|\.)dribbble\.com$/i,        icon: PD_ICON_DESIGN, name: "Dribbble" },
+  { re: /(^|\.)canva\.com$/i,           icon: PD_ICON_DESIGN, name: "Canva" },
+
+  { re: /(^|\.)kaggle\.com$/i,          icon: PD_ICON_DATA,   name: "Kaggle" },
+  { re: /(^|\.)huggingface\.co$/i,      icon: PD_ICON_DATA,   name: "Hugging Face" },
+  { re: /(^|\.)colab\.research\.google\.com$/i, icon: PD_ICON_DATA, name: "Colab" },
+  { re: /(^|\.)wandb\.ai$/i,            icon: PD_ICON_DATA,   name: "Weights & Biases" },
+
+  { re: /(^|\.)vercel\.app$/i,          icon: PD_ICON_SITE,   name: "Vercel" },
+  { re: /(^|\.)netlify\.app$/i,         icon: PD_ICON_SITE,   name: "Netlify" },
+  { re: /(^|\.)github\.io$/i,           icon: PD_ICON_SITE,   name: "GitHub Pages" },
+  { re: /(^|\.)pages\.dev$/i,           icon: PD_ICON_SITE,   name: "Cloudflare Pages" },
+  { re: /(^|\.)herokuapp\.com$/i,       icon: PD_ICON_SITE,   name: "Heroku" },
+  { re: /(^|\.)streamlit\.app$/i,       icon: PD_ICON_SITE,   name: "Streamlit" },
+  { re: /(^|\.)render\.com$/i,          icon: PD_ICON_SITE,   name: "Render" },
+
+  { re: /(^|\.)linkedin\.com$/i,        icon: PD_ICON_SITE,   name: "LinkedIn" },
+];
+
+// The host, from any of the shapes a link is stored in — a full URL, a bare
+// host path (`github.com/x/y`), or an SSH remote.
+function linkHost(url) {
+  const u = String(url || "").trim();
+  const ssh = u.match(/^git@([^:]+):/i);
+  if (ssh) return ssh[1].toLowerCase();
+  try {
+    const host = new URL(/^https?:\/\//i.test(u) ? u : `https://${u}`).hostname
+      .replace(/^www\./i, "").toLowerCase();
+    // A hostname with no dot is not one: `new URL("https://not a url")` parses
+    // happily and hands back "not", which would otherwise be drawn as a
+    // website. No host → the neutral chain link, which is the honest icon for
+    // something we can't identify.
+    return host.includes(".") ? host : "";
+  } catch {
+    return "";
+  }
 }
+
+function linkKind(url) {
+  const host = linkHost(url);
+  if (!host) return { icon: PD_ICON_LINK, name: "Link" };
+  const hit = LINK_KINDS.find((k) => k.re.test(host));
+  if (hit) return { icon: hit.icon, name: hit.name };
+  // A host we don't recognise: name it after itself. The team's own domain is
+  // a better answer than "Website" for the same reason "YouTube" beats
+  // "Video" — the reader wants to know where the link goes, and the host is
+  // exactly that. Kept to two labels so a long subdomain chain can't push the
+  // URL beside it off the row.
+  return { icon: PD_ICON_SITE, name: host.split(".").slice(-2).join(".") };
+}
+window.linkKind = linkKind;
+
+// A link can be stored as a full URL, a bare host path, or an SSH remote — and
+// it may be missing entirely. These normalise all of that for display.
+// (`isGithubUrl` used to live here; linkKind subsumed it — GitHub is one row in
+// LINK_KINDS now rather than the one special case the whole field bent around.)
 function repoHref(repo) {
   const u = String(repo || "").trim();
   const ssh = u.match(/^git@github\.com:(.+?)(\.git)?$/i);
@@ -5414,21 +5583,22 @@ function projectDetailsHtml(project, viewer) {
         : `<span class="pd-detail-val pd-detail-none">Not assigned yet</span>`}
     </div>`;
 
-  // A GitHub URL gets the GitHub mark and is shortened to owner/repo; anything
-  // else (GitLab, Drive, a bare host) keeps a generic link icon and its own text.
-  // With no repo the row is the team's own to-do, so only the team sees it.
+  // One row per link, and the ICON follows what the link actually is — see
+  // LINK_KINDS. These stopped being "the repo" the moment a team could add
+  // several: the second one is as often the demo video, the dataset or the
+  // deployed site as it is a second repository, and drawing a chain link on
+  // all of them made the list say nothing until you clicked each row.
   //
-  // One row per link. A team that split its work across repositories names each
-  // one when it adds it, and that name replaces the row's "GitHub" — three rows
-  // all labelled "GitHub" would leave the reader clicking to find out which is
-  // which. An unnamed link keeps the old label exactly.
+  // The NAME the team typed always wins; the kind only supplies the fallback,
+  // so an unnamed GitHub link still reads "GitHub" exactly as it always did.
+  // With no links at all the row is the team's own to-do, so only they see it.
   const repoList = projectRepoList(project);
   const repo = repoList.length
     ? repoList.map((r) => {
-        const isGh = isGithubUrl(r.url);
-        const name = String(r.label || "").trim() || (isGh ? "GitHub" : "Repository");
+        const kind = linkKind(r.url);
+        const name = String(r.label || "").trim() || kind.name;
         return `<div class="pd-detail">
-      <span class="pd-detail-icon">${isGh ? PD_ICON_GITHUB : PD_ICON_LINK}</span>
+      <span class="pd-detail-icon">${kind.icon}</span>
       <span class="pd-detail-label" title="${esc(name)}">${esc(name)}</span>
       <a href="${esc(repoHref(r.url))}" target="_blank" rel="noopener noreferrer" class="pd-repo-link" title="${esc(repoLabel(r.url))}">${esc(repoLabel(r.url))}</a>
     </div>`;
@@ -5438,9 +5608,9 @@ function projectDetailsHtml(project, viewer) {
     // following the link.
     : (viewer && viewer.canEdit)
       ? `<div class="pd-detail">
-      <span class="pd-detail-icon">${PD_ICON_GITHUB}</span>
-      <span class="pd-detail-label">GitHub</span>
-      <span class="pd-detail-val pd-detail-none">Not linked yet</span>
+      <span class="pd-detail-icon">${PD_ICON_LINK}</span>
+      <span class="pd-detail-label">Links</span>
+      <span class="pd-detail-val pd-detail-none">Nothing linked yet</span>
     </div>`
       : "";
 
@@ -5683,7 +5853,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     const isLeader = m.leader;
     let avatarHtml;
     if (student && student.photo) {
-      avatarHtml = `<img class="pd-member-av" src="${esc(r2PhotoUrl(student.photo))}" alt="" loading="lazy" data-fallback="next" /><span class="pd-member-av pd-member-initials" style="display:none;background:${esc(avatarColor(student))}">${initials}</span>`;
+      avatarHtml = `<img class="pd-member-av" src="${esc(sizedPhotoUrl(student.photo, PHOTO_W_MEMBER))}" alt="" loading="lazy" data-fallback="next" /><span class="pd-member-av pd-member-initials" style="display:none;background:${esc(avatarColor(student))}">${initials}</span>`;
     } else {
       avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${esc(avatarColor(student || memberStudentId(m) || m.name))}">${initials}</span>`;
     }

@@ -1359,8 +1359,22 @@ html.route-projects #mode-projects { display: block; }
     transition: all 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
     overflow: hidden;
     cursor: default;
+    /* ── The size a card reserves before it has been laid out ──
+       `content-visibility: auto` skips the work of an off-screen card, and
+       this is the height the layout stands in for it with until it scrolls
+       in. Get it wrong and the page grows or shrinks under the finger every
+       time a row crosses the viewport — which reads as the scroll slipping,
+       not as a layout bug.
+       The `auto` keyword is what makes that self-correcting: once a card HAS
+       been rendered the browser remembers its real height and uses that
+       instead of this guess, so only the very first pass can be off.
+       The number is swept, not derived: a card measures 397px tall but the
+       GRID ROW it sits in is nothing like that, so reasoning from the card was
+       wrong twice over. Measured drift over a full scroll at 1440x900 —
+       270px: 0, 300px: 0, 340px: 19, 360px (what was here): 139, 400px: 379.
+       Anywhere in the flat middle is right; 300 is the middle of it. */
     content-visibility: auto;
-    contain-intrinsic-size: 0 360px;
+    contain-intrinsic-size: auto 300px;
 }
 
 .student-card::before {
@@ -1866,7 +1880,12 @@ html.route-projects #mode-projects { display: block; }
         padding: 18px 12px 16px;
         gap: 8px;
         border-radius: 16px;
-        contain-intrinsic-size: 0 280px;
+        /* Same sweep at 393px wide, where the answer is much sharper: 200px:
+           230 of drift, 230px: 91, 250px: 143, 270px: 289, 280px (what was
+           here): ~330, 400px: 1329. 235 is where the page starts at the height
+           it ends at (5175 vs 5206) — i.e. where the reservation is finally
+           telling the truth. */
+        contain-intrinsic-size: auto 235px;
     }
 
     .student-photo,
@@ -2310,7 +2329,14 @@ html.route-projects #mode-projects { display: block; }
        flip too, so it could not tell "these are new projects" from "you came
        back to this tab". */
     content-visibility: auto;
-    contain-intrinsic-size: 0 420px;
+    /* 420 was the min-height below repeated, not a measurement, and a project
+       card is nothing like that short — 733px median here. It costs nothing on
+       a laptop (every value from 420 to 730 measured 0 drift: seven cards fit
+       in rows the browser lays out at once), but the phone inherited the same
+       420 and paid 399px of drift for it. `auto` also means the browser
+       replaces this with the real height once a card has been rendered.
+       The phone's own value is in mobile_perf.css. */
+    contain-intrinsic-size: auto 730px;
     /* All cards share the same minimum height so a project still waiting on its
        abstract matches the size of the cards that already have one. */
     min-height: 420px;
@@ -4923,6 +4949,59 @@ html.chip-photo .user-avatar-wrap {
     border-color: transparent;
 }
 html.chip-photo .user-avatar-fallback { display: none; }
+
+/* ── The chip is an account when there is one, and a Sign in button when there
+      isn't (owner's call, 2026-08-10) ──
+
+   It used to be byte-identical either way — one avatar-and-chevron that opened
+   a dropdown whose only signed-out item was "Sign in". That is one tap of
+   indirection in front of the single thing a signed-out visitor is there to do,
+   and it left the bar looking like an account nobody was signed in to.
+
+   Which of the two shows is decided by `<html data-auth>`, which boot.js can
+   stamp from <head>, so a returning account never flashes "Sign in" and a
+   first-time visitor never flashes an empty avatar. Both labels are in the
+   markup; this only picks one. */
+.chip-name,
+.chip-signin {
+    font-size: 0.85rem;
+    font-weight: 600;
+    line-height: 1;
+    color: var(--text-primary);
+    white-space: nowrap;
+    max-width: 9ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+/* The name is `content` because <head> has nothing to write text into — see
+   --chip-name in boot.js. Empty until a session declares one, which is also
+   what keeps the chip from reserving a blank gap while signed out. */
+.chip-name::after { content: var(--chip-name, ""); }
+
+/* Signed out (and on the very first load of a browser that has never signed
+   in, where the attribute is absent entirely): no photo circle, no chevron —
+   just the button. */
+html:not([data-auth="in"]) .user-chip .user-avatar-wrap,
+html:not([data-auth="in"]) .user-chip .chevron,
+html:not([data-auth="in"]) .user-chip .chip-name { display: none; }
+html:not([data-auth="in"]) .user-chip {
+    padding: 0.4rem 0.85rem;
+    background: rgba(34, 211, 238, 0.12);
+    border-color: var(--border-accent);
+    color: var(--accent-light);
+}
+html:not([data-auth="in"]) .user-chip .chip-signin { color: var(--accent-light); }
+
+/* Signed in: the name sits beside the photo, and the "Sign in" label is gone. */
+html[data-auth="in"] .user-chip .chip-signin { display: none; }
+
+/* The name is a laptop affordance — the phone navbar has the brand, three mode
+   links and the chip competing for one row, and a name is the one of those the
+   avatar already says. Below this width the chip is the photo and chevron it
+   has always been. */
+@media (max-width: 900px) {
+    html[data-auth="in"] .user-chip .chip-name { display: none; }
+}
 
 .user-dropdown {
     position: absolute;

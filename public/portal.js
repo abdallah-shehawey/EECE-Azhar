@@ -4365,12 +4365,17 @@ function openProjectEditor(project, opts = {}) {
         <label class="field-label">Supervisor</label>
         <input type="text" class="field-input pe-supervisor" value="${esc(project.supervisor || "")}" placeholder="e.g. Dr. Ahmed Mohamed" />
 
-        <!-- Code links. One row was the whole field until teams that split
+        <!-- Project links. One row was the whole field until teams that split
              their work across repositories (app / backend / hardware) had
-             nowhere to put the second one. The name beside each link is what
-             the card shows in place of "GitHub", and it stays OPTIONAL: a
-             single unnamed link renders exactly as it always did. -->
-        <label class="field-label">Code links</label>
+             nowhere to put the second one — and once there were several rows,
+             what went in them stopped being only code: the demo video, the
+             dataset, the deployed site, the poster in Drive. The card draws an
+             icon per link from its host (LINK_KINDS in script.js), so the
+             field is no longer described as a repository field.
+             The name beside each link is what the card shows in place of the
+             default, and it stays OPTIONAL. -->
+        <label class="field-label">Project links</label>
+        <p class="field-hint">Code, a demo video, a dataset, the live site — anything that belongs to the project.</p>
         <div class="pe-repos"></div>
         <button type="button" class="pe-repo-add">${ico("plus", { size: 16 })} Add another link</button>
 
@@ -4482,9 +4487,9 @@ function openProjectEditor(project, opts = {}) {
    * below it looks like the field is gone. */
   const reposEl = overlay.querySelector(".pe-repos");
   const repoRowHtml = (r) => `<div class="pe-repo-row">
-      <input type="url" class="field-input pe-repo-url" value="${esc(r.url || "")}" placeholder="https://github.com/…" />
+      <input type="url" class="field-input pe-repo-url" value="${esc(r.url || "")}" placeholder="https://… (repo, video, dataset, site)" />
       <input type="text" class="field-input pe-repo-label" value="${esc(r.label || "")}" maxlength="60"
-             placeholder="Name it — optional, e.g. Mobile app" />
+             placeholder="Name it — optional, e.g. Demo video" />
       <button type="button" class="pe-repo-del" aria-label="Remove this link" title="Remove this link">${ico("x", { size: 16 })}</button>
     </div>`;
   if (reposEl) {
@@ -5285,6 +5290,16 @@ function init() {
   if (chip) {
     chip.addEventListener("click", (e) => {
       e.stopPropagation();
+      // Signed out the chip IS the Sign in button (style.css, "the chip is an
+      // account when there is one"), so it must do that and not open a menu
+      // whose only item repeats the word under the cursor. `data-auth` is the
+      // same attribute the stylesheet reads, so the label and the action can
+      // never disagree — including during a restore, where it reads "in" from
+      // the snapshot and this correctly opens the account menu.
+      if (document.documentElement.dataset.auth !== "in") {
+        window.startSignIn();
+        return;
+      }
       toggleUserMenu();
     });
   }

@@ -91,6 +91,45 @@ const nextConfig: NextConfig = {
   // Don't advertise the framework/version to scanners.
   poweredByHeader: false,
 
+  /* ── Thumbnails for the grids ──────────────────────────────────────────────
+   *
+   * Every student photo in the bucket is a square 640–1600px original, because
+   * that is what the cropper uploads and what the full-screen photo modal and
+   * the profile header need. The yearbook card shows that same file at **70
+   * CSS px on a phone** and ~110 on a laptop — 800x800 is 14x the pixels the
+   * card can display, and one legacy record is 1600x1600, which is 58x.
+   *
+   * A phone pays for that twice: the bytes, and then the decode — a 1600x1600
+   * frame is 10 MB of RGBA the moment it is decoded, and 29 of those scrolling
+   * past is what made the grid feel like it was catching. Measured on an
+   * emulated Pixel 5, one scroll pass through the yearbook: ImageDecodeTask was
+   * the single largest main-thread item in the trace.
+   *
+   * `next/image`'s optimizer is already sitting in this app (proxy.ts's matcher
+   * exempts `/_next/image` precisely so it stays reachable), so the grids ask
+   * it for a card-sized derivative instead: `/_next/image?url=…&w=256&q=…`.
+   * Vercel caches each (source, width, quality) pair at the edge, and the site
+   * has ~40 photos, so the transformation count is bounded and tiny.
+   *
+   * `imageSizes` is the list the `w=` parameter must come from — anything else
+   * is rejected with 400. These are the four the site actually asks for:
+   * 96 (team pills, home faces), 160 (member strips), 256 (yearbook card at
+   * DPR 3), 384 (project cover strip). The full-res original is still used
+   * wherever the photo is shown large; see `sizedPhotoUrl` in script.js.
+   */
+  images: {
+    remotePatterns: [{ protocol: "https", hostname: "**.r2.dev" }],
+    imageSizes: [96, 160, 256, 384],
+    deviceSizes: [640, 828, 1200, 1920],
+    // `q` is validated against this list and anything else is a 400, not a
+    // rounded-down request — worth knowing, because the failure is a broken
+    // photo rather than a warning. One value, because one caller.
+    qualities: [70],
+    // The bucket's objects are immutable — a re-crop uploads a new key — so the
+    // derivative can be cached for as long as the platform will hold it.
+    minimumCacheTTL: 31536000,
+  },
+
   // Baseline security headers. The site had none — every response went out
   // bare, so a stray `.js` served with a guessable content type, a framing
   // attempt, or a plain-HTTP first hit all had nothing standing in the way.
