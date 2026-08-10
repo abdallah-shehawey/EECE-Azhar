@@ -1854,6 +1854,13 @@ function updateAuthUI({ profileKnown = false } = {}) {
       }
     } catch (_) {}
 
+    // Admin-only menu items. Inside the resolved guard on purpose: init() also
+    // calls this at page load, where isAdmin is false because nobody has
+    // answered yet — painting from that would pull the admin's own items back
+    // down a frame after the snapshot put them up, which is the flicker in
+    // miniature. Unresolved means "leave what's there".
+    paintAdminItems(isAdmin);
+
     if (currentUser) {
       paintAccount({
         name: currentUser.displayName || currentUser.email || "Account",
@@ -1876,9 +1883,6 @@ function updateAuthUI({ profileKnown = false } = {}) {
     }
   }
 
-  // Admin-only menu items (auth-boot.js has usually put them up already, from
-  // the snapshot — this is the confirmation, and normally changes nothing).
-  paintAdminItems(isAdmin);
 
   // Dropdown profile item: "Create profile" (no profile yet) → "My profile",
   // and the home CTA says the same thing. Both only once the profile lookup has
