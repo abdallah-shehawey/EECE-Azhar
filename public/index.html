@@ -58,6 +58,23 @@
     <link rel="preconnect" href="https://pub-ce440e8089f54fd1b94098e019b0b3dd.r2.dev" />
     <!-- Firebase Realtime DB — warm up the connection early -->
     <link rel="preconnect" href="https://eece-azhar-6f18d-default-rtdb.firebaseio.com" crossorigin />
+
+    <!-- Restoring the session is a NETWORK job: portal.js is a module, so its
+         body cannot run until these three bundles land, and Firebase then talks
+         to securetoken/identitytoolkit to revalidate the stored token. Start
+         all of it during head parsing instead of when the parser finally
+         reaches portal.js at the end of <body>. auth-boot.js already hides the
+         wait; this shortens the wait itself, so the confirmation (and anything
+         queued behind it, like pressing "My profile" immediately) lands sooner.
+         modulepreload needs crossorigin: module scripts are always fetched in
+         CORS mode, and a preload whose mode doesn't match is fetched twice. -->
+    <link rel="preconnect" href="https://www.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://securetoken.googleapis.com" crossorigin />
+    <link rel="preconnect" href="https://identitytoolkit.googleapis.com" crossorigin />
+    <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin />
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js" crossorigin />
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js" crossorigin />
+    <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js" crossorigin />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="mobile_perf.css" media="(max-width: 768px)" />
     <meta name="theme-color" content="#020b12" />
@@ -1199,6 +1216,11 @@
     <!-- Classic script, loaded before both consumers: script.js (classic) and
          portal.js (module) hand every picked photo to window.cropImageForUpload. -->
     <script src="image-cropper.js"></script>
+    <!-- Paints the restored session before script.js renders a single card, so
+         a reload never shows your own profile as a stranger's. MUST stay above
+         script.js: it hands over window.__myUid / __isAdmin / __myProjectId,
+         which script.js reads while rendering. -->
+    <script src="auth-boot.js"></script>
     <script src="script.js"></script>
     <script type="module" src="portal.js"></script>
 </body>

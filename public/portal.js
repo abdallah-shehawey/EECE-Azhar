@@ -487,95 +487,25 @@ function deptShort(id) {
  * chip once Firebase answered.
  */
 
-/**
- * Show either the photo or the generic person glyph in the dropdown's avatar
- * circle. Both nodes stay in the DOM and we only toggle which is visible, so
- * the circle never collapses while an image loads — and a photo that fails
- * (Google's CDN 403s on some accounts) falls back to the glyph rather than
- * leaving a broken image in the menu.
- *
- * Toggle it with the ATTRIBUTE, never `el.hidden = …`: `hidden` is an IDL
- * attribute of HTMLElement, and the fallback here is an <svg>. `svg.hidden =
- * true` therefore sets a plain JS expando and reflects nothing, so the glyph
- * stayed on screen next to the photo — the two of them squeezed side by side
- * inside a 38px circle, which is what made the signed-in avatar look broken.
- */
-function paintAvatar(imgId, fallbackId, url) {
-  const img = $(imgId), fallback = $(fallbackId);
-  if (!img || !fallback) return;
-  const show = (el, on) => { if (on) el.removeAttribute("hidden"); else el.setAttribute("hidden", ""); };
-  if (url) {
-    img.onerror = () => { show(img, false); show(fallback, true); };
-    if (img.getAttribute("src") !== url) img.setAttribute("src", url); // don't re-fetch on every repaint
-    show(img, true);
-    show(fallback, false);
-  } else {
-    img.removeAttribute("src");   // not src="" — that re-requests the page itself
-    show(img, false);
-    show(fallback, true);
-  }
-}
-
-/** Paint an identity into the dropdown's header (the bar never shows a photo). */
-function paintAccount({ name = "", email = "", photo = "" } = {}) {
-  paintAvatar("menuAccountAvatar", "menuAccountFallback", photo);
-  setText("menuAccountName", name || "Account");
-  setText("menuAccountEmail", email || "");
-  const chip = $("userChip");
-  if (chip) chip.setAttribute("aria-label", name ? `Account: ${name}` : "Account");
-}
-
-/** Switch the dropdown between "pending" / "out" / "in" (see style.css). */
-function setAuthMenuState(state) {
-  const menu = $("userMenu");
-  if (menu) menu.dataset.auth = state;
-}
-
-/**
- * The one entry that changes wording with the account: "My profile" when this
- * user already has a card, "Create profile" when they don't — icon to match (a
- * plain person vs a person-with-plus). The hint caches the answer so a
- * returning member doesn't watch the item rename itself a moment after the
- * menu paints.
- */
-function paintProfileEntry(hasProfile) {
-  const label = document.querySelector("#menuSubmitBtn span");
-  if (label) label.textContent = hasProfile ? "My profile" : "Create profile";
-  const icon = $("menuSubmitIcon");
-  if (icon) {
-    icon.innerHTML = hasProfile
-      ? `<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`
-      : `<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="19" y1="8" x2="19" y2="14"/><line x1="22" y1="11" x2="16" y2="11"/>`;
-  }
-}
-
 /*
- * Optimistic paint. Firebase restores the session asynchronously, so we cache
- * the last resolved state (eece-auth-hint) and paint the menu from it before
- * Firebase has said anything. onAuthStateChanged corrects a wrong guess when it
- * lands — it can only be wrong if the session ended in another tab.
+ * The menu's paint helpers, and the session snapshot they read, now live in
+ * auth-boot.js — a classic script that runs while the parser is still in
+ * <body>, long before this module's gstatic imports have even been fetched.
+ * That is the whole point: an "optimistic" paint written here could never beat
+ * the network it exists to hide, because a module body does not run until every
+ * import has landed. auth-boot.js paints the restored session; this module
+ * paints the CONFIRMED one through the exact same functions, so the two can
+ * never drift and the confirmation is a no-op on screen.
  */
-(function paintAuthHint() {
-  let hint = null;
-  try { hint = JSON.parse(localStorage.getItem("eece-auth-hint") || "null"); } catch (_) {}
-  const apply = () => {
-    if (hint && hint.signedIn) {
-      paintAccount(hint);
-      paintProfileEntry(!!hint.hasProfile);
-      setAuthMenuState("in");
-      document.body.classList.add("auth-ready", "is-authed");
-    } else {
-      // No hint means the last RESOLVED state was signed out (it's written on
-      // every sign-in and deleted on sign-out), so offer sign-in straight away
-      // instead of spinning. body.auth-ready deliberately stays off until
-      // Firebase confirms: it also reveals the home page's signed-out line,
-      // which must not flash at someone who turns out to be signed in.
-      setAuthMenuState("out");
-    }
-  };
-  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", apply, { once: true });
-  else apply();
-})();
+const {
+  paintAvatar,
+  paintAccount,
+  setAuthMenuState,
+  paintProfileEntry,
+  paintHomeCta,
+  readHint: readAuthHint,
+  writeHint: writeAuthHint,
+} = window.__authUI;
 
 /*
  * Menu actions pressed while the session is still resolving.
@@ -1217,6 +1147,12 @@ onAuthStateChanged(auth, async (user) => {
   // cycle behind a student who just claimed their card. Cleared on every auth
   // change so it can't leak across a sign-out.
   window.__myProjectId = null;
+  // Which student card this account owns, by id and by @handle. script.js reads
+  // both to recognise the owner's own profile before ownerUid can be known
+  // (viewerOwnsStudent), and they ride in the session snapshot so the next load
+  // knows it too. Cleared here with the rest so nothing leaks across a sign-out.
+  window.__myStudentKey = null;
+  window.__myHandle = null;
   myProfile = null;
 
   // Reveal the resolved auth state IMMEDIATELY — before the (async) profile
@@ -1340,6 +1276,11 @@ onAuthStateChanged(auth, async (user) => {
     // freshly stamped ownerUid is already in /students for the server to see.
     ensureProjectMembership(user);
   }
+  // The lookup is done: publish this account's card identity (claimKey is the
+  // /students doc id on the signed-in user's own copy) before updateAuthUI
+  // saves the snapshot that the next load paints from.
+  window.__myStudentKey = (myProfile && (myProfile.claimKey || myProfile._key || myProfile.id)) || null;
+  window.__myHandle = (myProfile && (myProfile.username || myProfile.slug)) || null;
   updateAuthUI({ profileKnown: true });
   // Everything the menu's actions depend on (currentUser, isAdmin, myProfile)
   // is now known — run whatever was pressed while it wasn't.
@@ -1815,19 +1756,48 @@ function updateAuthUI({ profileKnown = false } = {}) {
    * first, then swap — the cache was being deleted by the very function that
    * fills it. */
   if (__authResolved) {
-    // Cache the resolved state so the next load can paint the right menu
-    // immediately instead of guessing. Cleared on sign-out.
+    // The session is now known for certain, so nothing downstream is guessing
+    // any more (auth-boot.js sets this while it paints the snapshot).
+    window.__authProvisional = false;
+
+    /* Save the resolved state so the NEXT load can paint it before Firebase
+     * exists — this snapshot is the entire reason a reload no longer looks
+     * signed out (auth-boot.js reads it). Cleared on sign-out.
+     *
+     * uid / isAdmin / projectId are here because they are what decides an
+     * owner's "Edit profile" button, the project-edit controls and the admin
+     * controls: identity, not decoration. Without them the header could paint
+     * instantly while your own profile still opened as a stranger's.
+     *
+     * The profile-dependent fields are only OVERWRITTEN once the lookup has
+     * actually run. This function is also called the moment auth resolves, one
+     * network round-trip BEFORE we know whether this account has a card — and
+     * writing `hasProfile: false` there would leave a member whose tab is
+     * closed in that window with a snapshot that says "Create profile". */
     try {
       if (currentUser) {
-        localStorage.setItem("eece-auth-hint", JSON.stringify({
+        const prev = readAuthHint() || {};
+        const sameAccount = prev.signedIn && prev.uid === currentUser.uid;
+        writeAuthHint({
           signedIn: true,
+          uid: currentUser.uid,
           photo: currentUser.photoURL || "",
           name: currentUser.displayName || currentUser.email || "Account",
           email: currentUser.email || "",
-          hasProfile: !!myProfile,
-        }));
+          isAdmin: !!isAdmin,
+          hasProfile: profileKnown ? !!myProfile : (sameAccount ? !!prev.hasProfile : false),
+          projectId: profileKnown
+            ? (window.__myProjectId || "")
+            : (sameAccount ? (prev.projectId || "") : ""),
+          studentKey: profileKnown
+            ? (window.__myStudentKey || "")
+            : (sameAccount ? (prev.studentKey || "") : ""),
+          handle: profileKnown
+            ? (window.__myHandle || "")
+            : (sameAccount ? (prev.handle || "") : ""),
+        });
       } else {
-        localStorage.removeItem("eece-auth-hint");
+        writeAuthHint(null);
       }
     } catch (_) {}
 
@@ -1864,20 +1834,18 @@ function updateAuthUI({ profileKnown = false } = {}) {
   if (menuAdminAddProj) menuAdminAddProj.style.display = isAdmin ? "" : "none";
   if (menuAdminEditProj) menuAdminEditProj.style.display = isAdmin ? "" : "none";
 
-  // Dropdown profile item: "Create profile" (no profile yet) → "My profile".
-  // Only once the profile lookup has actually run — the early call below fires
-  // before it, and repainting from a not-yet-loaded myProfile would rename the
-  // item to "Create profile" under a member who has had a card for months.
-  if (profileKnown) paintProfileEntry(!!myProfile);
-
-  // Home CTA mirrors the same wording — and, for the same reason, only once the
-  // lookup has run. ("Create your profile" is also the markup's default, so
-  // skipping the early call leaves it reading exactly as it already does.)
-  const homeCta = $("homeProfileCta");
-  if (homeCta && (profileKnown || !currentUser)) {
-    homeCta.textContent = currentUser
-      ? (myProfile ? "My profile" : "Create your profile")
-      : "Create your profile";
+  // Dropdown profile item: "Create profile" (no profile yet) → "My profile",
+  // and the home CTA says the same thing. Both only once the profile lookup has
+  // actually run — the early call fires before it, and repainting from a
+  // not-yet-loaded myProfile would rename the item to "Create profile" under a
+  // member who has had a card for months (it is also exactly what auth-boot.js
+  // has already painted from the snapshot, so there is nothing to correct).
+  // A resolved signed-OUT state is the one case that must repaint immediately:
+  // there is no lookup coming, and the snapshot may have painted "My profile".
+  const knowsProfile = profileKnown || (__authResolved && !currentUser);
+  if (knowsProfile) {
+    paintProfileEntry(!!myProfile);
+    paintHomeCta(!!currentUser, !!myProfile);
   }
 
   // Submit section: gate vs form

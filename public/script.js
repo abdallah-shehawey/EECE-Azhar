@@ -469,7 +469,7 @@ function applyDbPayload({ studentsData, projectsData, profilesData, departmentsD
       // Deep link to /profile/<id>/edit → open the INLINE editor (only if the
       // viewer owns the profile; openFullProfile enforces that and falls back to
       // read-only otherwise).
-      _fpEditing = !!(_pendingEditAfterOpen && window.__myUid && s.ownerUid === window.__myUid);
+      _fpEditing = !!(_pendingEditAfterOpen && viewerOwnsStudent(s));
       _pendingEditAfterOpen = false;
       openFullProfile(s);
       _pendingProfileKey = null;
@@ -1938,6 +1938,36 @@ let _openProfileStudent = null;
 // Whether the open profile is in inline-edit mode (drives /profile/<id>/edit).
 let _fpEditing = false;
 
+/**
+ * Does the signed-in account own this profile?
+ *
+ * `ownerUid` is the authoritative answer — but it is NOT on the record this
+ * page first paints. The R2 shard publishes no uids at all, so ownerUid only
+ * arrives with the Firestore enrichment in openFullProfile, which cannot run
+ * until Firebase's bundles have loaded and the session has resolved. Reloading
+ * your own profile therefore rendered it as a visitor's copy for as long as
+ * that took, and then grew an Edit button under you.
+ *
+ * So a second identity is accepted: the card id and @handle of the profile this
+ * account owns, restored synchronously from the session snapshot (auth-boot.js)
+ * and kept current by portal.js. Those answer on the very first frame. A stale
+ * snapshot can only paint an Edit button the server then refuses — every write
+ * is still checked by the Firestore rules and the API routes.
+ */
+function viewerOwnsStudent(student) {
+  const uid = window.__myUid;
+  if (!student || !uid) return false;
+  // Enriched record: uid vs uid, and a mismatch is a real "not yours".
+  if (student.ownerUid) return student.ownerUid === uid;
+  const myKey = window.__myStudentKey || "";
+  const key = student._key || student.id || student.claimKey || "";
+  if (myKey && key && myKey === key) return true;
+  const myHandle = String(window.__myHandle || "").toLowerCase();
+  const handle = String(student.username || student.slug || "").toLowerCase();
+  return !!(myHandle && handle && myHandle === handle);
+}
+window.viewerOwnsStudent = viewerOwnsStudent;
+
 // Re-render the open profile after the auth state changes (called by portal.js
 // from onAuthStateChanged). Re-running openFullProfile with fromHistory keeps
 // the URL/history untouched but recomputes owner-only controls.
@@ -2191,7 +2221,7 @@ function _renderFullProfileSync(student, opts = {}) {
   const projTabBtn = document.getElementById("fpProjectTabBtn");
   const projPanel = document.getElementById("fpProject");
   // Is the signed-in user viewing their OWN profile? (controls project-edit access)
-  const isOwnerViewing = !!(window.__myUid && student.ownerUid && window.__myUid === student.ownerUid);
+  const isOwnerViewing = viewerOwnsStudent(student);
   // Membership is decided ONLY by explicit ids — the viewer's account uid in
   // memberUids, or a team entry that carries this student's account uid /
   // card key (stamped when the admin picks them in the project editor).
@@ -2450,7 +2480,7 @@ function _renderFullProfileSync(student, opts = {}) {
   // Edit button only for the profile owner (portal exposes the current uid).
   const editBtn = document.getElementById("fpEditBtn");
   if (editBtn) {
-    const isOwner = window.__myUid && student.ownerUid && window.__myUid === student.ownerUid;
+    const isOwner = viewerOwnsStudent(student);
     editBtn.style.display = (isOwner && !_fpEditing) ? "" : "none";
     // Enter INLINE edit on this same page (no jump to a separate form). Pushes a
     // /profile/<id>/edit history entry so Back cancels the edit cleanly.
@@ -2489,7 +2519,7 @@ function _renderFullProfileSync(student, opts = {}) {
   // profile — or the ADMIN is managing someone else's record (add/edit flows
   // route through here with _adminManaged set). A deep-linked /edit by anyone
   // else silently falls back to the read-only view.
-  const _isOwner = !!(window.__myUid && student.ownerUid && window.__myUid === student.ownerUid);
+  const _isOwner = viewerOwnsStudent(student);
   const _adminManaged = !!(window.__isAdmin && student._adminManaged);
   if (_fpEditing && (_isOwner || _adminManaged)) { _renderProfileEditInline(student); }
   else if (_fpEditing && !_isOwner && !_adminManaged && window.__myUid) { _fpEditing = false; }

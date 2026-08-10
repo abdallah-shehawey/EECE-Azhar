@@ -49,7 +49,13 @@
 // admin panel and a profile shell would all paint at once until script.js ran.
 // (The reverse pairing is harmless — a cached v12 index.html still carries the
 // inline attribute and simply never gets the early section.)
-const CACHE_VERSION = "eece-v13";
+// v14: auth-boot.js now owns the account-menu paint helpers and the session
+// snapshot, and portal.js destructures them off window.__authUI at module
+// evaluation. A cached v13 index.html has no <script src="auth-boot.js">, so a
+// fresh portal.js would destructure `undefined` and throw before its first
+// line — killing sign-in, the account menu and every portal page at once. This
+// pairing MUST be wiped, not degraded.
+const CACHE_VERSION = "eece-v14";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -65,6 +71,10 @@ const PRECACHE_URLS = [
   // the first second of a load, so an offline visitor without it stares at a
   // navbar over nothing until script.js finishes parsing.
   "./boot.js",
+  // Paints the restored session before script.js renders anything, and portal.js
+  // reads its helpers off window.__authUI — without it the page loads signed out
+  // and the auth module throws on evaluation.
+  "./auth-boot.js",
   "./script.js",
   "./portal.js",
   "./thesis-upload.js",
