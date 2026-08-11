@@ -3986,13 +3986,28 @@ function fillTrackContainer(container, tracks, width) {
   if (!tracks.length) return;
 
   const probe = trackProbeEl(width);
-  let shown = tracks.length;
-  // Drop one badge at a time until what's left — plus the chip that replaces
-  // them — fits. One badge is the floor; the CSS clips if even that overflows.
-  while (shown > 1 && !trackBadgesFit(probe, tracks.slice(0, shown), tracks.length - shown)) shown--;
 
-  const hidden = tracks.slice(shown);
-  tracks.slice(0, shown).forEach((t) => container.appendChild(makeTrackBadge(t)));
+  // Take the tracks in order, and SKIP one that doesn't fit instead of stopping
+  // at it. The pass before this kept the longest PREFIX that fitted, so a
+  // single long name cost every shorter track behind it however much room was
+  // left: "Network, Network Engineering, Network Security, IoT" came out as
+  // "Network  +3 more" on ONE line with the whole second line empty, and five
+  // other cards showed one badge where two fitted.
+  // Each trial assumes every track not yet placed ends up hidden, so the chip
+  // being measured is never narrower than the one finally rendered — the fit
+  // can only get better, never worse.
+  const shown = [];
+  const hidden = [];
+  tracks.forEach((t, i) => {
+    const hiddenIfKept = hidden.length + (tracks.length - i - 1);
+    if (trackBadgesFit(probe, shown.concat([t]), hiddenIfKept)) shown.push(t);
+    else hidden.push(t);
+  });
+  // One badge is the floor; the CSS clips if even that overflows. A card with
+  // tracks that shows none of them reads as missing data.
+  if (!shown.length) shown.push(hidden.shift());
+
+  shown.forEach((t) => container.appendChild(makeTrackBadge(t)));
   if (hidden.length) {
     const chip = makeTrackBadge(`+${hidden.length} more`, "student-track-more");
     chip.title = hidden.join(" · ");   // hover still tells you what they are

@@ -1519,6 +1519,12 @@ html.route-projects #mode-projects { display: block; }
     max-height: calc(var(--track-row-h) * 2 + 6px);
     overflow: hidden;
     align-content: flex-start;
+    /* The card is a flex column, so this box is a flex ITEM and was free to be
+       shrunk below the height the packer had just measured it into. On a phone
+       (three rows, 71px) the card handed it 66px and clipped the bottom row on
+       7 cards — the packer said the badges fit, and they did, in a box the
+       layout then took back. Never let the row budget be negotiable. */
+    flex-shrink: 0;
 }
 
 /* One line per badge — a wrapped badge would eat a whole extra row. */
@@ -1549,6 +1555,19 @@ html.route-projects #mode-projects { display: block; }
     max-height: none;
     visibility: hidden;
     pointer-events: none;
+}
+
+/* The ruler must measure exactly what the card will DRAW. Every rule above is
+   written as `.student-card .student-track…` and the probe lives on <body>, so
+   none of them reach it — it was measuring badges that could wrap where the
+   card's cannot, which reads as a badge narrower than the real one and reports
+   a fit the card then spills onto a third, clipped row. Mirror them here, and
+   keep this list next to the rules it copies. */
+.track-probe .student-track {
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
 }
 
 /* ===== Photo Modal ===== */
@@ -1962,6 +1981,10 @@ html.route-projects #mode-projects { display: block; }
         max-height: calc(var(--track-row-h) * 3 + 4px * 2);
         gap: 4px;
     }
+
+    /* …and the ruler gets the phone's tighter gap too, or it measures rows that
+       are 2px further apart than the card's and hides a badge that fitted. */
+    .track-probe { gap: 4px; }
 
     .yearbook-title {
         font-size: 1.6rem;
