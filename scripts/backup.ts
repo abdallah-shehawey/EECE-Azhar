@@ -36,7 +36,7 @@ async function main() {
   if (withAssets) {
     try {
       console.log("Listing R2 objects…");
-      assets = await listAllObjects(r2Client(), R2_BUCKET);
+      assets = await listAllObjects(r2Client(), R2_BUCKET, scriptEnv.r2PublicBase);
     } catch (err) {
       // Same call as the route: the database dump is the part that matters,
       // and R2 being unreachable must not lose it.

@@ -115,10 +115,66 @@ jobs:
           jq . ../dump.json > "dumps/$day.json"
           cp "dumps/$day.json" latest.json
 
+          # ── The files themselves, not just their names ──────────────────
+          #
+          # A student's photo has no other copy anywhere: they uploaded it
+          # once, and if the bucket is emptied the inventory in the dump can
+          # only tell us precisely what we lost. So the bytes are kept too.
+          #
+          # Skipped, deliberately:
+          #   index/ projects/ search/ manifest.json — the published R2
+          #     projection. `npm run publish:all` rebuilds every byte of it
+          #     from Firestore, so storing it would be backing up a cache.
+          #   staging/ — half-finished uploads the app clears up itself.
+          # Published books are not here at all: they live on Zenodo and
+          # archive.org under permanent DOIs, which is a third-party copy
+          # already (lib/thesis/).
+          #
+          # The bucket is public — it is what the site serves photos from —
+          # so this needs no R2 credentials. One more reason the backup job
+          # holds nothing that could damage the site.
+          base=$(jq -r '.assets.publicBase // ""' latest.json)
+          if [ -n "$base" ] && [ "$(jq -r '.assets.count // 0' latest.json)" -gt 0 ]; then
+            mkdir -p assets
+            jq -r '.assets.objects[]
+                     | select(.key | test("^(index/|projects/|search/|staging/|manifest\\.json$)") | not)
+                     | "\(.etag)\t\(.key)"' latest.json > /tmp/wanted.tsv
+
+            fetched=0; kept=0; failed=0
+            while IFS=$'\t' read -r etag key; do
+              [ -z "$key" ] && continue
+              # The etag identifies CONTENT, so an unchanged photo is never
+              # re-downloaded — the daily run costs a few requests, not the
+              # whole bucket.
+              if [ "$(jq -r --arg k "$key" '.[$k] // ""' assets/.etags.json 2>/dev/null)" = "$etag" ] \
+                 && [ -f "assets/$key" ]; then
+                kept=$((kept+1)); continue
+              fi
+              mkdir -p "assets/$(dirname "$key")"
+              if curl -fsS --max-time 120 --retry 2 -o "assets/$key" "$base/$key"; then
+                fetched=$((fetched+1))
+              else
+                # One unreachable object must not throw away the whole run,
+                # including the database dump that is already staged.
+                echo "WARNING: could not fetch $key" >&2
+                rm -f "assets/$key"
+                failed=$((failed+1))
+              fi
+            done < /tmp/wanted.tsv
+
+            # The etag map the next run compares against.
+            jq '[.assets.objects[]
+                   | select(.key | test("^(index/|projects/|search/|staging/|manifest\\.json$)") | not)
+                   | {(.key): .etag}]
+                | add // {}' latest.json > assets/.etags.json
+
+            echo "assets: $fetched fetched, $kept unchanged, $failed failed"
+          fi
+
           # Git is the retention policy: every dump stays reachable in history
           # even after a later one overwrites the file, and JSON deltas of this
           # size compress to almost nothing.
-          git add dumps latest.json
+          git add dumps latest.json assets 2>/dev/null || git add dumps latest.json
           if git diff --cached --quiet; then
             echo "No change since the last dump."
             exit 0

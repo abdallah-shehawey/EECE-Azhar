@@ -29,16 +29,23 @@ export async function GET(request: Request) {
 
   const backup = await buildBackup(adminDb, env.firebaseAdmin.projectId);
 
-  // The binary assets (photos, covers, book PDFs) live in R2 and are NOT in
+  // The binary assets (photos, covers) live in R2 and their BYTES are not in
   // this file — inlining them would blow past the response limit within a
   // term's uploads. What ships instead is the inventory: every key with its
-  // size and etag, which turns "some images are missing" into a precise list
-  // of what to re-upload. Best-effort on purpose: R2 being unreachable must
-  // not cost us the night's database backup.
+  // size, etag, and the public base URL they can be fetched from. The backup
+  // workflow uses that to download the files themselves in a second pass, so
+  // the photos are really kept and not merely listed.
+  //
+  // Best-effort on purpose: R2 being unreachable must not cost us the night's
+  // database backup, which is the part that cannot be reconstructed at all.
   let assets: AssetInventory | null = null;
   let assetsError: string | null = null;
   try {
-    assets = await listAllObjects(r2Client(), R2_BUCKET);
+    assets = await listAllObjects(
+      r2Client(),
+      R2_BUCKET,
+      process.env.NEXT_PUBLIC_R2_PUBLIC_BASE ?? ""
+    );
   } catch (err) {
     assetsError = (err as Error)?.message ?? "unknown error";
     console.error("backup: R2 inventory failed", err);

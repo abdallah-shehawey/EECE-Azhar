@@ -53,14 +53,14 @@ back the yearbook and give the accounts to nobody.
 
 ### How it runs
 
-```
+```text
 .github/workflows/backup.yml   (daily, 02:40 UTC)
         │  curl -H "Authorization: Bearer $CRON_SECRET"
         ▼
 GET /api/cron/backup           (the deployed app, which already holds the
         │                       service-account credentials)
         ▼
-dumps/YYYY-MM-DD.json  +  latest.json   →  committed to a PRIVATE repo
+dumps/YYYY-MM-DD.json  +  latest.json  +  assets/  →  a PRIVATE repo
 ```
 
 The separation is the point: **the credentials that can write the site and the
@@ -100,11 +100,31 @@ Firebase project.
 
 ### Binary assets
 
-Photos, covers and book PDFs live in R2, not Firestore, so they are not in the
-dump. What is in it is the **inventory**: every key with its size and etag —
-enough to turn "some images are missing" into a precise list of what to
-re-upload. The published documents (Zenodo, archive.org) have their own
-permanent DOIs and are not ours to lose.
+Photos and covers live in R2, not Firestore. The **files themselves** are
+backed up too, into `assets/` in the same repo — a student's photo was
+uploaded once and has no other copy anywhere, so an inventory alone would only
+be able to tell us precisely what we had lost. About 60 files, 4.5 MB, fetched
+straight from the public bucket URL, which is why the backup job needs no R2
+credentials at all.
+
+Unchanged files are skipped by etag, so a daily run costs a few requests
+rather than the whole bucket.
+
+Deliberately **not** backed up:
+
+- `index/`, `projects/`, `search/`, `manifest.json` — the published projection.
+  `npm run publish:all` rebuilds every byte of it from Firestore, so keeping it
+  would be backing up a cache.
+- `staging/` — half-finished uploads the app clears up itself.
+- Books and proposals are not in R2 at all: they go to Zenodo and archive.org
+  under permanent DOIs, which is already a third-party copy.
+
+Putting them back:
+
+```bash
+npm run restore:assets -- <backup-repo>/assets              # dry run
+npm run restore:assets -- <backup-repo>/assets --commit     # upload what is MISSING
+```
 
 ### The drill
 
@@ -121,7 +141,10 @@ USE_FIREBASE_EMULATOR=1 npx tsx scripts/restore.ts /tmp/drill.json --commit
 
 Last run: **2026-08-11**. A full wipe (60 documents → 0) restored to a
 byte-identical database; a partial deletion of 5 students restored all 5 while
-leaving a legitimate post-backup edit untouched.
+leaving a legitimate post-backup edit untouched. The asset path was proved
+separately against production: 60 files downloaded from the public bucket, and
+one round-tripped back through `restore:assets` byte-identical with the right
+Content-Type.
 
 ---
 

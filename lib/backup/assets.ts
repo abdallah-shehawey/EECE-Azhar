@@ -14,6 +14,14 @@ export interface AssetInventory {
   totalBytes: number;
   /** A truncated inventory is still useful, but the caller must know. */
   complete: boolean;
+  /**
+   * Where these objects can be fetched without credentials. The bucket is
+   * already public — it is what the site serves photos from — so the backup
+   * job downloads the bytes straight from here and needs no R2 key of its
+   * own. Carried in the dump so the workflow does not need it configured
+   * separately, which would be one more thing to get wrong or forget.
+   */
+  publicBase: string;
   objects: AssetEntry[];
 }
 
@@ -32,6 +40,7 @@ export interface AssetInventory {
 export async function listAllObjects(
   client: S3Client,
   bucket: string,
+  publicBase = "",
   maxObjects = 20_000
 ): Promise<AssetInventory> {
   const objects: AssetEntry[] = [];
@@ -66,6 +75,7 @@ export async function listAllObjects(
     count: objects.length,
     totalBytes: objects.reduce((sum, o) => sum + o.size, 0),
     complete,
+    publicBase,
     objects,
   };
 }
