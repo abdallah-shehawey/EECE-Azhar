@@ -71,38 +71,62 @@ jobs:
             exit 1
           fi
 
-      - name: Check out the backup repo
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ vars.BACKUP_REPO }}
-          token: ${{ secrets.BACKUP_REPO_TOKEN }}
-          path: backups
-
-      - name: Commit today's dump
+      # Deliberately NOT actions/checkout. That action fetches refs/heads/main
+      # and fails outright when the branch does not exist — which is the state
+      # of a brand-new empty private repo, i.e. exactly what the FIRST backup
+      # finds. (It failed that way on the first real run: "couldn't find remote
+      # ref refs/heads/main".) An empty backup repo is a starting condition, not
+      # an error, and it recurs any time the repo is recreated.
+      - name: Commit today's dump into the backup repo
+        env:
+          BACKUP_REPO: ${{ vars.BACKUP_REPO }}
+          BACKUP_REPO_TOKEN: ${{ secrets.BACKUP_REPO_TOKEN }}
         run: |
           set -euo pipefail
+          if [ -z "${BACKUP_REPO:-}" ] || [ -z "${BACKUP_REPO_TOKEN:-}" ]; then
+            echo "BACKUP_REPO (variable) or BACKUP_REPO_TOKEN (secret) is not set." >&2
+            exit 1
+          fi
           day=$(date -u +%Y-%m-%d)
-          mkdir -p backups/dumps
+
+          git init -q backups
+          cd backups
+          git config user.name  "backup-bot"
+          git config user.email "backup-bot@users.noreply.github.com"
+          # The token goes in an auth HEADER, never in the remote URL: a URL
+          # ends up in .git/config and in the text of half of git's own error
+          # messages, and this one grants write access to every backup we hold.
+          # Same mechanism actions/checkout uses internally.
+          git config http.https://github.com/.extraheader \
+            "AUTHORIZATION: basic $(printf 'x-access-token:%s' "$BACKUP_REPO_TOKEN" | base64 -w0)"
+          git remote add origin "https://github.com/$BACKUP_REPO"
+
+          if git fetch -q --depth=1 origin main 2>/dev/null; then
+            git checkout -q -b main FETCH_HEAD
+          else
+            echo "No main branch yet — this is the first backup."
+            git checkout -q -b main
+          fi
+
+          mkdir -p dumps
           # One file per day (a re-run overwrites the same day rather than
           # piling up), plus latest.json as the fixed path a restore can grab
           # without knowing today's date.
-          jq . dump.json > "backups/dumps/$day.json"
-          cp "backups/dumps/$day.json" backups/latest.json
+          jq . ../dump.json > "dumps/$day.json"
+          cp "dumps/$day.json" latest.json
 
-          cd backups
           # Git is the retention policy: every dump stays reachable in history
           # even after a later one overwrites the file, and JSON deltas of this
           # size compress to almost nothing.
-          git config user.name  "backup-bot"
-          git config user.email "backup-bot@users.noreply.github.com"
           git add dumps latest.json
           if git diff --cached --quiet; then
             echo "No change since the last dump."
             exit 0
           fi
           total=$(jq -r '.totalDocs' latest.json)
-          git commit -m "backup $day — $total documents"
-          git push
+          git commit -q -m "backup $day — $total documents"
+          git push -q origin main
+          echo "Pushed $day.json ($total documents) to $BACKUP_REPO"
 
       # Also kept as a workflow artifact: if the backup repo itself is ever
       # lost or its token revoked, the last 90 days are still downloadable from
