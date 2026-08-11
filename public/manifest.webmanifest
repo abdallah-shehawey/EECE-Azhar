@@ -1,6 +1,6 @@
 {
   "name": "Azhar Engineers",
-  "short_name": "Azhar Eng.",
+  "short_name": "Azhar Engineers",
   "description": "A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built.",
   "start_url": "./?source=pwa",
   "scope": "./",

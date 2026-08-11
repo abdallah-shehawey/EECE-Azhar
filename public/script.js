@@ -7382,7 +7382,7 @@ window.enforceAdminRoute = enforceAdminRoute;
 // the site's home title on every page. Crawler-facing OG tags still come from
 // the static index.html — a per-URL preview needs server rendering, which this
 // frontend doesn't do.
-const SITE_TITLE = "Azhar Engineers — the people and projects of Al-Azhar Engineering";
+const SITE_TITLE = "Azhar Engineers";
 function updateDocumentTitle() {
   const campus = campusLabel(currentCampus);
   const scopeName = (filterSet) => {

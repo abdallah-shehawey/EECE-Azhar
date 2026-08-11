@@ -181,7 +181,7 @@ export const COPY = {
   },
 
   meta: {
-    homeTitle: "Azhar Engineers — the people and projects of Al-Azhar Engineering",
+    homeTitle: "Azhar Engineers",
     homeDescription:
       "A permanent record of the students and graduates of Al-Azhar University's Faculty of Engineering — every department, every class year — and the graduation projects they built.",
     yearbookTitle: (campus: string) => `Yearbook · ${campus} · Al-Azhar Engineering`,
