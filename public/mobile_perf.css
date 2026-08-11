@@ -263,6 +263,47 @@ html {
     height: 14px;
 }
 
+/* Five buttons (a contact set plus the blog link) at 28px + 5px gaps is 160px
+   and this row may not wrap — past the card's edges on anything narrow. Only
+   the rows that actually have a fifth button are compacted. */
+.student-card .social-links:has(.social-btn:nth-child(5)) {
+    gap: 4px;
+}
+
+.student-card .social-links:has(.social-btn:nth-child(5)) .social-btn {
+    width: 25px;
+    height: 25px;
+    min-width: 25px;
+    min-height: 25px;
+}
+
+.student-card .social-links:has(.social-btn:nth-child(5)) .social-icon {
+    width: 13px;
+    height: 13px;
+}
+
+/* Small phones: two columns leave the card ~124px of inner room, so the fifth
+   button has to come out of button size again. This tier lives here rather
+   than beside style.css's other ≤360px rules because the min-width above would
+   otherwise win — this sheet loads last, and min-width beats width. */
+@media (max-width: 360px) {
+    .student-card .social-links:has(.social-btn:nth-child(5)) {
+        gap: 3px;
+    }
+
+    .student-card .social-links:has(.social-btn:nth-child(5)) .social-btn {
+        width: 22px;
+        height: 22px;
+        min-width: 22px;
+        min-height: 22px;
+    }
+
+    .student-card .social-links:has(.social-btn:nth-child(5)) .social-icon {
+        width: 12px;
+        height: 12px;
+    }
+}
+
 /* Scale gender badge down for the smaller mobile photo */
 .student-gender-badge {
     width: 24px;

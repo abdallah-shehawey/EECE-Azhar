@@ -1361,7 +1361,32 @@ const SOCIAL_CONFIG = {
     // mailto's scheme is fixed here; esc() at the emit site handles quoting.
     buildUrl: (v) => `mailto:${v}`,
   },
+  // Not a profile field — see PERSONAL_LINKS below. Nothing a student types can
+  // produce this button; it only ever comes from that table.
+  blog: { icon: "icons/blog.svg", title: "Blog", buildUrl: safeExternalUrl },
 };
+
+// The site's one deliberate person-specific exception: the maintainer's card
+// carries a link to his own blog beside the contact buttons. Keeping it here
+// rather than in the `social` schema is the whole point — `blog` is not a
+// profile field, so this stays a hand-written exception for one person instead
+// of an input everyone has to be offered and told not to use.
+//
+// Keyed by lowercased full name, the same identity the yearbook's PINNED sort
+// already matches on (renderYearbook's sort) — the card shard carries no
+// account uid, and a handle can be renamed.
+const PERSONAL_LINKS = {
+  "abdallah shehawey": { blog: "https://shehaweyblog.vercel.app/" },
+};
+
+// Every contact button a card should paint: the student's own `social` links
+// plus anything PERSONAL_LINKS adds for that person. Used by all three places
+// that render the row (grid card, quick card, full profile) so the exception
+// can't drift between them.
+function socialEntriesFor(student) {
+  const extra = PERSONAL_LINKS[String((student && student.name) || "").trim().toLowerCase()];
+  return Object.entries(Object.assign({}, (student && student.social) || {}, extra || {}));
+}
 
 // True when the current URL path matches a transient overlay route. These
 // aren't real sections; they sit on top of one and are driven by their
@@ -1572,8 +1597,8 @@ function openPhotoModal(student) {
 
   // ── Generate Social Buttons HTML ──
   let socialHtml = "";
-  if (student.social) {
-    const btns = Object.entries(student.social)
+  {
+    const btns = socialEntriesFor(student)
       .map(([platform, value]) => {
         if (!value) return "";
         const cfg = SOCIAL_CONFIG[platform];
@@ -2271,8 +2296,7 @@ function _renderFullProfileSync(student, opts = {}) {
   fpBlock("fpSkillsWrap", "fpSkills", chips(student.skills, "chip chip-skill"));
 
   // Social
-  const soc = student.social || {};
-  const socialHtml = Object.entries(soc).map(([platform, value]) => {
+  const socialHtml = socialEntriesFor(student).map(([platform, value]) => {
     if (!value) return "";
     const cfg = SOCIAL_CONFIG[platform];
     if (!cfg) return "";
@@ -3637,11 +3661,11 @@ function yearbookEmptyMessage() {
 // key order: `social` is rebuilt from a fresh payload each time) so an unchanged
 // grid always produces a byte-identical string.
 function yearbookRenderSignature(list) {
-  const social = (s) => {
-    const src = s.social || null;
-    if (!src) return 0;
-    return Object.keys(src).sort().map((k) => `${k}=${src[k]}`).join(",");
-  };
+  const social = (s) =>
+    socialEntriesFor(s)
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([k, v]) => `${k}=${v}`)
+      .join(",");
   return JSON.stringify([
     // The admin delete button is part of the card, so gaining/losing admin
     // rights has to invalidate the grid.
@@ -3840,8 +3864,8 @@ function renderYearbook(list = campusStudents(), animate = true) {
     const socialRow = document.createElement("div");
     socialRow.className = "social-links";
 
-    if (student.social) {
-      Object.entries(student.social).forEach(([platform, value]) => {
+    {
+      socialEntriesFor(student).forEach(([platform, value]) => {
         if (!value) return;
         const cfg = SOCIAL_CONFIG[platform];
         if (!cfg) return;

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" role="img" aria-label="shehaweyblog">
+  <!-- The shehaweyblog mark (shehaweyblog.vercel.app/icon.svg), redrawn on the
+       24x24 grid the other contact icons use: terminal tile + green prompt. -->
+  <defs>
+    <linearGradient id="blogTile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#161b22"/>
+      <stop offset="1" stop-color="#0d1117"/>
+    </linearGradient>
+  </defs>
+  <rect width="24" height="24" rx="6" fill="url(#blogTile)"/>
+  <rect x="0.5" y="0.5" width="23" height="23" rx="5.5" fill="none" stroke="#30363d"/>
+  <polyline points="8,8.2 11.6,12 8,15.8" stroke="#3fb950" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="13.2" y="14" width="6.8" height="2" rx="1" fill="#3fb950"/>
+</svg>
