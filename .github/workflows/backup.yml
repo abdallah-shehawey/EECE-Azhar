@@ -1,0 +1,115 @@
+# The nightly database backup.
+#
+# This project runs on Firebase's Spark plan, where point-in-time recovery and
+# scheduled Firestore exports are both unavailable (they are Blaze features).
+# Without this workflow the site has NO way back from a wipe — accidental or
+# otherwise. See SECURITY.md.
+#
+# The dump is produced by the deployed app (/api/cron/backup), which already
+# holds the service-account credentials, and is committed here into a SEPARATE
+# PRIVATE repository. That separation is deliberate: whoever gets the site's
+# Firebase or R2 credentials still cannot touch the backups, and whoever gets
+# the backup token cannot touch the site.
+#
+# Setup (one time):
+#   1. Create an empty PRIVATE repo, e.g. <you>/eece-azhar-backups
+#   2. Repo variable  BACKUP_REPO   = "<you>/eece-azhar-backups"
+#   3. Repo secret    BACKUP_REPO_TOKEN = a fine-grained PAT scoped to THAT
+#      repo only, with Contents: Read and write. Nothing else.
+#   4. CRON_SECRET is already required by publish-cron.yml — same value.
+name: backup
+
+on:
+  schedule:
+    # 02:40 UTC daily. Deliberately not on the hour: GitHub's scheduler is
+    # heavily contended at :00 and delays runs under load.
+    - cron: "40 2 * * *"
+  workflow_dispatch: # "Run workflow" — for the restore drill, and after any bulk edit
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  dump:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch the dump from the live site
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL || 'https://eece57-azhar.vercel.app' }}
+        run: |
+          set -euo pipefail
+          if [ -z "$CRON_SECRET" ]; then
+            echo "CRON_SECRET is not set — add it as a repository secret." >&2
+            exit 1
+          fi
+          code=$(curl -sS -o dump.json -w '%{http_code}' \
+            --max-time 120 --retry 3 --retry-delay 20 --retry-all-errors \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "$SITE_URL/api/cron/backup")
+          if [ "$code" != "200" ]; then
+            echo "backup endpoint returned $code" >&2
+            head -c 500 dump.json >&2
+            exit 1
+          fi
+
+      # A backup job that "succeeds" while writing an empty or truncated file
+      # is worse than no backup job: it reports green every morning and is
+      # discovered to be worthless on the one day it is needed. So the count
+      # is checked before anything is committed.
+      - name: Verify the dump is real
+        run: |
+          set -euo pipefail
+          total=$(jq -r '.totalDocs // 0' dump.json)
+          students=$(jq -r '.counts.students // 0' dump.json)
+          echo "totalDocs=$total students=$students"
+          jq -e '.version == 1' dump.json > /dev/null
+          if [ "$total" -lt 10 ] || [ "$students" -lt 1 ]; then
+            echo "Dump looks empty or truncated — refusing to commit it." >&2
+            jq -r '.counts' dump.json >&2
+            exit 1
+          fi
+
+      - name: Check out the backup repo
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.BACKUP_REPO }}
+          token: ${{ secrets.BACKUP_REPO_TOKEN }}
+          path: backups
+
+      - name: Commit today's dump
+        run: |
+          set -euo pipefail
+          day=$(date -u +%Y-%m-%d)
+          mkdir -p backups/dumps
+          # One file per day (a re-run overwrites the same day rather than
+          # piling up), plus latest.json as the fixed path a restore can grab
+          # without knowing today's date.
+          jq . dump.json > "backups/dumps/$day.json"
+          cp "backups/dumps/$day.json" backups/latest.json
+
+          cd backups
+          # Git is the retention policy: every dump stays reachable in history
+          # even after a later one overwrites the file, and JSON deltas of this
+          # size compress to almost nothing.
+          git config user.name  "backup-bot"
+          git config user.email "backup-bot@users.noreply.github.com"
+          git add dumps latest.json
+          if git diff --cached --quiet; then
+            echo "No change since the last dump."
+            exit 0
+          fi
+          total=$(jq -r '.totalDocs' latest.json)
+          git commit -m "backup $day — $total documents"
+          git push
+
+      # Also kept as a workflow artifact: if the backup repo itself is ever
+      # lost or its token revoked, the last 90 days are still downloadable from
+      # this repo's Actions tab.
+      - name: Keep a copy as an artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: firestore-dump
+          path: dump.json
+          retention-days: 90

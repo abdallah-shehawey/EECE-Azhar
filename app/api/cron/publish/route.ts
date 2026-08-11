@@ -6,6 +6,7 @@ import { runPublish } from "@/lib/publish/build";
 import { readDirtyScopes, clearDirtyScopes } from "@/lib/publish-queue.server";
 import { finishPendingMirrors } from "@/lib/thesis/finish-mirrors.server";
 import { sweepExpiredRateLimits } from "@/lib/rate-limit-sweep.server";
+import { purgeExpiredTrash } from "@/lib/trash.server";
 import { scopeKey } from "@/lib/manifest";
 
 // The debounced publisher — Rewrite-architecture-plan.md §5.5. Vercel Hobby
@@ -43,9 +44,19 @@ export async function GET(request: Request) {
     return 0;
   });
 
+  // Deleted records age out of the trash here, and for the same reason as the
+  // sweep above: Firestore's TTL policies are Blaze-only, so anything that
+  // expires on this project has to be expired by something that runs whether
+  // or not a human visits. A failure is logged and ignored — trash that lives
+  // too long costs storage; a cron that dies here would also stop publishing.
+  const trashPurged = await purgeExpiredTrash().catch((err) => {
+    console.error("cron: trash purge failed", err);
+    return 0;
+  });
+
   const dirty = await readDirtyScopes();
   if (dirty.length === 0) {
-    return NextResponse.json({ processed: 0, skipped: [], mirrors, rateLimitsSwept });
+    return NextResponse.json({ processed: 0, skipped: [], mirrors, rateLimitsSwept, trashPurged });
   }
 
   const result = await runPublish(
@@ -68,6 +79,7 @@ export async function GET(request: Request) {
     skipped: result.scopesSkipped,
     mirrors,
     rateLimitsSwept,
+    trashPurged,
   });
 }
 

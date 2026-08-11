@@ -185,6 +185,28 @@ the shards keep the old shape and the site keeps rendering the old fields.
 
 ---
 
+## 6. Deleting, and undoing a delete
+
+Deletions are recoverable for **60 days**. Every one of them copies the
+documents into `trash` before removing them, is capped at 6 per 10 minutes, and
+sends an email naming what went and who did it.
+
+```bash
+npm run trash                     # what is recoverable
+npm run trash -- --show=<id>      # the full contents of one entry
+npm run trash -- --restore=<id>   # put it back, then: npm run publish:all
+```
+
+The recovery id is in the deletion email and in the API response. Restoring a
+student card does **not** put them back on the project teams they were removed
+from — re-add them in the project editor.
+
+Backups, the restore drill, and what to do if the database is ever wiped are in
+[SECURITY.md](SECURITY.md). Take one by hand with `npm run backup` before any
+migration.
+
+---
+
 ## 6. Health check
 
 ```bash

@@ -41,7 +41,11 @@ const ADMIN_URL = `${SITE_URL}/admin`;
 export type NotifyPayload =
   | { type: "contact"; name?: string; email?: string; message: string }
   | { type: "document"; name?: string; kind: string; project?: string }
-  | { type: "submission"; name?: string; kind: string };
+  | { type: "submission"; name?: string; kind: string }
+  // Something was destroyed. Sent on every admin delete, including the
+  // admin's own — the point is that a deletion cannot happen quietly, and an
+  // email the owner didn't expect is the whole signal (see SECURITY.md).
+  | { type: "delete"; what: string; by: string; detail?: string; trashId?: string };
 
 /* ── The template ────────────────────────────────────────────────────────
  * Email is not the web: no external stylesheet, no <style> block that
@@ -89,6 +93,9 @@ const ACCENTS: Record<NotifyPayload["type"], Accent> = {
   document: { solid: "#0e7490", tint: "#cffafe", far: "#22d3ee" },
   // A person is waiting for a reply, from outside the site.
   contact: { solid: "#4338ca", tint: "#e0e7ff", far: "#6366f1" },
+  // Something is gone. Red because this is the one message that must be read
+  // on sight if it wasn't expected — every other type can wait for evening.
+  delete: { solid: "#b91c1c", tint: "#fee2e2", far: "#ef4444" },
 };
 
 const FONT =
@@ -283,6 +290,27 @@ function build(payload: NotifyPayload): Template & { replyTo?: string } {
       action: { label: "Open the documents queue", href: ADMIN_URL },
       footnote:
         "This is a notice, not a request. Only open the queue if the upload reports a failure.",
+    };
+  }
+
+  if (payload.type === "delete") {
+    return {
+      accent: ACCENTS.delete,
+      subject: `Deleted: ${payload.what} — ${SITE_NAME}`,
+      preheader: `${payload.by} deleted ${payload.what}. If that wasn't you, act now.`,
+      eyebrow: "Deletion",
+      title: `${payload.what} was deleted`,
+      intro: "Nothing is gone for good — the record is recoverable for 60 days.",
+      facts: [
+        ["Deleted by", payload.by],
+        ["When", new Date().toUTCString()],
+        ...(payload.detail ? ([["Also", payload.detail]] as [string, string][]) : []),
+        ...(payload.trashId ? ([["Recovery id", payload.trashId]] as [string, string][]) : []),
+      ],
+      footnote: payload.trashId
+        ? `Undo it with <strong style="color:${INK};">npx tsx scripts/trash.ts --restore=${esc(payload.trashId)}</strong>. ` +
+          "If you did not do this, sign out of every session and change the admin password first — then restore."
+        : "If you did not do this, sign out of every session and change the admin password now.",
     };
   }
 

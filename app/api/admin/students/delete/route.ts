@@ -6,6 +6,9 @@ import { publishScopeInline } from "@/lib/publish/inline.server";
 import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
 import { resolveMemberUids } from "@/lib/projects/team-sync.server";
 import { releaseUsernames } from "@/lib/students/username.server";
+import { moveToTrash, type TrashedDoc } from "@/lib/trash.server";
+import { guardDelete } from "@/lib/delete-guard.server";
+import { notifyAdmin } from "@/lib/notify.server";
 import type { Project, ProjectTeamMember, Student } from "@/lib/schema";
 
 /**
@@ -40,6 +43,11 @@ export async function POST(request: Request) {
     if (err instanceof AuthError) return NextResponse.json({ error: err.message }, { status: err.status });
     throw err;
   }
+
+  // Before anything is read or written: the speed limit. A stolen admin
+  // session walking the yearbook gets a handful of documents, not all of them.
+  const guard = await guardDelete(admin.uid);
+  if (!guard.ok) return NextResponse.json({ error: guard.message }, { status: 429 });
 
   const { studentId } = (await request.json().catch(() => ({}))) as { studentId?: string };
   if (!studentId) return NextResponse.json({ error: "Missing studentId" }, { status: 400 });
@@ -98,10 +106,48 @@ export async function POST(request: Request) {
   // behind the link, holding the name serves nobody.
   await releaseUsernames(studentId);
 
+  // Copy both documents into the trash BEFORE removing them. A failure here
+  // aborts the delete rather than proceeding without a copy — an un-backed-up
+  // delete is exactly the state lib/trash.server.ts exists to prevent, so
+  // "the trash write failed, delete anyway" is never the right recovery.
+  const trashed: TrashedDoc[] = [{ path: "students", id: studentId, data: student }];
+  const profileSnap = student.ownerUid
+    ? await adminDb.collection("profiles").doc(student.ownerUid).get()
+    : null;
+  if (profileSnap?.exists) {
+    trashed.push({ path: "profiles", id: profileSnap.id, data: profileSnap.data() });
+  }
+
+  const trashId = await moveToTrash({
+    kind: "student",
+    label: student.name || studentId,
+    deletedBy: { uid: admin.uid, email: admin.email ?? "" },
+    docs: trashed,
+    notes: touchedProjects.length
+      ? `Also removed from ${touchedProjects.length} project(s): ${touchedProjects.map((p) => p.name).join(", ")}. ` +
+        "Restoring the card does NOT put them back on those teams — re-add them in the project editor."
+      : undefined,
+  });
+
   const batch = adminDb.batch();
   if (student.ownerUid) batch.delete(adminDb.collection("profiles").doc(student.ownerUid));
   batch.delete(ref);
   await batch.commit();
+
+  // Fire-and-forget: the admin hears about every deletion within a minute, on
+  // a channel that is not the site itself. If the person clicking delete is
+  // not the person who owns the inbox, this email is how that is discovered
+  // today rather than at the end of term. Never awaited — a courtesy notice
+  // must not be able to fail a delete that has already happened.
+  void notifyAdmin({
+    type: "delete",
+    what: `Student card: ${student.name || studentId}`,
+    by: admin.email ?? admin.uid,
+    detail: touchedProjects.length
+      ? `Also removed from ${touchedProjects.map((p) => p.name).join(", ")}.`
+      : undefined,
+    trashId,
+  });
 
   // Republish every cohort touched — the student's own, plus any project that
   // lost a member (a project can sit in a different cohort from a member an
@@ -117,6 +163,8 @@ export async function POST(request: Request) {
     success: true,
     studentId,
     name: student.name,
+    // The handle for undoing this: `npx tsx scripts/trash.ts --restore=<id>`.
+    trashId,
     projectsUpdated: touchedProjects,
     // The admin needs to hear about this one: an empty team is a project no
     // student can open the editor on again.

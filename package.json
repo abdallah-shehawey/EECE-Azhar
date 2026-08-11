@@ -18,6 +18,9 @@
     "publish:all": "tsx scripts/publish.ts --scope=all",
     "budget": "tsx scripts/budget-check.ts",
     "doctor": "tsx scripts/doctor.ts",
+    "backup": "tsx scripts/backup.ts",
+    "restore": "tsx scripts/restore.ts",
+    "trash": "tsx scripts/trash.ts",
     "preview:emails": "tsx --conditions=react-server scripts/preview-emails.ts",
     "no-profile-emails": "tsx scripts/list-no-profile-emails.ts"
   },
