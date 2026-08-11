@@ -2193,6 +2193,17 @@ function _renderFullProfileSync(student, opts = {}) {
   //                           like the avatar/yearbook photos. On total failure we
   //                           fall back to the gradient instead of a blank box.
   const cover = document.getElementById("fpCover");
+  // The banner nobody uploaded (default-cover.js). Generated from this record
+  // instead of stored, so every student has one — including whoever registers
+  // tomorrow — and it follows them through a rename. An uploaded cover always
+  // wins: every branch that has a real image to show drops this first.
+  const paintDefaultCover = () => {
+    if (!cover || typeof window.renderDefaultCover !== "function") return;
+    window.renderDefaultCover(cover, window.defaultCoverData(student));
+  };
+  const dropDefaultCover = () => {
+    if (cover && typeof window.clearDefaultCover === "function") window.clearDefaultCover(cover);
+  };
   if (cover && _fpEditing && cover._previewUrl) {
     // Mid-edit with a cover already picked: a re-render (a fresh Firebase
     // payload landing, say) must not wipe the preview back to the saved image —
@@ -2202,6 +2213,7 @@ function _renderFullProfileSync(student, opts = {}) {
     cover.style.backgroundImage = `url("${cover._previewUrl}")`;
     cover.classList.remove("is-loading");
     cover.classList.add("has-cover");
+    dropDefaultCover();
     cover._coverSrc = null; // a preview is not the saved banner — repaint on exit
   } else if (cover && cover._coverSrc !== r2PhotoUrl(student.cover || "")) {
     // Guarded on the cover the record points at, because opening ONE profile
@@ -2222,6 +2234,9 @@ function _renderFullProfileSync(student, opts = {}) {
     // profile (race): only the latest open for this element may apply.
     const token = (cover._coverToken = (cover._coverToken || 0) + 1);
     if (student.cover) {
+      // Off the screen now, not when the photo decodes: without this the
+      // banner of the profile just closed sits under the shimmer of this one.
+      dropDefaultCover();
       const base = r2PhotoUrl(student.cover);
       cover.classList.add("is-loading");
       let attempt = 0;
@@ -2233,6 +2248,10 @@ function _renderFullProfileSync(student, opts = {}) {
         else if (attempt === 2) url = base.replace(/\.jpg$/i, ".webp");
         else if (attempt > 2) { const sep = base.includes("?") ? "&" : "?"; url = base.replace(/\.jpg$/i, ".webp") + sep + "_r=" + attempt; }
         const img = new Image();
+        // The banner is the largest thing above the fold and it now starts
+        // loading at first paint (the shard carries `cover`), so it competes
+        // with every other image the page wants — say which one matters.
+        img.fetchPriority = "high";
         img.onload = () => {
           if (cover._coverToken !== token) return;
           cover.style.backgroundImage = `url("${url}")`;
@@ -2246,13 +2265,20 @@ function _renderFullProfileSync(student, opts = {}) {
         img.onerror = () => {
           if (cover._coverToken !== token) return;
           if (attempt < 3) { attempt++; setTimeout(loadCover, DELAYS[attempt] || 4000); }
-          else { cover.classList.remove("is-loading"); } // give up → gradient
+          // Given up on an image that will not decode — the generated banner is
+          // a better landing place than the bare gradient it used to fall to.
+          else { cover.classList.remove("is-loading"); paintDefaultCover(); }
         };
         img.src = url;
       };
       loadCover();
     }
   }
+  // Outside the guard above on purpose: that block only runs when the cover
+  // PATH changed, and a warm open applies three payloads whose earlier ones can
+  // carry a stale name (or none at all, on a profile being created). The
+  // generator compares its own inputs and no-ops when nothing moved.
+  if (cover && !student.cover && !(_fpEditing && cover._previewUrl)) paintDefaultCover();
 
   // Avatar
   const av = document.getElementById("fpAvatar");
@@ -2260,8 +2286,13 @@ function _renderFullProfileSync(student, opts = {}) {
     // Assigned only when it actually changes — same reasoning as the cover: on
     // the three renders one profile open costs, re-setting an identical
     // background makes Chrome re-resolve the image and the face can blink.
+    // The photo rides ON their own colour rather than replacing it. As a lone
+    // layer the shorthand also resets background-color, so until the picture
+    // decoded the circle was a transparent hole in the header that the face
+    // then popped into — the colour underneath turns that into a placeholder
+    // the photo simply covers.
     const wantAv = student.photo
-      ? `center/cover no-repeat url("${r2PhotoUrl(student.photo)}")`
+      ? `center/cover no-repeat url("${r2PhotoUrl(student.photo)}"), ${avatarColor(student)}`
       : avatarColor(student);
     if (av._appliedAv !== wantAv) {
       av._appliedAv = wantAv;
@@ -3236,7 +3267,12 @@ function _renderProfileEditInline(student) {
       }
       Array.from(host.childNodes).forEach((n) => { if (n.nodeType === 3) host.removeChild(n); });
       host.classList.add("has-img");
-      if (kind === "cover") host.classList.add("has-cover");
+      if (kind === "cover") {
+        // The generated banner is a real element, not a background — the
+        // preview would otherwise be painted UNDER it and the pick look dead.
+        if (typeof window.clearDefaultCover === "function") window.clearDefaultCover(host);
+        host.classList.add("has-cover");
+      }
     });
     host.appendChild(inp); host.appendChild(btn);
   };

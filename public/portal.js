@@ -2156,10 +2156,33 @@ function initSubmissionForm() {
     if (src) {
       editCover.style.backgroundImage = `url("${src}")`;
       editCover.classList.add("has-cover");
+      if (typeof window.clearDefaultCover === "function") window.clearDefaultCover(editCover);
     } else {
       editCover.style.backgroundImage = "";
       editCover.classList.remove("has-cover");
+      paintEditDefaultCover();
     }
+  }
+
+  // With no cover picked, the edit header shows the banner the profile will
+  // actually wear — built from what is typed into the form right now, not from
+  // the saved record, so someone creating their first profile watches it fill
+  // in. Falls back to the plain gradient until there is a name to put on it.
+  function paintEditDefaultCover() {
+    if (!editCover || typeof window.renderDefaultCover !== "function") return;
+    if (formState.coverFile || formState.coverPath) return;
+    const otherYear = $("inputClassYearOther");
+    const yearSel = $("inputClassYear");
+    const year = yearSel && yearSel.value === "__other"
+      ? (otherYear ? otherYear.value.trim() : "")
+      : (yearSel ? yearSel.value : "");
+    const painted = window.renderDefaultCover(editCover, window.defaultCoverData({
+      username: myProfile ? (myProfile.username || myProfile.slug) : "",
+      name: $("inputName") ? $("inputName").value.trim() : "",
+      department: $("inputDepartment") ? $("inputDepartment").value : "",
+      classYear: year,
+    }));
+    if (!painted && typeof window.clearDefaultCover === "function") window.clearDefaultCover(editCover);
   }
   async function applyCover(rawFile) {
     if (!rawFile || !rawFile.type.startsWith("image/")) return;
@@ -2220,6 +2243,13 @@ function initSubmissionForm() {
   // Keep avatar initials current as the name is typed (before a photo is set).
   if ($("inputName")) $("inputName").addEventListener("input", () => {
     if (editAvatar && !editAvatar.classList.contains("has-photo")) setEditAvatarImage("");
+    paintEditDefaultCover();
+  });
+  // The generated banner is made of these three fields, so it follows them
+  // while the form is being filled in rather than only on open.
+  ["inputDepartment", "inputClassYear", "inputClassYearOther"].forEach((id) => {
+    const el = $(id);
+    if (el) el.addEventListener("change", paintEditDefaultCover);
   });
 
   // Expose so hydrateProfileForm() (outside this closure) can paint the header

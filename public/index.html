@@ -1236,6 +1236,10 @@
     <!-- Classic script, loaded before both consumers: script.js (classic) and
          portal.js (module) hand every picked photo to window.cropImageForUpload. -->
     <script src="image-cropper.js"></script>
+    <!-- Draws the banner a profile wears when nobody uploaded one. Same rule as
+         the cropper: a classic script above both consumers, since script.js
+         (profile header) and portal.js (edit form preview) both call it. -->
+    <script src="default-cover.js"></script>
     <!-- Paints the restored session before script.js renders a single card, so
          a reload never shows your own profile as a stranger's. MUST stay above
          script.js: it hands over window.__myUid / __isAdmin / __myProjectId,

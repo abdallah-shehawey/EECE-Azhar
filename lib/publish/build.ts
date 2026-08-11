@@ -61,6 +61,10 @@ function toStudentCard(id: string, s: Student): StudentCard {
     // one, and an empty string would draw a bare "@".
     ...(s.username ? { username: s.username } : {}),
     photo: s.photo,
+    // Omitted when there is none, so the shard says "no banner" by absence and
+    // the profile can draw its generated default on the FIRST paint instead of
+    // waiting to find out (see StudentCard.cover).
+    ...(s.cover ? { cover: s.cover } : {}),
     department: s.department,
     tracks: s.tracks ?? [],
     // Same reason `tracks` is here: the profile paints from this shard, so a

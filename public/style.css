@@ -6718,21 +6718,46 @@ body.profile-active .container { display: none; }
     height: auto;
     max-height: 240px;
     border-radius: var(--radius-lg, 22px);
-    background: var(--gradient-2);
+    /* A SKELETON, not the brand gradient. This is what the banner shows before
+       anything about the student is known — and the profile header waits on the
+       shard, so that state is on screen for as long as the data takes. The
+       bright blue block that used to fill it was the page's loudest element and
+       it was never going to stay: whatever landed next (a photo, the generated
+       banner) read as a flicker rather than as loading finishing. Both of those
+       are dark, so this ground is what they resolve OUT of, quietly. */
+    background: #08192a;
     background-size: cover;
     background-position: center;
     position: relative;
     overflow: hidden;
 }
+/* The highlight existed to keep the flat gradient from reading as a dead
+   rectangle. The gradient is gone, and lighting a skeleton's corner only makes
+   it look like a picture that failed — so the sheen is now the cover PHOTO's
+   scrim and nothing else (see .has-cover::after). */
 .fp-cover::after {
     content: '';
     position: absolute;
     inset: 0;
-    background: radial-gradient(600px 200px at 30% 0%, rgba(255, 255, 255, 0.18), transparent 70%);
 }
-/* While the cover image is decoding off-DOM, a subtle shimmer plays over the
-   gradient so the banner reads as "loading", not broken. */
-.fp-cover.is-loading::before {
+/* The ground under the generated banner (default-cover.js). It shows only where
+   the svg letterboxes — the phone breakpoint floors the band taller than the
+   banner's own shape — so it is the banner's darkest stop, and the seam reads
+   as part of the artwork. Stated HERE, above the loading rule, on purpose:
+   the two carry equal weight, and a banner that is still decoding must win. */
+.fp-cover.has-default-cover,
+.edit-cover.has-default-cover {
+    background: #04121e;
+}
+
+/* The shimmer that makes the skeleton read as "loading" rather than as an empty
+   box. Stated as "nothing has resolved yet" instead of as the old .is-loading,
+   because there are TWO waits and only the second used to be dressed: the
+   profile header sits on this banner from the moment it opens until the shard
+   answers (which is the longer of the two), and only then does a cover photo
+   start decoding. Either of the two outcomes — a photo, or the generated
+   banner — stops it, so no JS has to remember to turn it off. */
+.fp-cover:not(.has-cover):not(.has-default-cover)::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -6742,11 +6767,97 @@ body.profile-active .container { display: none; }
     animation: fpCoverShimmer 1.2s ease-in-out infinite;
 }
 @keyframes fpCoverShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
-@media (prefers-reduced-motion: reduce) { .fp-cover.is-loading::before { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .fp-cover::before { animation: none; } }
 /* When a real cover photo is set, swap the highlight for a bottom scrim so the
    avatar/name stay legible against any image. */
 .fp-cover.has-cover::after {
     background: linear-gradient(180deg, rgba(0, 0, 0, 0.05) 0%, rgba(0, 0, 0, 0.35) 100%);
+}
+
+/* ── The generated default cover (default-cover.js) ──────────────────────────
+   Drawn when the record has no cover of its own. The banner is one inline
+   <svg> on a 1584 x 280 viewBox, so every value below is in those units and
+   scales with the element — the phone breakpoint needs no second set. */
+/* The gradient's white highlight was lighting the top-left of a picture that
+   now brings its own light. */
+.fp-cover.has-default-cover::after { background: none; }
+
+.fp-dc {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+}
+.fp-dc-mono {
+    font-family: var(--font-primary);
+    font-size: 158px;
+    letter-spacing: 2px;
+}
+/* Inside <foreignObject>: ordinary HTML laid out in the svg's user units. */
+.fp-dc-text {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: flex-end;
+    text-align: right;
+    font-family: var(--font-primary);
+    color: var(--text-primary);
+}
+.fp-dc-kicker {
+    font-size: 17px;
+    letter-spacing: 3.4px;
+    color: rgba(165, 243, 252, 0.7);
+    margin-bottom: 12px;
+}
+.fp-dc-name {
+    font-size: 64px;
+    line-height: 1.05;
+    /* nowrap earns its keep twice: the banner is a nameplate, and it is what
+       lets fitName() measure the name's real width off scrollWidth. */
+    white-space: nowrap;
+    text-shadow: 0 2px 26px rgba(0, 0, 0, 0.55);
+}
+.fp-dc-meta {
+    margin-top: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    font-size: 23px;
+    white-space: nowrap;
+}
+.fp-dc-chip {
+    font-size: 19px;
+    letter-spacing: 2.2px;
+    padding: 5px 14px 6px;
+    border-radius: 999px;
+    border: 1.5px solid;
+}
+.fp-dc-dept { color: rgba(206, 206, 236, 0.8); }
+.fp-dc-dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    flex: 0 0 auto;
+}
+/* The phone layout, off until the 600px block below turns it on. */
+.fp-dc-fo-slim { display: none; }
+.fp-dc-slim {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: var(--font-primary);
+    color: var(--text-primary);
+    text-align: center;
+}
+.fp-dc-slim-name {
+    font-size: 64px;
+    line-height: 1.05;
+    white-space: nowrap;
+    text-shadow: 0 2px 26px rgba(0, 0, 0, 0.55);
 }
 
 .fp-header {
@@ -7176,6 +7287,11 @@ button.fp-edit {
         background-repeat: no-repeat;
         background-position: center;
     }
+    /* The avatar moves to the centre here and rides up through the middle of
+       the banner, so the generated cover swaps to its one-line layout across
+       the top — the only band left clear. See default-cover.js. */
+    .fp-dc-fo-wide { display: none; }
+    .fp-dc-fo-slim { display: block; }
     .fp-header {
         flex-direction: column;
         align-items: center;
@@ -7265,7 +7381,11 @@ button.fp-edit {
     max-height: 240px;
     border: none;
     border-radius: var(--radius-lg, 22px);
-    background: var(--gradient-2);
+    /* Same ground as .fp-cover, and for the same reason: this is a preview of
+       the profile banner, so the one state it must not invent is a bright blue
+       block the live page no longer has. Empty until there is a name to
+       generate from — the form fills it in as it is typed. */
+    background: #08192a;
     background-size: cover;
     background-position: center;
     position: relative;
