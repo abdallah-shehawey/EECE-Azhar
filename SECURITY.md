@@ -126,6 +126,46 @@ npm run restore:assets -- <backup-repo>/assets              # dry run
 npm run restore:assets -- <backup-repo>/assets --commit     # upload what is MISSING
 ```
 
+### Sweeping orphaned images
+
+The client deletes a photo it replaces, but only when the save succeeds. The
+upload happens *before* the save that records its key, so a save that fails
+validation, a double-clicked button, or a closed tab each strand an object
+nothing will ever refer to. Measured on 2026-08-11: 25 such objects, 1.69 MB,
+**42% of the image bytes in the bucket**. No amount of "remember to delete it"
+logic catches a tab that closed, so there is a sweep instead:
+
+```bash
+npm run gc:assets                       # dry run — prints, deletes nothing
+npm run gc:assets -- --commit           # save a local copy, then delete
+npm run gc:assets -- --min-age-days=30  # be more cautious still
+```
+
+**Kept, deliberately** — the sweep's job is to be wrong in the safe direction:
+
+- anything referenced by a document, including keys stored only as an id
+  (`img/<id>/full.webp` is built from an id, and checking only whole keys
+  produced a false positive the first time this was measured by hand);
+- anything referenced by a **published shard**. Firestore is the source of
+  truth, but the browser renders the R2 projection, which is only rebuilt on
+  publish — a shard can still point at a photo Firestore has moved on from, and
+  deleting that would blank a face on the live site;
+- anything newer than 7 days, because an upload legitimately exists in the
+  bucket before the save that records it;
+- anything with a missing or unparseable timestamp;
+- `manifest.json`, `index/`, `projects/`, `search/` — the site's own output.
+
+It **refuses to run** if the database read returns zero documents (with no
+references, every object looks like an orphan) or if a shard cannot be read.
+Before deleting it downloads every object into `scripts/backup/swept-<stamp>/`,
+so a mistake is undoable from local disk as well as from the backup repo. The
+rules are in `lib/backup/orphans.ts` with 13 tests, every one of which asserts
+that something is *kept*.
+
+Run it manually, not on a schedule: an unattended process whose job is to
+delete files is the opposite of everything else in this document, and 1.7 MB a
+quarter does not justify one.
+
 ### The drill
 
 **A backup nobody has ever restored is not a backup — it is a file.** Run this
