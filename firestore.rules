@@ -96,7 +96,16 @@ service cloud.firestore {
     match /projects/{projectId} {
       allow read: if true;
       allow create: if isAdmin();
-      allow delete: if isAdmin();
+
+      // Deletion moved to /api/admin/projects/delete (Admin SDK, which
+      // bypasses rules). It is denied here rather than left at isAdmin()
+      // because a client-side delete has nowhere to put a copy of what it is
+      // destroying: the browser held the only version of the document, and the
+      // moment the call returned there was nothing to restore from. The route
+      // writes the project into `trash` first, rate-limits how fast deletions
+      // can happen, and emails the admin — none of which a rule can require.
+      // Closing this makes that route the only way a project can be removed.
+      allow delete: if false;
 
       allow update: if isAdmin() || (
         signedIn() &&
@@ -205,6 +214,26 @@ service cloud.firestore {
     // an open `list` here would hand out every handle mapped to its student
     // doc id in one query. Nothing secret, but nothing anyone needs either.
     match /usernames/{handle} {
+      allow read, write: if false;
+    }
+
+    // ---- trash — the undo buffer, server-only in both directions --------
+
+    // Every admin delete copies its documents here before removing them
+    // (lib/trash.server.ts), and they stay recoverable for 60 days.
+    //
+    // Read is denied for the same reason the delete happened: these are FULL
+    // copies of removed student records, emails and ownerUids included, so a
+    // readable trash would hand out exactly what deleting the record was meant
+    // to take away — and it would do it through a collection nobody thinks to
+    // check. Write is denied because a client that could write here could
+    // forge a restore, and one that could DELETE here could erase the evidence
+    // and the undo in a single call, which would leave the site no better off
+    // than before any of this existed.
+    //
+    // Written by the Admin SDK (which bypasses rules), read by
+    // scripts/trash.ts, purged by the publish cron.
+    match /trash/{entryId} {
       allow read, write: if false;
     }
 

@@ -227,6 +227,11 @@ export interface SiteSettings {
 export type ProjectAuditAction =
   | "create"
   | "edit"
+  // The project document is gone; this entry is not. /projectAudit is
+  // append-only and lives OUTSIDE projects/{id}, so the trail survives the
+  // thing it describes — which is the only reason a deletion can be
+  // attributed after the fact.
+  | "delete"
   | "approve"
   | "member-add"
   | "member-remove"

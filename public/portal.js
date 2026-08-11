@@ -33,8 +33,12 @@ import {
   // No setDoc/updateDoc: the last two client writes to `students` and
   // `pending` moved behind /api/students/self-submit, which is where the
   // auto-approve decision has to be made (see saveStudentProfile).
-  deleteDoc,
-  addDoc,
+  //
+  // No deleteDoc/addDoc either. The last client delete (adminDeleteProject)
+  // and its audit write moved to /api/admin/projects/delete, and
+  // firestore.rules now refuse a client delete on /projects outright. This
+  // file can no longer destroy anything, which is the point — leaving the
+  // imports would let a future edit quietly restore that ability.
   collection,
   query,
   where,
@@ -3637,15 +3641,19 @@ async function adminDeleteStudent(student) {
 window.adminDeleteStudent = adminDeleteStudent;
 
 /*
- * Admin-only: permanently remove a graduation project.
- * firestore.rules draw the line here (`allow delete: if isAdmin()`) — a team
- * member may edit their own project but not make it disappear — so this is the
- * only delete path, called from the project card's 🗑 button.
+ * Admin-only: remove a graduation project, via the server.
  *
- * The cohort comes off the stored document, not off the card: the card is
- * rendered from an R2 shard whose path already encodes gender/year/department,
- * so those fields aren't guaranteed to be repeated inside the record, and
- * publishing the wrong scope would leave the deleted project on the grid.
+ * This used to delete the document straight from here, with the audit entry
+ * written from the browser too. It worked, and it was unrecoverable: the
+ * client held the only copy of the record, so the instant deleteDoc() resolved
+ * there was nothing left to restore from — the same click, whether it came
+ * from the owner or from someone who had got into an admin session.
+ *
+ * /api/admin/projects/delete copies the project into the trash first, rate
+ * limits how fast deletions can happen at all, and emails the admin that one
+ * occurred. firestore.rules now deny client deletes on /projects outright
+ * (`allow delete: if false`), so this route is the ONLY way a project can be
+ * removed — a deleteDoc() from here would simply be rejected.
  *
  * Uploaded documents (book/proposal on Zenodo or the Internet Archive) are NOT
  * withdrawn — those are published, citable deposits with their own lifecycle.
@@ -3655,38 +3663,20 @@ async function adminDeleteProject(project) {
   if (!isAdmin || !project) return false;
   const key = project._key;
   if (!key) return false;
-  if (!confirm(`Permanently delete the project "${project.name || key}"?`)) return false;
+  if (!confirm(`Delete the project "${project.name || key}"?\n\nIt can be restored for 60 days.`)) return false;
   try {
-    const snap = await getDoc(doc(db, "projects", key));
-    const rec = snap.exists() ? snap.data() : {};
-    const scope = {
-      gender: rec.gender || project.gender,
-      classYear: rec.classYear || project.classYear,
-      department: rec.department || project.department,
-    };
-    // Audit first, while projects/{key} still exists: /projectAudit is
-    // append-only and outlives the project, so the trail keeps who removed it.
-    try {
-      await addDoc(collection(db, "projectAudit", key, "entries"), {
-        at: Date.now(),
-        uid: currentUser ? currentUser.uid : "",
-        action: "delete",
-        // Top-level `changes`, the shape the pane reads — this used to nest it
-        // under `to`, where nothing looked for it, so a delete showed up as a
-        // bare row with no indication of WHAT was deleted.
-        changes: [{ field: "Project", from: project.name || key, to: "deleted" }],
-      });
-    } catch (auditErr) { console.warn("Delete audit log write failed:", auditErr.message); }
+    // The route resolves the cohort from the STORED document and republishes
+    // it, so nothing here has to guess the scope off an R2-rendered card.
+    const res = await fetch("/api/admin/projects/delete", {
+      method: "POST",
+      headers: await apiAuthHeaders(),
+      body: JSON.stringify({ projectId: key }),
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json || !json.success) throw new Error((json && json.error) || `Delete failed (${res.status})`);
 
-    await deleteDoc(doc(db, "projects", key));
-    await markDirtyScope(scope);
-    // Same reasoning as the student delete: a project still on the grid after
-    // you deleted it reads as "the delete didn't work".
-    const published = await publishNowScope(scope);
-    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: published });
-    notify(published
-      ? "Project deleted."
-      : "Project deleted. It comes off the site once the next publish runs.");
+    if (typeof window.fetchFirebaseData === "function") window.fetchFirebaseData({ fresh: true });
+    notify("Project deleted. It stays recoverable for 60 days.");
     return true;
   } catch (err) {
     console.error("Project delete failed:", err);

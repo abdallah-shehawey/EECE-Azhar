@@ -31,7 +31,20 @@ vi.mock("@/lib/firebase/admin", () => ({
   },
 }));
 
-vi.mock("firebase-admin/firestore", () => ({ FieldValue: FakeFieldValue }));
+// FieldValue is faked; Timestamp and GeoPoint are NOT. lib/backup/dump.ts
+// (which the trash copy runs through) tests values against the real classes,
+// so a stubbed-out module would make every encode throw on a bare instanceof.
+vi.mock("firebase-admin/firestore", async () => ({
+  ...(await vi.importActual<typeof import("firebase-admin/firestore")>("firebase-admin/firestore")),
+  FieldValue: FakeFieldValue,
+}));
+
+// The email is the one thing worth faking: lib/notify.server.ts pulls the
+// whole server env at import time (Resend key, R2, admin list), none of which
+// a unit test has or should need. Deletion still has to CALL it — that is
+// asserted below — so the mock records rather than swallows.
+const notifyAdmin = vi.fn(async () => {});
+vi.mock("@/lib/notify.server", () => ({ notifyAdmin: (p: unknown) => notifyAdmin(p as never) }));
 
 vi.mock("@/lib/auth/require-admin.server", () => ({
   AuthError: TestAuthError,
@@ -97,6 +110,7 @@ const teamIds = (p: Record<string, unknown>) => ((p.team ?? []) as { studentId: 
 beforeEach(() => {
   db.reset();
   publishScopeInline.mockClear();
+  notifyAdmin.mockClear();
   caller = { uid: "admin-uid", email: "admin@example.com" };
   callerIsAdmin = true;
   db.seed("profiles", "admin-uid", { uid: "admin-uid", isAdmin: true });
@@ -198,5 +212,95 @@ describe("the project stays usable afterwards", () => {
     const { status } = await json(await updateProject(req({ description: "still works" }), params("p1")));
     expect(status).toBe(200);
     expect((await project("p1")).description).toBe("still works");
+  });
+});
+
+/**
+ * The properties that make a deletion survivable. These are the ones that
+ * matter if an admin session is ever used against the site: not "can this be
+ * stopped" — an admin credential is allowed to delete — but "can it be undone,
+ * how fast can it happen, and does anyone find out".
+ */
+describe("a deletion is recoverable", () => {
+  it("copies the card AND the account pointer into the trash before removing them", async () => {
+    seedStudent("alice", { ownerUid: "alice-uid", email: "alice@gmail.com" });
+    db.seed("profiles", "alice-uid", { uid: "alice-uid", studentId: "alice" });
+
+    const { status, body } = await json(await deleteStudent(req({ studentId: "alice" })));
+    expect(status).toBe(200);
+
+    // Both documents are gone from where they lived…
+    expect((await db.collection("students").doc("alice").get()).exists).toBe(false);
+    expect((await db.collection("profiles").doc("alice-uid").get()).exists).toBe(false);
+
+    // …and both are in the trash, keyed by the id the route reports back.
+    const entry = db.peek("trash", body.trashId as string);
+    expect(entry).toBeTruthy();
+    expect(entry!.kind).toBe("student");
+    const docs = entry!.docs as { path: string; id: string; data: Record<string, unknown> }[];
+    expect(docs.map((d) => `${d.path}/${d.id}`).sort()).toEqual(["profiles/alice-uid", "students/alice"]);
+
+    // The copy has to be the WHOLE record. `email` is the field that decides
+    // who may later claim the card, and it is exactly what the published R2
+    // projection drops — so if the trash dropped it too, a "restored" student
+    // would be one nobody could ever sign in as again.
+    const card = docs.find((d) => d.path === "students")!;
+    expect(card.data.email).toBe("alice@gmail.com");
+    expect(card.data.ownerUid).toBe("alice-uid");
+  });
+
+  it("records who deleted it and when", async () => {
+    seedStudent("bob");
+    const { body } = await json(await deleteStudent(req({ studentId: "bob" })));
+    const entry = db.peek("trash", body.trashId as string)!;
+    expect((entry.deletedBy as Record<string, unknown>).email).toBe("admin@example.com");
+    expect((entry.deletedBy as Record<string, unknown>).uid).toBe("admin-uid");
+    expect(entry.deletedAt).toBeTypeOf("number");
+    // Retention is what makes the undo real rather than nominal.
+    expect(entry.expiresAt as number).toBeGreaterThan(Date.now());
+  });
+
+  it("emails the admin that a deletion happened", async () => {
+    seedStudent("carol");
+    await deleteStudent(req({ studentId: "carol" }));
+    expect(notifyAdmin).toHaveBeenCalledTimes(1);
+    const payload = notifyAdmin.mock.calls[0][0] as unknown as Record<string, unknown>;
+    expect(payload.type).toBe("delete");
+    expect(payload.by).toBe("admin@example.com");
+    // The recovery id travels in the alert: the email is useless as an alarm
+    // if reacting to it means going and looking the entry up first.
+    expect(payload.trashId).toBeTruthy();
+  });
+});
+
+describe("a wipe is slowed to a walk", () => {
+  it("stops an admin session deleting the whole yearbook in one run", async () => {
+    for (let i = 0; i < 12; i++) seedStudent(`s${i}`);
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      statuses.push((await json(await deleteStudent(req({ studentId: `s${i}` })))).status);
+    }
+
+    // Six get through, the rest hit the guard. The exact number is the policy
+    // in lib/delete-guard.server.ts; what this asserts is that the sequence
+    // STOPS on its own, without anyone noticing and intervening.
+    expect(statuses.filter((s) => s === 200)).toHaveLength(6);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(6);
+
+    const survivors = db.all("students").length;
+    expect(survivors).toBe(6);
+  });
+
+  it("a blocked delete destroys nothing at all", async () => {
+    for (let i = 0; i < 7; i++) seedStudent(`t${i}`);
+    for (let i = 0; i < 6; i++) await deleteStudent(req({ studentId: `t${i}` }));
+
+    const { status } = await json(await deleteStudent(req({ studentId: "t6" })));
+    expect(status).toBe(429);
+    // The guard runs before any read or write, so the refused call must leave
+    // the card, its profile pointer, and the trash exactly as they were.
+    expect((await db.collection("students").doc("t6").get()).exists).toBe(true);
+    expect(db.all("trash")).toHaveLength(6);
   });
 });

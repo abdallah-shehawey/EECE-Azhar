@@ -649,3 +649,76 @@ describe("settings — server-only, both directions", () => {
     await assertFails(setDoc(doc(alice.firestore(), "settings/other"), { autoApprove: true }));
   });
 });
+
+describe("trash — the undo buffer", () => {
+  // trash/* holds FULL copies of deleted student records: emails, ownerUids,
+  // everything the published R2 projection deliberately leaves out. A
+  // readable trash would hand out exactly what deleting the record was meant
+  // to take away, through a collection nobody thinks to check.
+  it("nobody can read the trash — not a student, not the admin", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "trash/entry1"), {
+        kind: "student",
+        label: "Someone",
+        docs: [{ path: "students", id: "s1", data: { email: "someone@gmail.com" } }],
+      });
+    });
+    const anon = testEnv.unauthenticatedContext();
+    const alice = testEnv.authenticatedContext("alice-uid");
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+
+    await assertFails(getDoc(doc(anon.firestore(), "trash/entry1")));
+    await assertFails(getDoc(doc(alice.firestore(), "trash/entry1")));
+    await assertFails(getDoc(doc(admin.firestore(), "trash/entry1")));
+    await assertFails(getDocs(collection(alice.firestore(), "trash")));
+  });
+
+  // The delete that matters most is the one aimed at the trash itself: it
+  // would erase the evidence and the undo in a single call, leaving the site
+  // no better off than before any of this existed.
+  it("nobody can write or destroy a trash entry from a client", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "trash/entry1"), { kind: "student", label: "Someone", docs: [] });
+    });
+    const alice = testEnv.authenticatedContext("alice-uid");
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+
+    await assertFails(setDoc(doc(alice.firestore(), "trash/forged"), { kind: "student" }));
+    await assertFails(setDoc(doc(admin.firestore(), "trash/forged"), { kind: "student" }));
+    await assertFails(updateDoc(doc(admin.firestore(), "trash/entry1"), { label: "rewritten" }));
+    await assertFails(deleteDoc(doc(alice.firestore(), "trash/entry1")));
+    await assertFails(deleteDoc(doc(admin.firestore(), "trash/entry1")));
+  });
+});
+
+describe("deletes are server-only", () => {
+  // A client delete has nowhere to put a copy of what it destroys — the
+  // browser holds the only version of the document, and once the call returns
+  // there is nothing to restore from. /api/admin/projects/delete trashes the
+  // project first, rate-limits the deletion, and emails the admin; none of
+  // that can be required by a rule, so the rule closes the client path
+  // entirely and leaves the route as the only way through.
+  it("not even the admin can delete a project from a client", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), { name: "V2X", memberUids: { "member-uid": true } });
+    });
+    const member = testEnv.authenticatedContext("member-uid");
+    const admin = testEnv.authenticatedContext("admin-uid", { email: ADMIN_EMAIL });
+
+    await assertFails(deleteDoc(doc(member.firestore(), "projects/v2x")));
+    await assertFails(deleteDoc(doc(admin.firestore(), "projects/v2x")));
+  });
+
+  // The counterpart: closing the delete must not have closed the edit. A team
+  // still owns its own project (that regression is what made descriptions
+  // silently fail to save before the memberUids rule existed).
+  it("a team member can still edit the project they are on", async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, "projects/v2x"), { name: "V2X", memberUids: { "member-uid": true } });
+    });
+    const member = testEnv.authenticatedContext("member-uid");
+    await assertSucceeds(
+      updateDoc(doc(member.firestore(), "projects/v2x"), { description: "still editable" })
+    );
+  });
+});
