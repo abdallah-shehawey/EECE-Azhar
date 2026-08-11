@@ -1333,10 +1333,17 @@ function safeExternalUrl(v) {
   }
 }
 
+// DECLARATION ORDER IS DISPLAY ORDER — socialEntriesFor() sorts by it, so this
+// list is the one place the contact row's order is decided. It has to be
+// decided somewhere: the row used to inherit whatever key order the payload
+// happened to have, and a student's card, their quick card and their profile
+// are painted from two DIFFERENT payloads (the R2 shard first, the Firestore
+// doc on the profile top-up). Same person, three orders, and the profile's row
+// visibly re-shuffled a beat after it painted.
 const SOCIAL_CONFIG = {
-  linkedin: {
-    icon: "icons/linkedin.svg",
-    title: "LinkedIn",
+  facebook: {
+    icon: "icons/facebook.svg",
+    title: "Facebook",
     buildUrl: safeExternalUrl,
   },
   whatsapp: {
@@ -1344,9 +1351,9 @@ const SOCIAL_CONFIG = {
     title: "WhatsApp",
     buildUrl: (v) => `https://wa.me/${String(v).replace(/\D/g, "")}`,
   },
-  facebook: {
-    icon: "icons/facebook.svg",
-    title: "Facebook",
+  linkedin: {
+    icon: "icons/linkedin.svg",
+    title: "LinkedIn",
     buildUrl: safeExternalUrl,
   },
   github: { icon: "icons/github.svg", title: "GitHub", buildUrl: safeExternalUrl },
@@ -1362,9 +1369,13 @@ const SOCIAL_CONFIG = {
     buildUrl: (v) => `mailto:${v}`,
   },
   // Not a profile field — see PERSONAL_LINKS below. Nothing a student types can
-  // produce this button; it only ever comes from that table.
+  // produce this button; it only ever comes from that table. Last on purpose:
+  // it's the odd one out, so it sits after the contact methods everyone has.
   blog: { icon: "icons/blog.svg", title: "Blog", buildUrl: safeExternalUrl },
 };
+
+// Platform keys in display order — see SOCIAL_CONFIG above.
+const SOCIAL_ORDER = Object.keys(SOCIAL_CONFIG);
 
 // The site's one deliberate person-specific exception: the maintainer's card
 // carries a link to his own blog beside the contact buttons. Keeping it here
@@ -1379,13 +1390,21 @@ const PERSONAL_LINKS = {
   "abdallah shehawey": { blog: "https://shehaweyblog.vercel.app/" },
 };
 
-// Every contact button a card should paint: the student's own `social` links
-// plus anything PERSONAL_LINKS adds for that person. Used by all three places
-// that render the row (grid card, quick card, full profile) so the exception
-// can't drift between them.
+// Every contact button a card should paint, ALWAYS in SOCIAL_ORDER: the
+// student's own `social` links plus anything PERSONAL_LINKS adds for that
+// person. Used by all three places that render the row (grid card, quick card,
+// full profile), so one person's buttons sit in the same order everywhere and
+// stay put when the profile's Firestore top-up lands on top of the shard.
+// Unknown keys (a platform added to the data before this file learns about it)
+// sort to the end rather than to index -1, i.e. in front of everything.
 function socialEntriesFor(student) {
   const extra = PERSONAL_LINKS[String((student && student.name) || "").trim().toLowerCase()];
-  return Object.entries(Object.assign({}, (student && student.social) || {}, extra || {}));
+  const rank = (k) => {
+    const i = SOCIAL_ORDER.indexOf(k);
+    return i === -1 ? SOCIAL_ORDER.length : i;
+  };
+  return Object.entries(Object.assign({}, (student && student.social) || {}, extra || {}))
+    .sort((a, b) => rank(a[0]) - rank(b[0]));
 }
 
 // True when the current URL path matches a transient overlay route. These
@@ -3658,14 +3677,11 @@ function yearbookEmptyMessage() {
 
 // What a yearbook card actually PAINTS — the fields below are the only ones that
 // can change a rendered card. Serialised in a fixed order (never rely on object
-// key order: `social` is rebuilt from a fresh payload each time) so an unchanged
-// grid always produces a byte-identical string.
+// key order: `social` is rebuilt from a fresh payload each time, which is also
+// why socialEntriesFor sorts) so an unchanged grid always produces a
+// byte-identical string.
 function yearbookRenderSignature(list) {
-  const social = (s) =>
-    socialEntriesFor(s)
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([k, v]) => `${k}=${v}`)
-      .join(",");
+  const social = (s) => socialEntriesFor(s).map(([k, v]) => `${k}=${v}`).join(",");
   return JSON.stringify([
     // The admin delete button is part of the card, so gaining/losing admin
     // rights has to invalidate the grid.
@@ -4776,10 +4792,23 @@ function renderHomeTrackBreakdown() {
   renderHomeTrackGrid(grid, document.getElementById("homeTrackMore"), entries);
 }
 
-// How many tiles a breakdown shows before the toggle takes over. Six is two
-// rows on every layout the grid uses (4 columns on desktop, 3 on a phone, 2 on
-// a tablet), so the collapsed state is a block rather than a ragged tail.
-const HOME_TRACK_VISIBLE = 6;
+// How many tiles a breakdown shows before the toggle takes over. This was a
+// flat six, on the belief that six was two rows everywhere — it isn't. The grid
+// is 4 columns on a laptop, where six is a full row plus a half-empty one; only
+// the phone's 3 and the tablet's 2 divide into it. So derive the cap from the
+// column count instead: two whole rows, and never fewer than six tiles (at 2
+// columns two rows would be a stingy four).
+const HOME_TRACK_ROWS = 2;
+const HOME_TRACK_MIN_VISIBLE = 6;
+
+// Columns come from --home-track-cols, which the CSS sets beside every
+// grid-template-columns (a custom property resolves even while the home
+// section is display:none, which the computed grid-template-columns does not).
+function homeTrackVisible(grid) {
+  const declared = parseInt(getComputedStyle(grid).getPropertyValue("--home-track-cols"), 10);
+  const cols = Math.max(1, declared || 4);
+  return cols * Math.max(HOME_TRACK_ROWS, Math.ceil(HOME_TRACK_MIN_VISIBLE / cols));
+}
 
 // Both breakdowns are the same tile grid over different counts, so they share
 // one renderer.
@@ -4816,19 +4845,44 @@ function renderHomeTrackGrid(grid, moreBtn, entries) {
     if (numEl) animateCount(numEl, n);
   });
   applyHomeTrackCap(grid, moreBtn);
+  watchHomeTrackGrid(grid, moreBtn);
 }
 
 function applyHomeTrackCap(grid, moreBtn) {
   const expanded = !!(moreBtn && moreBtn.dataset.expanded);
+  const visible = homeTrackVisible(grid);
   Array.from(grid.children).forEach((el, i) => {
-    el.hidden = !expanded && i >= HOME_TRACK_VISIBLE;
+    el.hidden = !expanded && i >= visible;
   });
   if (!moreBtn) return;
-  const extra = grid.childElementCount - HOME_TRACK_VISIBLE;
+  const extra = grid.childElementCount - visible;
   moreBtn.hidden = extra <= 0;
   if (extra <= 0) return;
   moreBtn.textContent = expanded ? "Show fewer" : `Show ${extra} more`;
   moreBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+}
+
+// The cap is a function of the column count, so crossing a breakpoint has to
+// re-apply it — otherwise a laptop that started narrow keeps a phone's six
+// tiles. Observe the grid box rather than window resize, for the same reason
+// watchYearbookWidth does: it also fires when the home section goes from hidden
+// (width 0) to visible. Re-observing a grid already being observed is a no-op,
+// so this is safe to call on every render.
+const _homeTrackGrids = new Map();
+let _homeTrackObserver = null;
+let _homeTrackCapTimer = null;
+function watchHomeTrackGrid(grid, moreBtn) {
+  _homeTrackGrids.set(grid, moreBtn || null);
+  if (typeof ResizeObserver === "undefined") return;
+  if (!_homeTrackObserver) {
+    _homeTrackObserver = new ResizeObserver(() => {
+      clearTimeout(_homeTrackCapTimer);
+      _homeTrackCapTimer = setTimeout(() => {
+        _homeTrackGrids.forEach((btn, g) => applyHomeTrackCap(g, btn));
+      }, 120);
+    });
+  }
+  _homeTrackObserver.observe(grid);
 }
 
 // Count GRADUATION PROJECTS per track (a project's OWN tracks, not its members')

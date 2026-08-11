@@ -5403,9 +5403,13 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
     color: var(--text-muted);
     margin-bottom: 1rem;
 }
+/* --home-track-cols must track grid-template-columns at every breakpoint below:
+   the collapsed grid shows whole rows, and JS (homeTrackVisible) reads the
+   column count from here rather than re-declaring these breakpoints itself. */
 .home-track-grid {
     display: grid;
     grid-template-columns: repeat(4, 1fr);   /* 4 columns on laptop/desktop */
+    --home-track-cols: 4;
     justify-content: center;
     gap: 0.7rem;
 }
@@ -5426,7 +5430,7 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
 /* Tablet: step down to 2 columns so the 4-col laptop grid doesn't cram between
    the desktop (4) and phone (3) breakpoints. */
 @media (max-width: 900px) and (min-width: 641px) {
-    .home-track-grid { grid-template-columns: repeat(2, 1fr); }
+    .home-track-grid { grid-template-columns: repeat(2, 1fr); --home-track-cols: 2; }
 }
 .home-track-count {
     font-family: var(--font-primary);
@@ -5683,6 +5687,7 @@ body.auth-ready:not(.is-authed) .home-signedout-line { display: block; }
     .home-track-grid {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
+        --home-track-cols: 3;
         gap: 0.5rem;
     }
     .home-track-item {
