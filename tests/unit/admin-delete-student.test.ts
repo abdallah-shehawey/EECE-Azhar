@@ -43,8 +43,13 @@ vi.mock("firebase-admin/firestore", async () => ({
 // whole server env at import time (Resend key, R2, admin list), none of which
 // a unit test has or should need. Deletion still has to CALL it — that is
 // asserted below — so the mock records rather than swallows.
-const notifyAdmin = vi.fn(async () => {});
-vi.mock("@/lib/notify.server", () => ({ notifyAdmin: (p: unknown) => notifyAdmin(p as never) }));
+// Typed with its parameter rather than as `vi.fn(async () => {})`: the bare
+// form makes the spy a zero-argument function, so both passing a payload to it
+// and reading one back off `mock.calls` are type errors.
+const notifyAdmin = vi.fn(async (_payload: Record<string, unknown>) => {});
+vi.mock("@/lib/notify.server", () => ({
+  notifyAdmin: (payload: Record<string, unknown>) => notifyAdmin(payload),
+}));
 
 vi.mock("@/lib/auth/require-admin.server", () => ({
   AuthError: TestAuthError,
@@ -264,7 +269,7 @@ describe("a deletion is recoverable", () => {
     seedStudent("carol");
     await deleteStudent(req({ studentId: "carol" }));
     expect(notifyAdmin).toHaveBeenCalledTimes(1);
-    const payload = notifyAdmin.mock.calls[0][0] as unknown as Record<string, unknown>;
+    const payload = notifyAdmin.mock.calls[0][0];
     expect(payload.type).toBe("delete");
     expect(payload.by).toBe("admin@example.com");
     // The recovery id travels in the alert: the email is useless as an alarm
