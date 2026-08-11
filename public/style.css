@@ -1359,22 +1359,24 @@ html.route-projects #mode-projects { display: block; }
     transition: all 0.35s cubic-bezier(0.25, 0.8, 0.25, 1);
     overflow: hidden;
     cursor: default;
-    /* ── The size a card reserves before it has been laid out ──
-       `content-visibility: auto` skips the work of an off-screen card, and
-       this is the height the layout stands in for it with until it scrolls
-       in. Get it wrong and the page grows or shrinks under the finger every
-       time a row crosses the viewport — which reads as the scroll slipping,
-       not as a layout bug.
-       The `auto` keyword is what makes that self-correcting: once a card HAS
-       been rendered the browser remembers its real height and uses that
-       instead of this guess, so only the very first pass can be off.
-       The number is swept, not derived: a card measures 397px tall but the
-       GRID ROW it sits in is nothing like that, so reasoning from the card was
-       wrong twice over. Measured drift over a full scroll at 1440x900 —
-       270px: 0, 300px: 0, 340px: 19, 360px (what was here): 139, 400px: 379.
-       Anywhere in the flat middle is right; 300 is the middle of it. */
-    content-visibility: auto;
-    contain-intrinsic-size: auto 300px;
+    /* ── No `content-visibility` here: it cannot coexist with the
+       `grid-auto-rows: 1fr` above ──
+       That row sizing makes EVERY row as tall as the tallest card in the whole
+       grid, so the grid has to know what every card's height is.
+       `content-visibility: auto` is a promise NOT to lay a card out until it is
+       scrolled to, so a card below the fold reported its
+       `contain-intrinsic-size` placeholder instead of its real height. The two
+       together sized the rows to the tallest card seen SO FAR — and three
+       students have names long enough to wrap onto a second line (+21.6px),
+       all three of them in rows 4-5. The first scroll that rendered one of
+       them grew every row at once, which you see as the row you are looking at
+       (row 1) suddenly stretching. `auto` in the placeholder then remembered
+       the new height, so it never went back.
+       Dropping it costs almost nothing at this scale: a forced full layout of
+       all 31 cards measured 1.50ms with them rendered against 1.40ms with them
+       skipped. 31 cards is too few for the skipping to pay for itself.
+       The phone keeps it — see the ≤480px rule, where `grid-auto-rows: auto`
+       means a card's height is its own business and nothing couples the rows. */
 }
 
 .student-card::before {
@@ -1536,8 +1538,9 @@ html.route-projects #mode-projects { display: block; }
     cursor: pointer;
 }
 
-/* Off-screen ruler: cards are content-visibility:auto, so an off-screen card's
-   badges have no layout to measure. The packer lays the badges out here instead,
+/* Off-screen ruler: the packer runs before a card's badges are in the DOM, and
+   on a phone the cards are content-visibility:auto so an off-screen card's
+   badges have no layout to measure at all. It lays the badges out here instead,
    at the exact width of a card's badge row. */
 .track-probe {
     position: absolute;
@@ -1905,11 +1908,16 @@ html.route-projects #mode-projects { display: block; }
         padding: 18px 12px 16px;
         gap: 8px;
         border-radius: 16px;
-        /* Same sweep at 393px wide, where the answer is much sharper: 200px:
-           230 of drift, 230px: 91, 250px: 143, 270px: 289, 280px (what was
-           here): ~330, 400px: 1329. 235 is where the page starts at the height
-           it ends at (5175 vs 5206) — i.e. where the reservation is finally
-           telling the truth. */
+        /* Skipping off-screen cards is safe HERE and only here: the rule above
+           drops `grid-auto-rows: 1fr`, so no card's height depends on a card
+           the browser has not laid out yet (the desktop rule explains what
+           happens when it does). It also earns its keep here, where two narrow
+           columns make the page 5000px+ long.
+           The reservation is swept, not derived, at 393px wide: 200px: 230 of
+           drift, 230px: 91, 250px: 143, 270px: 289, 280px (what was here):
+           ~330, 400px: 1329. 235 is where the page starts at the height it ends
+           at (5175 vs 5206) — i.e. where the reservation tells the truth. */
+        content-visibility: auto;
         contain-intrinsic-size: auto 235px;
     }
 

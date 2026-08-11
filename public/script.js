@@ -3542,10 +3542,9 @@ function navDirectionBetween(prevMode, mode) {
 }
 
 // ── How a grid of NEW cards arrives ─────────────────────────────────────────
-// Only the first screen is staggered. A card below the fold has
-// `content-visibility: auto`, so it isn't rendered at all — animating it is
-// work the browser does for something nobody can see, and 29 of those (each one
-// a backdrop-filter pane being re-blurred per frame) is what made the yearbook
+// Only the first screen is staggered. Animating a card below the fold is work
+// the browser does for something nobody can see, and 29 of those (each one a
+// backdrop-filter pane being re-blurred per frame) is what made the yearbook
 // feel heavy on the way in. Cards past the cap are simply in place by the time
 // they are scrolled to. The delay is capped as well, so the last visible card
 // starts within ~0.4s of the first however wide the screen is.
@@ -3941,9 +3940,10 @@ function renderYearbook(list = campusStudents(), animate = true) {
 //
 // How many badges fit depends on the rendered width of the text, so it has to
 // be measured, not guessed (track names are free text, and the user's browser
-// may override the font). Cards are content-visibility:auto, so an off-screen
-// card's badges have no layout to read — the measuring happens in one shared
-// off-screen probe that carries the same classes and the same width instead.
+// may override the font). The measuring happens in one shared off-screen probe
+// carrying the same classes and the same width, so it works before the badges
+// are in the DOM — and on a phone, where the cards are content-visibility:auto
+// and an off-screen card's badges have no layout to read at all.
 /** On phone cards (≤ 480 px) the card is taller than its content because of
  *  grid-auto-rows:1fr — allow 3 rows of badges so the tracks fill the space
  *  instead of hiding behind "+N more" with empty air below. */
