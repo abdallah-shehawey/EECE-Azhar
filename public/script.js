@@ -3158,6 +3158,25 @@ function _renderProfileEditInline(student) {
   // (lib/students/username.server.ts). What this buys is that the common case
   // — a name somebody else already has — is discovered while the field is
   // still under the cursor.
+  //
+  // Typed straight into the field rather than only normalised on save: a person
+  // who types "Ahmed Ali" should watch it become "ahmed-ali" and know that is
+  // the handle they are getting, not find out afterwards.
+  // The trailing-separator trim is not cosmetic: "Ahmed Taha!!" collapses to
+  // "ahmed-taha-", which validateUsername rejects ("start and end with a letter
+  // or a number"). Without it the field showed a handle, called it available,
+  // and then the save refused the very value it had offered.
+  //
+  // Editor scope rather than inside the block below, because the banner
+  // preview seeds itself from the same handle and the two must agree on what
+  // "the handle they are typing" is.
+  const canonHandle = (raw) =>
+    String(raw || "").trim().replace(/^@+/, "").toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, "-")
+      .replace(/[._-]{2,}/g, "-")
+      .slice(0, 32)
+      .replace(/^[._-]+|[._-]+$/g, "");
+
   const _uInput = document.getElementById("fpeUsername");
   const _uHint = document.getElementById("fpeUsernameHint");
   if (_uInput && _uHint) {
@@ -3171,22 +3190,8 @@ function _renderProfileEditInline(student) {
       _uHint.className = `fp-handle-hint${state ? ` is-${state}` : ""}`;
     };
 
-    // Typed straight into the field rather than only normalised on save: a
-    // person who types "Ahmed Ali" should watch it become "ahmed-ali" and know
-    // that is the handle they are getting, not find out afterwards.
-    // The trailing-separator trim is not cosmetic: "Ahmed Taha!!" collapses to
-    // "ahmed-taha-", which validateUsername rejects ("start and end with a
-    // letter or a number"). Without it the field showed a handle, called it
-    // available, and then the save refused the very value it had offered.
-    const canonicalise = (raw) =>
-      String(raw || "").trim().replace(/^@+/, "").toLowerCase()
-        .replace(/[^a-z0-9._-]+/g, "-")
-        .replace(/[._-]{2,}/g, "-")
-        .slice(0, 32)
-        .replace(/^[._-]+|[._-]+$/g, "");
-
     const check = async () => {
-      const value = canonicalise(_uInput.value);
+      const value = canonHandle(_uInput.value);
       if (!value) return setHint(DEFAULT_HINT, "");
       if (value === original) return setHint("This is your current username.", "ok");
       if (value.length < 3) return setHint("A bit longer — at least 3 characters.", "error");
@@ -3225,7 +3230,7 @@ function _renderProfileEditInline(student) {
     });
     _uInput.addEventListener("blur", () => {
       // Normalise what they see to what will actually be stored.
-      const canon = canonicalise(_uInput.value);
+      const canon = canonHandle(_uInput.value);
       if (canon !== _uInput.value) _uInput.value = canon;
       clearTimeout(timer);
       check();
@@ -3381,6 +3386,113 @@ function _renderProfileEditInline(student) {
     if (sel && sel.value === "__other") { const o = document.getElementById(otherId); return o ? o.value.trim() : ""; }
     return sel ? sel.value : "";
   };
+
+  // ── The banner is a preview, not a fixture ──────────────────────────────
+  // default-cover.js draws the header out of the record itself — the name, the
+  // department chip, the class year, a monogram, and a colour family seeded
+  // from the handle — and on THIS page every one of those is a field under the
+  // cursor. Painted once when the editor opened, the header sat there showing
+  // the empty seed for as long as the form was being filled in, and only became
+  // the person's own banner after a save; the create form's header was blank
+  // beside a form full of their details. Repainting as they type makes it what
+  // it looks like: a picture of the profile they are about to save.
+  //
+  // TWO SPEEDS, on purpose. The text (name, chip, year, monogram) follows every
+  // keystroke — that is the thing being typed, and anything slower reads as lag.
+  // The SEED does not: the handle decides the colour family and the circuit, so
+  // following it per keystroke would re-roll the whole artwork eight times while
+  // someone types "shehawey". It settles on a pause instead, which is also when
+  // the handle is a whole word rather than a prefix of one.
+  const _coverEl = document.getElementById("fpCover");
+  // What the banner is seeded from, at rest. Starts at the value the read-only
+  // painter used (defaultCoverData's own fallback chain) so opening the editor
+  // doesn't re-roll a banner the person is already looking at.
+  const seedNow = () => canonHandle((document.getElementById("fpeUsername") || {}).value)
+    || st.username
+    || student.slug
+    || (student._key && student._key !== "__new__" ? student._key : "")
+    || student.id
+    || canonHandle((document.getElementById("fpeName") || {}).value);
+  let _coverSeed = seedNow();
+  let _seedTimer = null;
+
+  const paintHeader = () => {
+    // The header outlives this editor — #fpCover, #fpName and #fpAvatar belong
+    // to the profile page itself — and a queued settle does not know that Save
+    // or Cancel has already put the read-only page back. Repainting then would
+    // write a dead form's values, or a blank name, over a live record. The
+    // editor's own field is the proof it is still mounted.
+    const nameEl = document.getElementById("fpeName");
+    if (!nameEl) return;
+    const nameV = (nameEl.value || "").trim();
+    // The scope fields an owner may not change aren't on the form for them —
+    // read those off the record so their header keeps its chip and its year.
+    const deptV = canEditScope ? readSel("fpeDepartment", "fpeDepartmentOther") : (student.department || "");
+    const yearV = canEditScope ? readSel("fpeClassYear", "fpeClassYearOther") : (student.classYear || "");
+
+    if (_coverEl && typeof window.defaultCoverData === "function"
+      && typeof window.renderDefaultCover === "function") {
+      const data = window.defaultCoverData({ name: nameV, department: deptV, classYear: yearV });
+      if (data) {
+        // Set after the fact rather than passed in: defaultCoverData falls back
+        // to the NAME for a profile with no handle yet, and that is the
+        // per-keystroke re-roll this exists to avoid.
+        data.key = _coverSeed;
+        window.renderDefaultCover(_coverEl, data);
+      }
+    }
+
+    // The rest of the header, for the same reason: the name and the department
+    // line sit directly beneath the banner, so a banner that updated on its own
+    // just moved the contradiction down two rows — the block read "Mohamed
+    // Adel" across the top and the old name under the avatar.
+    setEl("fpName", nameV);
+    setHtml("fpSub", [deptAbbrHtml(deptV), yearV ? esc(`Class of ${yearV}`) : ""].filter(Boolean).join(" · "));
+    // Initials only while the circle IS the placeholder: a photo — stored, or
+    // one just picked in this session (the picker below stamps `has-img`) — is
+    // painted as a background and must not have letters written back over it.
+    const avEl = document.getElementById("fpAvatar");
+    if (avEl && !student.photo && !avEl.classList.contains("has-img")) {
+      avEl.textContent = (nameV || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+    }
+    // NOT the @handle row: it is a copy-link button and the address it copies is
+    // the one that resolves today, not the one being typed. What the typed
+    // handle will become is answered under the field itself, by the availability
+    // hint.
+  };
+
+  const settleSeed = () => {
+    const next = seedNow();
+    if (next === _coverSeed) return;
+    _coverSeed = next;
+    paintHeader();
+  };
+
+  if (_coverEl) {
+    ["fpeName", "fpeUsername"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.addEventListener("input", () => {
+        paintHeader();
+        clearTimeout(_seedTimer);
+        _seedTimer = setTimeout(settleSeed, 400);
+      });
+      // Leaving the field is a pause by any measure — and the username input
+      // normalises itself on blur, so this repaints from the settled value.
+      el.addEventListener("blur", () => { clearTimeout(_seedTimer); settleSeed(); });
+    });
+    // The themed dropdowns dispatch a bubbling `change` on the real <select>
+    // (enhanceSelect in portal.js), so these fire for the styled menu too.
+    ["fpeDepartment", "fpeClassYear", "fpeGender"].forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("change", paintHeader);
+    });
+    const _yearOther = document.getElementById("fpeClassYearOther");
+    if (_yearOther) _yearOther.addEventListener("input", paintHeader);
+    // The editor's own first paint: openFullProfile drew the banner from the
+    // record, which for a brand-new profile is the empty seed.
+    paintHeader();
+  }
 
   // ── Profile photo editing (camera button over the avatar) ───────────────
   // The picked file is held until Save; the hero shows an instant local preview.

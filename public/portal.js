@@ -2213,10 +2213,14 @@ function initSubmissionForm() {
   });
   // The generated banner is made of these three fields, so it follows them
   // while the form is being filled in rather than only on open.
-  ["inputDepartment", "inputClassYear", "inputClassYearOther"].forEach((id) => {
+  ["inputDepartment", "inputClassYear"].forEach((id) => {
     const el = $(id);
     if (el) el.addEventListener("change", paintEditDefaultCover);
   });
+  // The custom-year box is typed into, and `change` on a text input only fires
+  // when it is left — so a year the banner was waiting for appeared a click
+  // later, which reads as the banner having missed it.
+  if ($("inputClassYearOther")) $("inputClassYearOther").addEventListener("input", paintEditDefaultCover);
 
   // Expose so hydrateProfileForm() (outside this closure) can paint the header
   // for the existing profile when the edit form opens. The banner takes no
