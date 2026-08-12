@@ -1037,7 +1037,11 @@ const PHOTO_QUALITY = 70;
 // The renders, each named after the box it fills, measured at DPR 3 (the phone)
 // and DPR 2 (the laptop) — whichever needs more pixels picks the width.
 const PHOTO_W_PILL = 96;    // 24px team pill / home project face  -> 72 device px
-const PHOTO_W_MEMBER = 160; // 42-48px member avatar on a card      -> 144
+// PHOTO_W_MEMBER (160) is retired: it was the ONE surface still asking for a
+// width of its own, and it was the one the owner watched load a face the
+// yearbook had already fetched. The project card's team avatars use
+// PHOTO_W_FACE now. Don't reintroduce a per-box width here — see the note at
+// the .pd-member-av markup.
 
 // ── ONE render for a student's own face ────────────────────────────────────
 // The yearbook card (70px on a phone, 120 on a laptop), the quick card's 250px
@@ -6075,12 +6079,14 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   if (prevOverlay && !inPlace) {
     if (typeof prevOverlay._teardown === "function") prevOverlay._teardown();
     prevOverlay.remove();
-  } else if (prevOverlay && typeof prevOverlay._detachHandlers === "function") {
-    // Same element stays on screen, so only the OLD wiring goes: its listeners
-    // and its close() — which would otherwise null _openProjectDetail, or worse,
-    // remove the very overlay we are about to refill.
-    prevOverlay._detachHandlers();
   }
+  // An in-place re-render's _detachHandlers() is deliberately NOT called here.
+  // It is destructive — it flips this render's `closed` flag, so the old close()
+  // is dead afterwards — and until the markup is built we don't yet know whether
+  // there is anything to re-render at all. It now happens further down, only on
+  // the path that actually rewrites the panel. Detaching here and then skipping
+  // the rewrite left the card with no working close(): the × still closed it
+  // (the new wiring ran) but Back did not.
   const keepScrollTop = inPlace
     ? ((prevOverlay.querySelector(".pd-body") || {}).scrollTop || 0)
     : 0;
@@ -6129,7 +6135,18 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
     const isLeader = m.leader;
     let avatarHtml;
     if (student && student.photo) {
-      avatarHtml = `<img class="pd-member-av" src="${esc(sizedPhotoUrl(student.photo, PHOTO_W_MEMBER))}" alt="" loading="lazy" data-fallback="next" /><span class="pd-member-av pd-member-initials" style="display:none;background:${esc(avatarColor(student))}">${initials}</span>`;
+      // PHOTO_W_FACE, not a width picked for this 42-48px box. The owner
+      // reported these faces loading again, with a visible empty ring, on a
+      // card opened straight after browsing the yearbook where the very same
+      // faces had already arrived — on laptop and phone alike. They had:
+      // asking for width 160 here made a DIFFERENT url from the yearbook's 384,
+      // and a different url is a different download no matter how warm the
+      // other one is. Reusing the face url makes this a cache hit and the
+      // portrait is simply there. Same rule as the card, the quick card and the
+      // profile avatar — one url per face, so a face fetched anywhere on the
+      // site is fetched once. Slightly larger than this box needs, deliberately:
+      // a bitmap already in memory beats a smaller one that isn't.
+      avatarHtml = `<img class="pd-member-av" src="${esc(sizedPhotoUrl(student.photo, PHOTO_W_FACE))}" alt="" loading="lazy" data-fallback="next" /><span class="pd-member-av pd-member-initials" style="display:none;background:${esc(avatarColor(student))}">${initials}</span>`;
     } else {
       avatarHtml = `<span class="pd-member-av pd-member-initials" style="background:${esc(avatarColor(student || memberStudentId(m) || m.name))}">${initials}</span>`;
     }
@@ -6190,7 +6207,7 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
   // middle scrolls — so a long write-up never pushes the project's identity or
   // its credits out of view. A long TEAM doesn't fight the description either:
   // it's one row of faces that scrolls sideways.
-  overlay.innerHTML = `
+  const panelHtml = `
     <div class="pd-panel glass-panel">
       <button type="button" class="pd-close" aria-label="Close">&times;</button>
 
@@ -6231,6 +6248,32 @@ function _renderProjectDetailSync(project, sortedTeam, opts = {}) {
       </div>
       ${historyPaneHtml}
     </div>`;
+
+  // ── An in-place re-render that would change nothing does nothing ──
+  // openProjectDetailModal fires a Firestore enrichment fetch and re-renders
+  // this panel ~300ms after it opened, for any viewer who can edit the project
+  // — which for an ADMIN is EVERY project. Measured on the owner's device, that
+  // second render produced a byte-identical 16812-character string, and
+  // rewriting innerHTML with it threw the whole panel away and rebuilt it:
+  // photos re-decoded, markdown re-rendered, description scrolled back to the
+  // top. That is the flicker the owner reported on the graduation-project cards.
+  //
+  // The test has to run BEFORE _detachHandlers() below, because that call is
+  // destructive and cannot be undone. Compare against what was last WRITTEN,
+  // never against innerHTML — the browser hands that back re-serialised, so it
+  // never matches (same trap setHtmlIfChanged exists to avoid).
+  if (inPlace && overlay.__lastHtml === panelHtml) {
+    // Re-point at the live record even though the markup is unchanged: a fresh
+    // payload builds new objects, and the handlers already on screen read this.
+    _openProjectDetail = project;
+    return;
+  }
+  // Only now, on the path that really does replace the markup: retire the old
+  // render's wiring, so its listeners and its close() cannot act on the nodes
+  // this render is about to swap in.
+  if (inPlace && typeof overlay._detachHandlers === "function") overlay._detachHandlers();
+  overlay.__lastHtml = panelHtml;
+  overlay.innerHTML = panelHtml;
 
   if (!inPlace) document.body.appendChild(overlay);
   document.body.style.overflow = "hidden";
