@@ -3474,8 +3474,27 @@ body.reader-open .proj-detail-overlay {
     overflow-x: auto;
     overflow-y: hidden;
     overscroll-behavior-x: contain;
-    padding-bottom: 0.35rem;   /* room for the scrollbar under the faces */
+    /* Room for what a hovered face does OUTSIDE its own box: it lifts 2px and
+       wears a 3px ring (see .pd-member:hover). The strip can't let either
+       escape — a box that scrolls on one axis is forced to clip the other, so
+       `overflow-y: hidden` above is not a choice and the lift was being shaved
+       flat off the top of the face, and off the left of the first one. So the
+       room is held INSIDE the scroll box, and the same amount is taken back off
+       the margin: the clip box grows, the faces stay where they were and stay
+       aligned with the "TEAM" label above them. It fits: .pd-foot has 2rem of
+       side padding for the 6px to bleed into.
+       Bottom needs nothing — lifting moves that edge away from the cut, and the
+       0.35rem there is the scrollbar's. */
+    padding: 6px 6px 0.35rem;   /* the bottom is room for the scrollbar */
+    margin-top: -6px;
+    margin-left: -6px;
     scroll-snap-type: x proximity;
+    /* Snapping aligns a face's left edge with the SCROLLPORT's, which is the
+       padding box — so on a strip long enough to scroll (a phone, a big team)
+       the snap ate the padding-left above, put the first face hard against the
+       cut again and pulled the row 6px out of line with its "TEAM" label.
+       Inset the snapport by the same 6px and the two agree. */
+    scroll-padding-left: 6px;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
     scrollbar-color: rgba(34, 211, 238, 0.5) transparent;
