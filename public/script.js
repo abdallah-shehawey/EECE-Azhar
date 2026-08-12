@@ -1036,12 +1036,20 @@ const PHOTO_QUALITY = 70;
 
 // The renders, each named after the box it fills, measured at DPR 3 (the phone)
 // and DPR 2 (the laptop) — whichever needs more pixels picks the width.
-const PHOTO_W_PILL = 96;    // 24px team pill / home project face  -> 72 device px
+const PHOTO_W_PILL = 96;    // 24px home-page project face  -> 72 device px
 // PHOTO_W_MEMBER (160) is retired: it was the ONE surface still asking for a
 // width of its own, and it was the one the owner watched load a face the
 // yearbook had already fetched. The project card's team avatars use
 // PHOTO_W_FACE now. Don't reintroduce a per-box width here — see the note at
 // the .pd-member-av markup.
+//
+// The projects GRID's 24px team pill followed it on 2026-08-12. A pill only
+// needs 96px, so this looks like a waste — it isn't, because
+// prefetchStudentPhotos() runs after every data load whatever section you are
+// on, and it pulls the whole cohort at PHOTO_W_FACE. So the 96px pill render
+// was never a saving: it was a SECOND file for a face the page was already
+// fetching at 384. Asking for the same url costs no bytes at all, and the pill
+// paints from cache the moment its card scrolls in.
 
 // ── ONE render for a student's own face ────────────────────────────────────
 // The yearbook card (70px on a phone, 120 on a laptop), the quick card's 250px
@@ -1186,13 +1194,15 @@ function warmFirstScreenPhotos() {
     // The projects grid paints team pills, not student cards — warm those.
     // Fewer than the yearbook warms: a pill is a 30px circle, so the cost of
     // getting one a moment late is far smaller than the cost of the wait.
+    // PHOTO_W_FACE, because that is the url the pill now asks for — warming a
+    // width nothing renders is how this function fetched every face twice.
     campusProjects().slice(0, 3).forEach((p) => {
       const team = Array.isArray(p.team) ? p.team : Object.values(p.team || {});
       team.forEach((m) => {
         const rec = (STUDENTS || []).find((s) =>
           (m.uid && s.ownerUid === m.uid) ||
           (memberStudentId(m) && s._key === memberStudentId(m)));
-        if (rec && rec.photo) push(rec.photo, PHOTO_W_PILL);
+        if (rec && rec.photo) push(rec.photo, PHOTO_W_FACE);
       });
     });
   } else {
@@ -4194,6 +4204,34 @@ function fillTrackContainer(container, tracks, width) {
   // tracks that shows none of them reads as missing data.
   if (!shown.length) shown.push(hidden.shift());
 
+  // Second pass: put back what the first pass rejected too early.
+  //
+  // The pass above judges each track WHERE IT STANDS in the list, against a
+  // chip that assumes everything after it is hidden — so a wide track can be
+  // dropped for a chip that, once the narrower tracks behind it are placed,
+  // isn't there any more. Al-Hasan is the case: "Automotive, Embedded Systems,
+  // PCB Design" was tested as [Automotive] [Embedded Systems + "+1 more"],
+  // three rows, so Embedded Systems went out; PCB Design then fitted beside
+  // Automotive and the card ended on "Automotive, PCB Design" over a "+1 more"
+  // sitting alone on a row with 130px of empty space beside it — room for the
+  // very badge that had been rejected.
+  //
+  // So retry each hidden track AT THE END of the row, where the chip it makes
+  // unnecessary has freed its width. Only tracks that would otherwise not
+  // appear at all move, and only behind the ones already placed, so the order
+  // a student typed survives everywhere it can be honoured. Repeat until a
+  // sweep moves nothing: each one that lands can shrink the chip enough for the
+  // next (and dropping the last one drops the chip entirely).
+  for (let moved = true; moved && hidden.length; ) {
+    moved = false;
+    for (let i = 0; i < hidden.length; i++) {
+      if (!trackBadgesFit(probe, shown.concat([hidden[i]]), hidden.length - 1)) continue;
+      shown.push(hidden.splice(i, 1)[0]);
+      moved = true;
+      break;
+    }
+  }
+
   shown.forEach((t) => container.appendChild(makeTrackBadge(t)));
   if (hidden.length) {
     const chip = makeTrackBadge(`+${hidden.length} more`, "student-track-more");
@@ -5556,7 +5594,9 @@ function renderProjects(animate = true) {
             const sep = url.includes("?") ? "&" : "?";
             url = url.replace(/\.jpg$/i, '.webp') + sep + "_r=" + retryCount;
           }
-          url = sizedPhotoUrl(url, PHOTO_W_PILL);
+          // PHOTO_W_FACE, not a width of this pill's own — the same url the
+          // yearbook card and the prefetch use, so this is a cache hit.
+          url = sizedPhotoUrl(url, PHOTO_W_FACE);
           img.onload = () => {
             if (cancelled) return;
             img.style.display = "";
