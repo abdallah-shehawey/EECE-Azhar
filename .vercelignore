@@ -1,0 +1,24 @@
+# What `vercel deploy --archive=tgz` must NOT put in the upload.
+#
+# The CLI tars the working tree, not `git ls-files` — so a file being in
+# .gitignore does nothing here, and anything left lying around in the folder
+# rides along on EVERY deploy. Before this file that was 2.9 MB per deploy, of
+# which 2.6 MB was old local dumps nothing on the server has ever read.
+#
+# Only local output and junk belongs in this list. Everything the build
+# imports — app/, lib/, public/, scripts/*.ts (some are run by npm scripts) —
+# must stay out of it.
+
+# Local dumps written by `npm run backup` / the one-off migration scripts.
+scripts/backup
+
+# Emulator + typescript leftovers.
+firestore-debug.log
+*.tsbuildinfo
+
+# Build/dep output. Vercel already skips these; listed so the size of an
+# upload is readable from this file alone.
+node_modules
+.next
+.vercel
+.git
