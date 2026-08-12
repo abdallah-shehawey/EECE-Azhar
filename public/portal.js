@@ -202,7 +202,7 @@ const PROJECT_CATEGORIES = [
 // filters — the pre-existing ones ("QA", "UI/UX", "Automotive"…) keep their
 // exact old spelling so live data and this list stay in agreement.
 const TRACK_CATEGORIES = {
-  "Electronics & Communications (EECE)": [
+  "Electronics & Communications (ECE)": [
     "Embedded Systems", "Embedded Linux", "Automotive", "Digital IC Design",
     "ASIC Verification", "Digital Design Verification", "FPGA Design",
     "Analog IC Design", "Mixed-Signal IC Design", "VLSI Physical Design",
@@ -471,11 +471,21 @@ function deptName(id) {
   return typeof window.deptDisplayName === "function" ? window.deptDisplayName(id) : id;
 }
 
-// The same, but the department's abbreviation ("EECE") — for the one-line meta
+// The same, but the department's abbreviation ("ECE") — for the one-line meta
 // rows where the full name is longer than everything else on the row put
 // together. Falls back to the full name.
 function deptShort(id) {
   return typeof window.deptShortName === "function" ? window.deptShortName(id) : deptName(id);
+}
+
+// A 34px avatar in one of the admin pickers, which list EVERY student — so the
+// bucket original is the wrong thing to ask for forty times over. Goes through
+// script.js's optimizer helper (exposed on window; an ES module can't see its
+// top-level declarations), and falls back to the plain bucket url if script.js
+// hasn't evaluated yet.
+function pickerAvatarUrl(photo) {
+  const abs = String(photo).startsWith("http") ? String(photo) : `${R2_BASE}/${photo}`;
+  return typeof window.sizedPhotoUrl === "function" ? window.sizedPhotoUrl(abs, 160) : abs;
 }
 
 /*
@@ -2270,7 +2280,7 @@ function initSubmissionForm() {
     const frag = document.createDocumentFragment();
     let shown = 0;
     Object.entries(collectKnownTracks()).forEach(([cat, list]) => {
-      // A query that names the department ("civil", "urban", "EECE") keeps the
+      // A query that names the department ("civil", "urban", "ECE") keeps the
       // whole group — see window.trackGroupOf.
       const groupHit = !!q && cat.toLowerCase().includes(q);
       const matches = list.filter((t) => !q || groupHit || t.toLowerCase().includes(q));
@@ -3695,7 +3705,7 @@ function openAdminEditPicker() {
     listEl.innerHTML = rows.map((s, i) => {
       const ini = (s.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
       const avatar = s.photo
-        ? `<span class="admin-picker-av" style='background:center/cover no-repeat url("${(String(s.photo).startsWith("http") ? s.photo : `${R2_BASE}/${s.photo}`)}")'></span>`
+        ? `<span class="admin-picker-av" style='background:center/cover no-repeat url("${pickerAvatarUrl(s.photo)}")'></span>`
         : `<span class="admin-picker-av" style="background:${s.color || "var(--gradient-2)"}">${ini}</span>`;
       return `<button type="button" class="admin-picker-row" data-idx="${i}">
         ${avatar}
@@ -4513,8 +4523,7 @@ function openProjectEditor(project, opts = {}) {
   const avatarHtml = (rec, name) => {
     const ini = (name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
     if (rec && rec.photo) {
-      const url = String(rec.photo).startsWith("http") ? rec.photo : `${R2_BASE}/${rec.photo}`;
-      return `<span class="admin-picker-av" style='background:center/cover no-repeat url("${url}")'></span>`;
+      return `<span class="admin-picker-av" style='background:center/cover no-repeat url("${pickerAvatarUrl(rec.photo)}")'></span>`;
     }
     return `<span class="admin-picker-av" style="background:${(rec && rec.color) || "var(--gradient-2)"}">${ini}</span>`;
   };
