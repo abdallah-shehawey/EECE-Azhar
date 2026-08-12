@@ -604,7 +604,7 @@ function deptDisplayName(id) {
 }
 window.deptDisplayName = deptDisplayName;
 
-// The department's official abbreviation ("EECE"). Every meta line on the site
+// The department's official abbreviation ("ECE"). Every meta line on the site
 // is a one-liner — name · department · class year — and the full department
 // name is up to 41 characters, which is longer than everything else on the row
 // put together: it wrapped the profile subtitle, the quick card and the About
@@ -1031,14 +1031,19 @@ function r2PhotoUrl(v) {
 // Both lists are the ones declared in next.config.ts. The optimizer answers a
 // width or a quality outside them with 400 — a broken photo, not a rounded
 // request — so they have to be kept in step with that file.
-const PHOTO_WIDTHS = [96, 160, 256, 384];
+// 640 comes from `deviceSizes` rather than `imageSizes`; the optimizer accepts a
+// `w` from either list, and no photo the site holds is wider than ~800px, so
+// there is nothing above it worth asking for.
+const PHOTO_WIDTHS = [96, 160, 256, 384, 640];
 const PHOTO_QUALITY = 70;
 
-// The four renders, each named after the box it fills, measured at DPR 3 (the
+// The five renders, each named after the box it fills, measured at DPR 3 (the
 // phone) and DPR 2 (the laptop) — whichever needs more pixels picks the width.
 const PHOTO_W_PILL = 96;    // 24px team pill / home project face  -> 72 device px
 const PHOTO_W_MEMBER = 160; // 42-48px member avatar on a card      -> 144
 const PHOTO_W_CARD = 256;   // 70px phone card / 120px laptop card  -> 240
+const PHOTO_W_AVATAR = 384; // 140px profile header circle          -> 420
+const PHOTO_W_PORTRAIT = 640; // 250px quick-card portrait          -> 750
 
 function sizedPhotoUrl(v, w) {
   const url = r2PhotoUrl(v);
@@ -1281,7 +1286,24 @@ function dissolveVeil(entry) {
 
 function prefetchStudentPhotos() {
   const BATCH_SIZE = 10;
-  const photos = STUDENTS.filter((s) => s.photo).map((s) => s.photo);
+  // The CARD's url, not the bucket original. This function predates
+  // sizedPhotoUrl() and kept asking for the full-size file long after every
+  // grid had moved to thumbnails — so a yearbook visit quietly pulled 2.4 MB of
+  // 800x800 originals that nothing on the page ever displayed, on top of the
+  // ~250 KB of thumbnails it did. On a phone those two were the same pipe: the
+  // faces you were waiting for queued behind 40 files you would never see.
+  // Measured on the live site at Fast 4G: 2460 KB of raw originals, against
+  // 249 KB of the sized renders the cards actually paint.
+  const seen = new Set();
+  const photos = [];
+  STUDENTS.forEach((s) => {
+    if (!s.photo) return;
+    const url = sizedPhotoUrl(s.photo, PHOTO_W_CARD);
+    // Already decoded by warmFirstScreenPhotos, or already queued here.
+    if (!url || seen.has(url) || _warmPhotos.has(url)) return;
+    seen.add(url);
+    photos.push(url);
+  });
   if (!photos.length) return;
   let batchIndex = 0;
 
@@ -1413,7 +1435,11 @@ const SOCIAL_CONFIG = {
     buildUrl: safeExternalUrl,
   },
   whatsapp: {
-    icon: "icons/whatsapp(1).png",
+    // The svg, like every other mark here. This was the one PNG in the set: a
+    // 512 x 512 RGBA file, 28 KB and a megabyte of decoded bitmap, drawn into a
+    // 14px circle on a phone card — the largest single icon the yearbook loaded,
+    // for the smallest thing on it.
+    icon: "icons/whatsapp.svg",
     title: "WhatsApp",
     buildUrl: (v) => `https://wa.me/${String(v).replace(/\D/g, "")}`,
   },
@@ -1752,6 +1778,10 @@ function openPhotoModal(student) {
     const MODAL_DELAYS = [2000, 4000, 8000];
 
     function tryModalLoad() {
+      // Munge the extension FIRST and size afterwards — the same order the
+      // yearbook card's retry chain uses, and for the same reason: the chain
+      // exists for legacy keys whose real extension isn't the one on record,
+      // and the optimizer has to be pointed at whichever one turns out to exist.
       let url = r2PhotoUrl(student.photo);
       if (modalRetry === 1) {
         url = url.replace(/\.jpg$/i, '.jpeg'); // Try .jpeg on first retry
@@ -1767,6 +1797,13 @@ function openPhotoModal(student) {
         if (modalAv) modalAv.style.display = "none";
       };
       modalImg.onerror = () => {
+        // Last resort before giving up on a face: the bucket original,
+        // unoptimized — the same escape hatch the card keeps.
+        if (modalRetry >= MAX_MODAL_RETRIES && !modalImg._triedRaw) {
+          modalImg._triedRaw = true;
+          modalImg.src = r2PhotoUrl(student.photo);
+          return;
+        }
         if (modalRetry < MAX_MODAL_RETRIES && modal.style.display === "flex") {
           setTimeout(() => {
             modalRetry++;
@@ -1774,7 +1811,11 @@ function openPhotoModal(student) {
           }, MODAL_DELAYS[modalRetry] || 8000);
         }
       };
-      modalImg.src = url; // set src last — handlers already in place
+      // A 250px circle, so a 640px render at DPR 3 and change. This used to
+      // fetch the ORIGINAL — 150-200 KB and an 800x800 bitmap to decode — for a
+      // box a quarter of that, which is what made tapping a face on a phone feel
+      // like the card stuck before it opened.
+      modalImg.src = sizedPhotoUrl(url, PHOTO_W_PORTRAIT); // set src last — handlers already in place
     }
     tryModalLoad();
   }
@@ -2353,12 +2394,29 @@ function _renderFullProfileSync(student, opts = {}) {
     // decoded the circle was a transparent hole in the header that the face
     // then popped into — the colour underneath turns that into a placeholder
     // the photo simply covers.
+    // A 140px circle on a laptop, ~94px on a phone — 384 covers both at DPR 3.
+    // The original went here until 2026-08-12, which meant opening a profile
+    // downloaded a 200 KB, 800x800 photo to paint a thumbnail-sized disc.
     const wantAv = student.photo
-      ? `center/cover no-repeat url("${r2PhotoUrl(student.photo)}"), ${avatarColor(student)}`
+      ? `center/cover no-repeat url("${sizedPhotoUrl(student.photo, PHOTO_W_AVATAR)}"), ${avatarColor(student)}`
       : avatarColor(student);
     if (av._appliedAv !== wantAv) {
       av._appliedAv = wantAv;
       av.style.background = wantAv;
+      // A CSS background has no onerror, so the optimizer failing here would
+      // leave the circle as a flat colour with no way back — the one thing the
+      // card's <img> retry chain protects against and this could not. Probe the
+      // derivative and fall back to the bucket original if it never arrives.
+      if (student.photo) {
+        const probe = new Image();
+        probe.onerror = () => {
+          const raw = `center/cover no-repeat url("${r2PhotoUrl(student.photo)}"), ${avatarColor(student)}`;
+          if (av._appliedAv !== wantAv) return;   // a newer profile replaced it
+          av._appliedAv = raw;
+          av.style.background = raw;
+        };
+        probe.src = sizedPhotoUrl(student.photo, PHOTO_W_AVATAR);
+      }
     }
     av.textContent = student.photo ? "" : initials;
   }
@@ -2383,7 +2441,7 @@ function _renderFullProfileSync(student, opts = {}) {
   setEl("fpFaculty", SITE_FACULTY);
   // The About grid is the one place on the site that still writes the
   // department out in full — it is the spec sheet, and a visitor from outside
-  // the faculty should be able to read what "EECE" stands for somewhere. It
+  // the faculty should be able to read what "ECE" stands for somewhere. It
   // goes UNDER the abbreviation as the quiet line, and the tooltip carries it
   // too (the quiet line is dropped on phones, where it cost three wrapped
   // lines — see .fp-info-sub in style.css).
@@ -2499,7 +2557,10 @@ function _renderFullProfileSync(student, opts = {}) {
       // on their own profile's copy.
       const canEdit = window.__isAdmin || (isOwnerViewing && viewerCanEditProject(p));
       const editBtn = canEdit
-        ? `<button type="button" class="fp-proj-edit" data-proj-key="${esc(p._key || "")}">${uiIcon("pencil")} Edit project</button>`
+        // The label is a span so the phone can drop it: below 600px this is a
+        // bare pencil at the end of the card's head row, the same way the detail
+        // overlay's three actions are bare icons beside the project's name.
+        ? `<button type="button" class="fp-proj-edit" data-proj-key="${esc(p._key || "")}" aria-label="Edit project" title="Edit project">${uiIcon("pencil")}<span class="fp-proj-edit-label">Edit project</span></button>`
         : "";
       // Project's own tracks (primary first) — project metadata, not member tracks.
       const tracks = projectTracks(p);

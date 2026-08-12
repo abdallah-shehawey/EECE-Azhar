@@ -2,10 +2,9 @@
  * default-cover.js — the banner every profile wears. The only one there is.
  *
  * Every profile used to open on the same flat `--gradient-2` rectangle, and
- * almost nobody uploaded a cover (2 of 27 students in EECE 2026), so the
- * default WAS the profile header for practically everyone. This draws one
- * instead, from the record itself — name, department, class year — in the
- * site's own palette.
+ * almost nobody uploaded a cover (2 of 27 students in 2026), so the default WAS
+ * the profile header for practically everyone. This draws one instead, from the
+ * record itself — name, department, class year — in the site's own palette.
  *
  * Generated, never stored: there is no image to upload, migrate or regenerate,
  * so a student who registers next year has a cover the moment they have a name.
@@ -19,12 +18,19 @@
  * same on every visit, and still sits inside one palette when 27 of them are
  * seen in a row.
  *
- * Drawn as an inline <svg> on a 1584 x 280 viewBox — the shape .fp-cover
- * renders and image-cropper.js frames. One coordinate space, so the whole
- * banner scales with the element and the phone breakpoint needs no second
- * layout. The text block rides in a <foreignObject>, because the chip + name +
- * meta row is a flexbox problem and laying it out by hand in SVG text would
- * mean measuring every run to right-align it.
+ * TWO SHAPES, NOT ONE SCALED DOWN. The banner is a 5.7:1 strip beside a laptop's
+ * avatar and a 3:1 band above a phone's, and one viewBox cannot be both: fitted
+ * into the phone's box the strip letterboxed (a dead seam above and below the
+ * artwork, which is what read as a broken image), and its type came out at 4px.
+ * So each breakpoint has its own viewBox and its own type scale, drawn from the
+ * SAME seed — same colour family, same circuit, same monogram, laid out for the
+ * space it actually has. The layout is picked here rather than by swapping two
+ * rendered blocks on `display`, because the two no longer share a coordinate
+ * space; crossing the breakpoint re-renders (see the matchMedia listener).
+ *
+ * The text block rides in a <foreignObject>, because the chip + name + meta row
+ * is a flexbox problem and laying it out by hand in SVG text would mean
+ * measuring every run to align it.
  *
  * Exposes:
  *   window.renderDefaultCover(el, data) — data: { key, name, deptShort,
@@ -34,24 +40,56 @@
 (function () {
   "use strict";
 
-  var W = 1584;
-  var H = 280;
+  /* — the two shapes ————————————————————————————————————————————————
+     `phone` must state the SAME breakpoint as style.css's profile-header block
+     (600px) and the same ratio as .fp-cover carries there, or the svg gets
+     letterboxed inside its own box again. */
+  var PHONE_MQ = "(max-width: 600px)";
 
-  // The width the name has to fit inside — the <foreignObject> below, which
-  // starts clear of the monogram and stops 70px short of the right edge.
-  var TEXT_X = 520;
-  var TEXT_W = 1000;
+  var WIDE = {
+    id: "wide",
+    W: 1584, H: 280,
+    // The column the name has to fit inside — the <foreignObject> below, which
+    // starts clear of the monogram and stops 64px short of the right edge.
+    textX: 520, textY: 30, textW: 1000, textH: 220,
+    minName: 26,
+    mono: { x: 56, y: 140, size: 158 },
+  };
+  var SLIM = {
+    id: "slim",
+    // 3:1, matching .fp-cover's aspect-ratio under the phone breakpoint. Chosen
+    // so the type can be sized in units that land at readable pixel sizes: on a
+    // 390px phone one user unit is about 0.67px, so the 40-unit name paints at
+    // ~27px and the meta row at ~13px.
+    W: 540, H: 180,
+    // The avatar is CENTRED here and rides 52px up through the band, so the only
+    // clear space is the top strip and the two bottom corners. 76 units leaves
+    // the block clear of the avatar's top edge down to a 320px screen.
+    textX: 20, textY: 8, textW: 500, textH: 76,
+    minName: 20,
+    // Bottom-left: the one corner the centred avatar and the text block both
+    // leave alone. The baseline clears the frame's bottom rule (at y=171) so the
+    // letters sit inside the card rather than resting on its edge.
+    mono: { x: 18, y: 162, size: 96 },
+  };
 
   // Five cool families off the site's tokens (--accent, --gradient-1/2). Wide
   // enough apart that a yearbook's worth of banners looks varied, all close
   // enough that none of them reads as a different site. [main, deep, light]
   var FAMILIES = [
-    ["#22d3ee", "#3b82f6", "#67e8f9"],  // cyan   -> blue  (the site default)
-    ["#38bdf8", "#2563eb", "#7dd3fc"],  // azure  -> royal
-    ["#2dd4bf", "#0ea5e9", "#5eead4"],  // teal   -> sky
-    ["#818cf8", "#22d3ee", "#a5b4fc"],  // indigo -> cyan
-    ["#a78bfa", "#3b82f6", "#c4b5fd"],  // violet -> blue
+    ["#22d3ee", "#3b82f6", "#67e8f9"],  // 0 cyan   -> blue  (the site default)
+    ["#38bdf8", "#2563eb", "#7dd3fc"],  // 1 azure  -> royal (the blue one)
+    ["#2dd4bf", "#0ea5e9", "#5eead4"],  // 2 teal   -> sky
+    ["#818cf8", "#22d3ee", "#a5b4fc"],  // 3 indigo -> cyan
+    ["#a78bfa", "#3b82f6", "#c4b5fd"],  // 4 violet -> blue
   ];
+
+  // The hash picks the family, which is right for a page full of banners and
+  // wrong exactly when someone has looked at theirs and wanted a different one.
+  // Handle -> FAMILIES index; everything else about the banner stays derived.
+  var PINNED_FAMILY = {
+    "abdallah-shehawey": 1,   // asked for the blue one (was 4, violet)
+  };
 
   /* — small helpers ————————————————————————————————————————————————— */
 
@@ -89,6 +127,12 @@
       "," + parseInt(h.slice(4, 6), 16) + "," + a + ")";
   }
 
+  function n(v) {
+    // SVG path data with 12 decimal places is just bytes; one is plenty at these
+    // sizes and it keeps the markup readable in devtools.
+    return Math.round(v * 10) / 10;
+  }
+
   // First letter of the first and last word — the same rule the avatar
   // placeholder uses, so the two agree when neither has a picture.
   function initialsOf(name) {
@@ -98,58 +142,138 @@
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
   }
 
+  function layoutFor() {
+    return (window.matchMedia && window.matchMedia(PHONE_MQ).matches) ? SLIM : WIDE;
+  }
+
   /* — the drawing ——————————————————————————————————————————————————— */
 
-  // A handful of board traces. They stay in the left two-thirds and off the
-  // bottom-left corner, which belongs to the avatar (see .fp-header's
-  // --fp-overlap: the 140px circle rides 52px up over the banner).
-  function traces(rnd, color) {
+  // A handful of board traces, laid out in fractions of the shape rather than in
+  // fixed units, so the phone band gets the same drawing at its own density
+  // instead of the wide strip's middle third.
+  function traces(rnd, color, L) {
+    var W = L.W, H = L.H;
     var out = [];
-    for (var i = 0; i < 7; i++) {
-      var y = 24 + Math.floor(rnd() * 8) * 28;
-      var x = Math.floor(rnd() * 260) - 60;
-      var d = "M " + x + " " + y;
+    var jog = H / 10;                                   // vertical step per turn
+    var lines = Math.max(4, Math.round(W / 226));       // 7 wide, 4 slim
+    var dots = Math.max(8, Math.round(W / 113));        // 14 wide, 8 slim
+    for (var i = 0; i < lines; i++) {
+      var y = H * 0.086 + Math.floor(rnd() * 8) * jog;
+      var x = Math.floor(rnd() * W * 0.164) - W * 0.038;
+      var d = "M " + n(x) + " " + n(y);
       var cy = y;
       var steps = 2 + Math.floor(rnd() * 3);
       for (var s = 0; s < steps; s++) {
-        x += 70 + Math.floor(rnd() * 150);
-        d += " H " + x;
-        var ny = Math.min(Math.max(cy + (rnd() < 0.5 ? -28 : 28), 16), H - 16);
-        d += " L " + (x + 26) + " " + ny;
-        x += 26;
+        x += W * 0.044 + rnd() * W * 0.095;
+        d += " H " + n(x);
+        var ny = Math.min(Math.max(cy + (rnd() < 0.5 ? -jog : jog), H * 0.057), H * 0.943);
+        d += " L " + n(x + W * 0.0164) + " " + n(ny);
+        x += W * 0.0164;
         cy = ny;
       }
-      x += 60 + Math.floor(rnd() * 120);
-      d += " H " + x;
+      x += W * 0.038 + rnd() * W * 0.076;
+      d += " H " + n(x);
       out.push('<path d="' + d + '" fill="none" stroke="' + rgba(color, 0.16) +
         '" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>');
-      out.push('<circle cx="' + x + '" cy="' + cy + '" r="3.4" fill="' + rgba(color, 0.34) + '"/>');
+      out.push('<circle cx="' + n(x) + '" cy="' + n(cy) + '" r="' + n(H * 0.012) +
+        '" fill="' + rgba(color, 0.34) + '"/>');
     }
-    for (var j = 0; j < 14; j++) {
-      out.push('<circle cx="' + Math.floor(rnd() * W) + '" cy="' + (10 + Math.floor(rnd() * (H - 20))) +
-        '" r="' + (1.4 + rnd() * 1.2).toFixed(1) + '" fill="' + rgba(color, 0.15 + rnd() * 0.2) + '"/>');
+    for (var j = 0; j < dots; j++) {
+      out.push('<circle cx="' + Math.floor(rnd() * W) + '" cy="' + n(H * 0.036 + rnd() * H * 0.93) +
+        '" r="' + n(H * 0.005 + rnd() * H * 0.0043) + '" fill="' + rgba(color, 0.15 + rnd() * 0.2) + '"/>');
     }
     return out.join("");
+  }
+
+  // The credential frame: a rounded rule just inside the edge, with a bracket
+  // picked out at three of its corners. The bottom-left one is deliberately
+  // absent — that corner is under the avatar on the wide layout, and carries the
+  // monogram on the phone one.
+  function frame(L, c1, c3) {
+    var W = L.W, H = L.H;
+    var k = H / 280;              // every number below is the wide banner's own
+    var fi = 14 * k, o1 = 8 * k, o2 = 16 * k, o3 = 34 * k, br = 8 * k, rx = 16 * k;
+    return '' +
+      '<rect x="' + n(fi) + '" y="' + n(fi) + '" width="' + n(W - fi * 2) + '" height="' + n(H - fi * 2) +
+        '" rx="' + n(rx) + '" fill="none" stroke="' + rgba(c3, 0.28) + '" stroke-width="1"/>' +
+      '<g fill="none" stroke="' + c1 + '" stroke-width="' + n(2 * k) + '" opacity="0.85" stroke-linecap="round">' +
+        '<path d="M' + n(fi + o1) + ' ' + n(fi + o3) + ' V' + n(fi + o2) +
+          ' A' + n(br) + ' ' + n(br) + ' 0 0 1 ' + n(fi + o2) + ' ' + n(fi + o1) + ' H' + n(fi + o3) + '"/>' +
+        '<path d="M' + n(W - fi - o3) + ' ' + n(fi + o1) + ' H' + n(W - fi - o2) +
+          ' A' + n(br) + ' ' + n(br) + ' 0 0 1 ' + n(W - fi - o1) + ' ' + n(fi + o2) + ' V' + n(fi + o3) + '"/>' +
+        '<path d="M' + n(W - fi - o1) + ' ' + n(H - fi - o3) + ' V' + n(H - fi - o2) +
+          ' A' + n(br) + ' ' + n(br) + ' 0 0 1 ' + n(W - fi - o2) + ' ' + n(H - fi - o1) +
+          ' H' + n(W - fi - o3) + '"/>' +
+      '</g>';
   }
 
   // A first guess at the name's size from its length, so the banner paints at
   // roughly the right scale before anything is measured. fitName() corrects it
   // against the real glyphs once the webfont is up.
   function startSize(name) {
-    var n = String(name || "").length;
-    if (n > 24) return 50;
-    if (n > 20) return 56;
-    if (n > 16) return 60;
+    var c = String(name || "").length;
+    if (c > 24) return 50;
+    if (c > 20) return 56;
+    if (c > 16) return 60;
     return 64;
   }
 
-  function svgFor(d) {
-    var seed = hashOf(String(d.key || d.name || ""));
-    var fam = FAMILIES[seed % FAMILIES.length];
+  // The block beside the avatar on a laptop: university line, name, then the
+  // department chip and class year.
+  function wideText(d, L, c1, c3, year) {
+    return '' +
+      '<foreignObject class="fp-dc-fo" x="' + L.textX + '" y="' + L.textY + '" width="' + L.textW +
+        '" height="' + L.textH + '">' +
+        '<div class="fp-dc-text" xmlns="http://www.w3.org/1999/xhtml">' +
+          '<div class="fp-dc-kicker">' + esc(d.university || "") +
+            (d.university && d.faculty ? " &middot; " : "") + esc(d.faculty || "") + '</div>' +
+          '<div class="fp-dc-name" style="font-size:' + startSize(d.name) + 'px">' + esc(d.name || "") + '</div>' +
+          '<div class="fp-dc-meta">' +
+            (d.deptShort ? '<span class="fp-dc-chip" style="color:' + c3 + ';border-color:' + rgba(c1, 0.55) +
+              ';background:' + rgba(c1, 0.12) + '">' + esc(d.deptShort) + '</span>' : "") +
+            (d.deptFull && d.deptFull !== d.deptShort
+              ? '<span class="fp-dc-dept">' + esc(d.deptFull) + '</span>' : "") +
+            (year ? '<span class="fp-dc-dot" style="background:' + rgba(c1, 0.8) + '"></span>' +
+              '<span class="fp-dc-year" style="color:' + c3 + '">' + year + '</span>' : "") +
+          '</div>' +
+        '</div>' +
+      '</foreignObject>';
+  }
+
+  // The same block on a phone: centred in the strip above the avatar, and two
+  // lines rather than three. The university/faculty kicker is the line that
+  // goes — at this width it would paint at about 6px, and it is written out in
+  // full in the About grid a thumb's width below the banner.
+  function slimText(d, L, c1, c3, year) {
+    return '' +
+      '<foreignObject class="fp-dc-fo" x="' + L.textX + '" y="' + L.textY + '" width="' + L.textW +
+        '" height="' + L.textH + '">' +
+        '<div class="fp-dc-band" xmlns="http://www.w3.org/1999/xhtml">' +
+          '<div class="fp-dc-band-name">' + esc(d.name || "") + '</div>' +
+          ((d.deptShort || year)
+            ? '<div class="fp-dc-band-meta">' +
+                (d.deptShort ? '<span class="fp-dc-band-chip" style="color:' + c3 + ';border-color:' + rgba(c1, 0.55) +
+                  ';background:' + rgba(c1, 0.12) + '">' + esc(d.deptShort) + '</span>' : "") +
+                (d.deptShort && year ? '<span class="fp-dc-band-dot" style="background:' + rgba(c1, 0.8) + '"></span>' : "") +
+                (year ? '<span class="fp-dc-band-year" style="color:' + c3 + '">' + year + '</span>' : "") +
+              '</div>'
+            : "") +
+        '</div>' +
+      '</foreignObject>';
+  }
+
+  function svgFor(d, L) {
+    var key = String(d.key || d.name || "");
+    var seed = hashOf(key);
+    var fam = FAMILIES[Object.prototype.hasOwnProperty.call(PINNED_FAMILY, key)
+      ? PINNED_FAMILY[key] % FAMILIES.length
+      : seed % FAMILIES.length];
     var c1 = fam[0], c2 = fam[1], c3 = fam[2];
     var rnd = rngOf(seed);
-    // Namespaced per student: two banners on one page must not share a <defs>.
-    var id = "dc" + seed.toString(36);
+    // Namespaced per student AND per shape: two banners on one page must not
+    // share a <defs>, and neither must the two layouts across a re-render.
+    var id = "dc" + seed.toString(36) + L.id;
+    var W = L.W, H = L.H;
 
     var year = d.year ? "Class of " + esc(d.year) : "";
     var mono = initialsOf(d.name);
@@ -171,59 +295,22 @@
             '<stop offset="0" stop-color="' + c2 + '" stop-opacity="0.20"/>' +
             '<stop offset="1" stop-color="' + c2 + '" stop-opacity="0"/>' +
           '</radialGradient>' +
-          '<pattern id="' + id + 'p" width="36" height="36" patternUnits="userSpaceOnUse">' +
-            '<path d="M 36 0 L 0 0 0 36" fill="none" stroke="' + rgba(c3, 0.05) + '" stroke-width="1"/>' +
+          '<pattern id="' + id + 'p" width="' + n(H * 0.129) + '" height="' + n(H * 0.129) +
+            '" patternUnits="userSpaceOnUse">' +
+            '<path d="M ' + n(H * 0.129) + ' 0 L 0 0 0 ' + n(H * 0.129) + '" fill="none" stroke="' +
+              rgba(c3, 0.05) + '" stroke-width="1"/>' +
           '</pattern>' +
         '</defs>' +
         '<rect width="' + W + '" height="' + H + '" fill="url(#' + id + 'b)"/>' +
         '<rect width="' + W + '" height="' + H + '" fill="url(#' + id + 'h)"/>' +
         '<rect width="' + W + '" height="' + H + '" fill="url(#' + id + 'g)"/>' +
         '<rect width="' + W + '" height="' + H + '" fill="url(#' + id + 'p)"/>' +
-        traces(rnd, c3) +
-        // The credential frame. Its bottom-left bracket is deliberately absent:
-        // that corner is under the avatar on every desktop render.
-        '<rect x="14" y="14" width="' + (W - 28) + '" height="' + (H - 28) + '" rx="16" fill="none" ' +
-          'stroke="' + rgba(c3, 0.28) + '" stroke-width="1"/>' +
-        '<g fill="none" stroke="' + c1 + '" stroke-width="2" opacity="0.85" stroke-linecap="round">' +
-          '<path d="M22 48 V30 A8 8 0 0 1 30 22 H48"/>' +
-          '<path d="M' + (W - 48) + ' 22 H' + (W - 30) + ' A8 8 0 0 1 ' + (W - 22) + ' 30 V48"/>' +
-          '<path d="M' + (W - 22) + ' ' + (H - 48) + ' V' + (H - 30) + ' A8 8 0 0 1 ' + (W - 30) + ' ' +
-            (H - 22) + ' H' + (W - 48) + '"/>' +
-        '</g>' +
-        (mono ? '<text class="fp-dc-mono" x="56" y="140" fill="none" stroke="' + rgba(c3, 0.30) +
-          '" stroke-width="2.5">' + esc(mono) + '</text>' : "") +
-        // Two text blocks, one shown at a time. A phone floors the banner at
-        // 92px and moves the avatar to its CENTRE, straight through the middle
-        // of the wide layout's name — so the narrow one puts a single line
-        // across the top, which is the only band the avatar leaves alone.
-        // Swapped on `display` rather than by moving the box: x/y/width are
-        // CSS geometry properties only in newer engines, and a phone that
-        // ignored them would render the two on top of each other.
-        // Measured, not guessed: on a 390px phone the avatar's top edge lands at
-        // about y=89 of this viewBox, so the whole block has to finish above it.
-        // That is room for the name and nothing else — which is the right cut
-        // anyway, since department and class year are repeated in full type
-        // directly beneath the banner on that layout.
-        '<foreignObject class="fp-dc-fo-slim" x="60" y="6" width="' + (W - 120) + '" height="80">' +
-          '<div class="fp-dc-slim" xmlns="http://www.w3.org/1999/xhtml">' +
-            '<div class="fp-dc-slim-name">' + esc(d.name || "") + '</div>' +
-          '</div>' +
-        '</foreignObject>' +
-        '<foreignObject class="fp-dc-fo-wide" x="' + TEXT_X + '" y="30" width="' + TEXT_W + '" height="' + (H - 60) + '">' +
-          '<div class="fp-dc-text" xmlns="http://www.w3.org/1999/xhtml">' +
-            '<div class="fp-dc-kicker">' + esc(d.university || "") +
-              (d.university && d.faculty ? " &middot; " : "") + esc(d.faculty || "") + '</div>' +
-            '<div class="fp-dc-name" style="font-size:' + startSize(d.name) + 'px">' + esc(d.name || "") + '</div>' +
-            '<div class="fp-dc-meta">' +
-              (d.deptShort ? '<span class="fp-dc-chip" style="color:' + c3 + ';border-color:' + rgba(c1, 0.55) +
-                ';background:' + rgba(c1, 0.12) + '">' + esc(d.deptShort) + '</span>' : "") +
-              (d.deptFull && d.deptFull !== d.deptShort
-                ? '<span class="fp-dc-dept">' + esc(d.deptFull) + '</span>' : "") +
-              (year ? '<span class="fp-dc-dot" style="background:' + rgba(c1, 0.8) + '"></span>' +
-                '<span class="fp-dc-year" style="color:' + c3 + '">' + year + '</span>' : "") +
-            '</div>' +
-          '</div>' +
-        '</foreignObject>' +
+        traces(rnd, c3, L) +
+        frame(L, c1, c3) +
+        (mono ? '<text class="fp-dc-mono" x="' + L.mono.x + '" y="' + L.mono.y +
+          '" style="font-size:' + L.mono.size + 'px" fill="none" stroke="' + rgba(c3, 0.30) +
+          '" stroke-width="' + n(2.5 * (H / 280)) + '">' + esc(mono) + '</text>' : "") +
+        (L === SLIM ? slimText(d, L, c1, c3, year) : wideText(d, L, c1, c3, year)) +
       '</svg>';
   }
 
@@ -234,31 +321,22 @@
      fallback with different metrics); the second re-runs once the real face
      has loaded, always from the guess rather than from the shrunk value, so a
      narrower fallback can't leave the name permanently too small. */
-  function fitName(svg) {
-    // Both layouts, each against its own column. Whichever one the breakpoint
-    // has hidden measures 0 and is simply left at the guess — which is what it
-    // would have been sized to anyway.
-    var targets = [
-      [svg.querySelector(".fp-dc-name"), TEXT_W],
-      [svg.querySelector(".fp-dc-slim-name"), W - 120],
-    ].filter(function (t) { return t[0]; });
-    if (!targets.length) return;
+  function fitName(svg, L) {
+    var el = svg && svg.querySelector(".fp-dc-name, .fp-dc-band-name");
+    if (!el) return;
 
     var pass = function () {
-      targets.forEach(function (t) {
-        var el = t[0], max = t[1];
-        // Detached or replaced by a newer render — nothing to measure against.
-        if (!el.isConnected) return;
-        var size = parseFloat(el.dataset.dcStart || "") ||
-          parseFloat(getComputedStyle(el).fontSize) || 64;
-        el.dataset.dcStart = size;
+      // Detached or replaced by a newer render — nothing to measure against.
+      if (!el.isConnected) return;
+      var size = parseFloat(el.dataset.dcStart || "") ||
+        parseFloat(getComputedStyle(el).fontSize) || 64;
+      el.dataset.dcStart = size;
+      el.style.fontSize = size + "px";
+      var guard = 0;
+      while (el.scrollWidth > L.textW && size > L.minName && guard++ < 40) {
+        size -= 2;
         el.style.fontSize = size + "px";
-        var guard = 0;
-        while (el.scrollWidth > max && size > 26 && guard++ < 40) {
-          size -= 2;
-          el.style.fontSize = size + "px";
-        }
-      });
+      }
     };
 
     pass();
@@ -277,6 +355,7 @@
     if (old) old.remove();
     el.classList.remove("has-default-cover");
     delete el.dataset.dcSig;
+    el._dcData = null;
   };
 
   window.renderDefaultCover = function (el, data) {
@@ -289,22 +368,40 @@
     // with the name still to come, and it fills in as they type.
     if (!el || !data) return false;
 
+    var L = layoutFor();
     // Re-entrancy, not idempotence for its own sake: opening one profile paints
     // it three times in the first second (cached shard, auth, live payload), and
     // rebuilding the banner on each would re-seed the circuit and re-run the fit.
-    var sig = [data.key, data.name, data.deptShort, data.deptFull, data.year].join("␟");
+    // The shape is part of the signature, so crossing the breakpoint redraws.
+    var sig = [L.id, data.key, data.name, data.deptShort, data.deptFull, data.year].join("␟");
+    el._dcData = data;
     if (el.dataset.dcSig === sig && el.querySelector(":scope > .fp-dc")) return true;
 
     var old = el.querySelector(":scope > .fp-dc");
     if (old) old.remove();
     // First child, so anything the editor appends later (the camera button, its
     // file input) still paints over the banner.
-    el.insertAdjacentHTML("afterbegin", svgFor(data));
+    el.insertAdjacentHTML("afterbegin", svgFor(data, L));
     el.dataset.dcSig = sig;
     el.classList.add("has-default-cover");
-    fitName(el.querySelector(":scope > .fp-dc"));
+    fitName(el.querySelector(":scope > .fp-dc"), L);
     return true;
   };
+
+  // Rotating a phone, or dragging a desktop window narrow, crosses the
+  // breakpoint — and the two layouts are different viewBoxes, so the one on
+  // screen cannot simply reflow into the other. Redraw whatever is mounted.
+  if (window.matchMedia) {
+    var mq = window.matchMedia(PHONE_MQ);
+    var onChange = function () {
+      var els = document.querySelectorAll(".has-default-cover");
+      for (var i = 0; i < els.length; i++) {
+        if (els[i]._dcData) window.renderDefaultCover(els[i], els[i]._dcData);
+      }
+    };
+    if (mq.addEventListener) mq.addEventListener("change", onChange);
+    else if (mq.addListener) mq.addListener(onChange);
+  }
 
   // The record shapes differ between the profile page (a shard card) and the
   // edit form (raw field values), but the banner only ever needs these five.

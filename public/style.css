@@ -6533,7 +6533,7 @@ textarea.field-input { resize: vertical; min-height: 90px; font-family: inherit;
 /* ════════════════════════════════════════════
    Department abbreviation (script.js deptAbbrHtml)
    ────────────────────────────────────────────
-   "EECE" wherever a meta line names a department, with the full name on the
+   "ECE" wherever a meta line names a department, with the full name on the
    title tooltip. The browser default for <abbr title> is a dotted underline
    (and small-caps in some engines), which reads as a typo inside a quiet meta
    line — so it inherits the line's own type and only keeps the help cursor as
@@ -6871,9 +6871,15 @@ body.profile-active .container { display: none; }
 }
 
 /* ── The generated default cover (default-cover.js) ──────────────────────────
-   Drawn when the record has no cover of its own. The banner is one inline
-   <svg> on a 1584 x 280 viewBox, so every value below is in those units and
-   scales with the element — the phone breakpoint needs no second set. */
+   Drawn for every profile. The banner is one inline <svg>, so every value below
+   is in ITS user units, not in pixels — and there are two sets of them, because
+   there are two viewBoxes: 1584 x 280 beside a laptop's avatar (.fp-dc-text and
+   friends) and 540 x 180 above a phone's (.fp-dc-band*). The JS renders one or
+   the other, so nothing here is swapped on `display`; each layout's type is
+   sized for the shape it is drawn into.
+
+   The rough conversion, for anyone adjusting these: on a 1132px-wide laptop
+   column one WIDE unit is ~0.71px; on a 390px phone one SLIM unit is ~0.67px. */
 .fp-dc {
     position: absolute;
     inset: 0;
@@ -6881,9 +6887,10 @@ body.profile-active .container { display: none; }
     height: 100%;
     display: block;
 }
+/* Size comes from the element's own style attribute (the two layouts want very
+   different ones); this is just the face. */
 .fp-dc-mono {
     font-family: var(--font-primary);
-    font-size: 158px;
     letter-spacing: 2px;
 }
 /* Inside <foreignObject>: ordinary HTML laid out in the svg's user units. */
@@ -6934,22 +6941,51 @@ body.profile-active .container { display: none; }
     border-radius: 50%;
     flex: 0 0 auto;
 }
-/* The phone layout, off until the 600px block below turns it on. */
-.fp-dc-fo-slim { display: none; }
-.fp-dc-slim {
+/* ── The phone layout (viewBox 540 x 180) ────────────────────────────────────
+   The avatar is centred and rides up through the band, so this block sits in
+   the strip above it: name, then the department chip and class year. The
+   university/faculty kicker the wide layout carries is dropped rather than
+   shrunk — at this width it would paint at about 6px, and the About grid spells
+   it out in full a thumb's width below. */
+.fp-dc-band {
     height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    font-family: var(--font-primary);
+    color: var(--text-primary);
+}
+.fp-dc-band-name {
+    font-size: 40px;             /* ~27px on a 390px phone */
+    line-height: 1.05;
+    /* nowrap earns its keep twice: the banner is a nameplate, and it is what
+       lets fitName() measure the name's real width off scrollWidth. */
+    white-space: nowrap;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
+}
+.fp-dc-band-meta {
+    margin-top: 7px;
     display: flex;
     align-items: center;
     justify-content: center;
-    font-family: var(--font-primary);
-    color: var(--text-primary);
-    text-align: center;
-}
-.fp-dc-slim-name {
-    font-size: 64px;
-    line-height: 1.05;
+    gap: 8px;
+    font-size: 19px;
     white-space: nowrap;
-    text-shadow: 0 2px 26px rgba(0, 0, 0, 0.55);
+}
+.fp-dc-band-chip {
+    font-size: 16px;
+    letter-spacing: 1.4px;
+    padding: 2px 9px 3px;
+    border-radius: 999px;
+    border: 1.2px solid;
+}
+.fp-dc-band-dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    flex: 0 0 auto;
 }
 
 .fp-header {
@@ -7361,19 +7397,19 @@ button.fp-edit {
    font / accessibility text sizes (no fixed heights on text, generous wrap). */
 @media (max-width: 600px) {
     .fp-inner { padding: 0 0.85rem 4rem; }
-    /* A phone is only ~360px of content wide, where the strip's own ratio would
-       be a 64px sliver — too thin to sit an avatar against. So the height is set
-       outright here, the same value with or without a photo.
-       NOT with min-height: an aspect-ratio TRANSFERS a min-height into a
+    /* A phone is only ~360px of content wide, where the laptop strip's 5.66:1
+       would be a 64px sliver — too thin to sit an avatar against. A BAND, then,
+       at 3:1 — about 121px on a 390px phone, roughly the 92px this used to be
+       nailed to, but stated as a ratio so it holds from 320px up.
+       The ratio is not decoration: default-cover.js draws the phone banner on a
+       540 x 180 viewBox, which is this ratio, and the two must agree or the svg
+       letterboxes inside its own box — a dead seam above and below the artwork,
+       which is exactly what used to read as a broken image.
+       NEVER add a min-height here: an aspect-ratio TRANSFERS one into a
        min-width (92 x 5.66 = 520px), which silently made the banner wider than
-       the phone and pushed its right-hand side off the screen. Dropping the
-       ratio and stating the height is what keeps the box inside the viewport. */
-    .fp-cover { aspect-ratio: auto; height: 92px; }
-    /* The avatar moves to the centre here and rides up through the middle of
-       the banner, so the generated cover swaps to its one-line layout across
-       the top — the only band left clear. See default-cover.js. */
-    .fp-dc-fo-wide { display: none; }
-    .fp-dc-fo-slim { display: block; }
+       the phone and pushed its right-hand side off the screen. Cap with
+       max-height if it ever needs a ceiling. */
+    .fp-cover { aspect-ratio: 3 / 1; height: auto; max-height: none; }
     .fp-header {
         flex-direction: column;
         align-items: center;
@@ -7410,17 +7446,54 @@ button.fp-edit {
     /* The header is centre-aligned here, and text-align does not move a flex
        child — the handle button would sit hard left under a centred name. */
     .fp-handle-row { justify-content: center; }
+    /* ── Edit profile, as a pencil on the banner ──────────────────────────
+       It used to be a full pill centred under the name — the widest, loudest
+       thing on the header, sitting between the profile and its own content, and
+       saying at length what a pencil says at a glance. Here it is the mark
+       instead: pinned to the banner's lower-right, which is where a cover's own
+       edit control lives on every site that has one, and the one corner the
+       centred avatar and the banner's text block both leave empty.
+       Positioned against .fp-header (position: relative), whose border box
+       starts exactly --fp-overlap above the banner's bottom edge — so `top: 0`
+       IS "52px up into the cover", at any cover height, with no second number
+       to keep in step. */
     button.fp-edit {
-        margin: 0.35rem auto 0;      /* centered under the name, never floated */
-        align-self: center;
+        position: absolute;
+        /* Against .fp-header's PADDING box, whose edges are the banner's edges —
+           so these are the inset from the banner's own corner. `top` stays small
+           because the box below it is only --fp-overlap tall (52px, 46 on a
+           small phone) and the disc is 36. */
+        top: 2px;
+        right: 10px;
+        z-index: 3;                  /* over the banner, never under the avatar */
+        margin: 0;
+        width: 36px;
+        height: 36px;
+        padding: 0;
+        border-radius: 50%;
+        /* .btn-primary's gradient would be a bright blob on the artwork. A dark
+           translucent disc reads as a control ON the banner instead of a button
+           dropped over it — the same language as the camera button the editor
+           puts on this exact corner. */
+        background: rgba(3, 14, 22, 0.66);
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        color: #fff;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
     }
+    button.fp-edit:active { background: var(--accent, #22d3ee); transform: scale(0.94); }
+    /* The name is on aria-label (index.html), so dropping the text costs the
+       screen reader nothing. */
+    .fp-edit-label { display: none; }
+    button.fp-edit > .ui-icon { margin-inline-end: 0; width: 19px; height: 19px; }
     .fp-grid { grid-template-columns: 1fr 1fr; gap: 0.6rem; }
     .fp-tabs { overflow-x: auto; -webkit-overflow-scrolling: touch; }
 }
 
 /* Extra-small phones (≤360px): tighten so nothing clips at 320px. */
 @media (max-width: 360px) {
-    .fp-cover { height: 84px; }
+    /* No height override — .fp-cover's 3:1 already shrinks the band with the
+       screen (98px at 320px wide). Only the overlap needs easing, because the
+       avatar below shrinks faster than the band does. */
     .fp-header { margin-top: -46px; }
     .fp-avatar { width: 78px; height: 78px; font-size: 1.5rem; border-width: 3px; }
     .fp-grid { grid-template-columns: 1fr; }   /* single column so values never truncate */
@@ -7516,9 +7589,11 @@ button.fp-edit {
 .edit-avatar:hover .edit-avatar-cam { filter: brightness(1.12); }
 
 @media (max-width: 600px) {
-    /* Height stated outright, never min-height — see .fp-cover above: with an
-       aspect-ratio, a min-height becomes a min-width and overflows the phone. */
-    .edit-cover { aspect-ratio: auto; height: 92px; }
+    /* The same 3:1 band .fp-cover takes here, for the same reason: this is a
+       preview of the live banner, and default-cover.js draws the phone one on a
+       540 x 180 viewBox. Never a min-height — with an aspect-ratio that becomes
+       a min-width and overflows the phone. */
+    .edit-cover { aspect-ratio: 3 / 1; height: auto; max-height: none; }
     .edit-avatar { width: 92px; height: 92px; bottom: -48px; }
     .edit-profile-head { margin-bottom: 56px; }
 }
@@ -7845,6 +7920,28 @@ button.fp-edit {
 .fp-proj-edit:hover { background: rgba(34, 211, 238, 0.22); transform: translateY(-1px); }
 /* When the edit button is present, the year shouldn't also push to the far right. */
 .fp-proj-head .fp-proj-edit + * { margin-left: 0; }
+
+/* On a phone the pill is the widest thing on the card's head row — category,
+   year and a labelled button do not fit across 360px without wrapping the row
+   onto two lines. Same answer as the detail overlay's three actions (see
+   .pd-icon-only): the pencil alone, frameless, at the end of the row. */
+@media (max-width: 600px) {
+    .fp-proj-edit {
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        border: none;
+        background: transparent;
+        color: var(--accent-light, #a5f3fc);
+    }
+    .fp-proj-edit:active { background: rgba(34, 211, 238, 0.18); transform: scale(0.92); }
+    .fp-proj-edit-label { display: none; }
+    .fp-proj-edit > .ui-icon { margin-inline-end: 0; width: 18px; height: 18px; }
+}
 /* ════════════════════════════════════════════
    Project documents — book & proposal
    (editor sections, detail rows, card chips,

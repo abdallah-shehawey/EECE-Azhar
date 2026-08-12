@@ -30,7 +30,7 @@ const SCALE = (() => {
 })();
 
 const DEPARTMENTS: Department[] = [
-  { id: "ece", nameEn: "Electronics and Communications Engineering", nameAr: "هندسة الإلكترونيات والاتصالات", short: "EECE", group: "electrical", genders: ["male", "female"], tracks: ["Digital IC Design", "Embedded Systems", "AI"], active: true, order: 10 },
+  { id: "ece", nameEn: "Electronics and Communications Engineering", nameAr: "هندسة الإلكترونيات والاتصالات", short: "ECE", group: "electrical", genders: ["male", "female"], tracks: ["Digital IC Design", "Embedded Systems", "AI"], active: true, order: 10 },
   { id: "epm", nameEn: "Electrical Power and Machines Engineering", nameAr: "هندسة القوى والآلات الكهربية", short: "EPM", group: "electrical", genders: ["male", "female"], tracks: [], active: true, order: 20 },
   { id: "cse", nameEn: "Systems and Computers Engineering", nameAr: "هندسة النظم والحاسبات", short: "CSE", genders: ["male", "female"], tracks: ["Software", "AI"], active: true, order: 30 },
   { id: "mech", nameEn: "Mechanical Engineering", nameAr: "الهندسة الميكانيكية", short: "ME", genders: ["male"], tracks: [], active: true, order: 70 },

@@ -36,7 +36,10 @@ const baseUrl = dbUrl.endsWith("/") ? dbUrl : `${dbUrl}/`;
 
 // ---- Seed table (Faculty-scope-spec.md §3.3) --------------------------------
 const SEED = [
-  { id: "ece", nameEn: "Electronics and Communications Engineering", nameAr: "هندسة الإلكترونيات والاتصالات", short: "EECE", group: "electrical", genders: ["male", "female"], order: 10 },
+  // "ECE", not "EECE": the extra E belongs to a different name (Electrical,
+  // Electronics and Communications). Corrected in production on 2026-08-12 by
+  // scripts/rename-dept-short-ece-2026-08-12.ts.
+  { id: "ece", nameEn: "Electronics and Communications Engineering", nameAr: "هندسة الإلكترونيات والاتصالات", short: "ECE", group: "electrical", genders: ["male", "female"], order: 10 },
   { id: "epm", nameEn: "Electrical Power and Machines Engineering", nameAr: "هندسة القوى والآلات الكهربية", short: "EPM", group: "electrical", genders: ["male", "female"], order: 20 },
   { id: "cse", nameEn: "Systems and Computers Engineering", nameAr: "هندسة النظم والحاسبات", short: "CSE", genders: ["male", "female"], order: 30 },
   { id: "civil", nameEn: "Civil Engineering", nameAr: "الهندسة المدنية", short: "CE", genders: ["male", "female"], order: 40 },

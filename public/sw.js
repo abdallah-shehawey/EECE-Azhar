@@ -78,7 +78,14 @@
 // the profile is open. And a cached v16 script.js beside a fresh index.html
 // looks for #coverInput, which no longer exists. The new file is precached
 // below so the offline shell can draw a banner at all.
-const CACHE_VERSION = "eece-v17";
+// v18: the phone profile banner is a DIFFERENT DRAWING now, not the laptop one
+// scaled down — default-cover.js renders a 540 x 180 viewBox below 600px, and
+// style.css both sizes that layout's type (.fp-dc-band*) and gives .fp-cover the
+// 3:1 box it has to be drawn into. The two files must move together: a cached
+// v17 style.css beside a fresh default-cover.js pins the band back to 92px and
+// leaves the new text block unstyled, which is a worse banner than either
+// version on its own.
+const CACHE_VERSION = "eece-v18";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
