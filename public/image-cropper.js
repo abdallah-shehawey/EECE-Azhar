@@ -1,13 +1,11 @@
 /* ============================================================================
  * Image cropper — choose which part of a picked photo actually gets uploaded.
  *
- * Why this exists: the cover banner and the avatar are displayed at a FIXED
- * shape (a 4:1 LinkedIn-style banner, a 1:1 circle). Until now whatever the
- * camera or the designer produced was uploaded untouched and CSS
+ * Why this exists: the avatar is displayed at a FIXED shape (a 1:1 circle).
+ * Until now whatever the camera produced was uploaded untouched and CSS
  * `background-size: cover` silently decided what survived — a centre crop that
- * beheads people and slices the top line off a designed banner. The crop now
- * happens here, in front of the user, and the uploaded file IS the crop: what
- * the frame shows is what the profile shows.
+ * beheads people. The crop now happens here, in front of the user, and the
+ * uploaded file IS the crop: what the frame shows is what the profile shows.
  *
  * Loaded as a CLASSIC script on purpose. script.js is classic and portal.js is
  * an ES module, and both flows pick images; a window global is the one thing
@@ -15,7 +13,7 @@
  *
  * Public API
  *   window.cropImageForUpload(file, kind)  -> Promise<File|null>
- *       kind is "cover" or "avatar". Resolves null ONLY when the user cancels
+ *       kind is "avatar" (the only preset). Resolves null ONLY when the user cancels
  *       (callers must then keep the previous image). If anything goes wrong
  *       internally it resolves the ORIGINAL file rather than blocking an
  *       upload — a missing crop UI is a worse outcome than an uncropped photo.
@@ -29,21 +27,14 @@
   var MAX_ZOOM = 5;
 
   // Output sizes match what the upload pipeline compresses to anyway
-  // (portal.js compressImage: 1600px for a cover, 800px for an avatar), so the
-  // crop never becomes the step that loses resolution.
+  // (portal.js compressImage: 800px for an avatar), so the crop never becomes
+  // the step that loses resolution.
+  //
+  // One preset, where there used to be two: the cover banner was the other, and
+  // it is no longer uploaded at all — it is generated from the record
+  // (public/default-cover.js). A preset for a picker that cannot be opened is a
+  // shape nobody would notice going wrong.
   var PRESETS = {
-    cover: {
-      // The shape .fp-cover renders — LinkedIn's DISPLAYED banner (a shallow
-      // ~1128 x 200 strip), not the 4:1 its upload page asks for. Framing at the
-      // displayed shape is the whole point: whatever is inside this frame is
-      // what the profile shows, with no second crop on the way there.
-      aspect: 1584 / 280,
-      outWidth: 1584,
-      round: false,
-      title: "Position your cover photo",
-      recommended: "1584 × 280",
-      frameMaxWidth: "",
-    },
     avatar: {
       aspect: 1,
       outWidth: 800,
@@ -435,7 +426,7 @@
 
   function openImageCropper(file, options) {
     options = options || {};
-    var preset = PRESETS[options.kind] || PRESETS.cover;
+    var preset = PRESETS[options.kind] || PRESETS.avatar;
     var cfg = Object.assign({}, preset, options);
     return loadImage(file).then(function (img) { return runModal(file, img, cfg); });
   }

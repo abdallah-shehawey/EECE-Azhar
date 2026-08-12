@@ -15,7 +15,12 @@
 
 import crypto from "node:crypto";
 
-export type PhotoKind = "photo" | "cover";
+// Covers are generated from the record, never uploaded (public/default-cover.js),
+// so a profile photo is the only image a student can put in the bucket. Narrowed
+// from "photo" | "cover" when cover uploads were removed: the route derived the
+// key's prefix from this, so leaving "cover" in would have kept a writable
+// object shape that nothing can ever reference.
+export type PhotoKind = "photo";
 
 /** Every key this route writes lives under one prefix, partitioned by uid. */
 export const OWNED_PREFIX = "u/";

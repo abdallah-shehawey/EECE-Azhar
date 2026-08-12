@@ -1549,7 +1549,7 @@ function hydrateProfileForm() {
     if ($("inputFacebook")) $("inputFacebook").value = tsoc.facebook || "";
     prefillTracks(t.tracks || t.track || []);
     if (typeof window._setSelectedSkills === "function") window._setSelectedSkills(t.skills || []);
-    if (typeof window._setEditHeader === "function") window._setEditHeader(t.photo ? (String(t.photo).startsWith("http") ? t.photo : `${R2_BASE}/${t.photo}`) : "", t.cover ? (String(t.cover).startsWith("http") ? t.cover : `${R2_BASE}/${t.cover}`) : "");
+    if (typeof window._setEditHeader === "function") window._setEditHeader(t.photo ? (String(t.photo).startsWith("http") ? t.photo : `${R2_BASE}/${t.photo}`) : "");
     if (titleEl) titleEl.textContent = `Edit: ${t.name || "student"}`;
     if (subEl) subEl.textContent = "Admin: editing this student — changes go live immediately.";
     if (btnLabel) btnLabel.innerHTML = `${ico("save")} Save (live)`;
@@ -1604,13 +1604,11 @@ function hydrateProfileForm() {
     if (typeof window._setSelectedSkills === "function") window._setSelectedSkills(myProfile.skills || []);
     // Existing photo preview
     if (myProfile.photo) showExistingPhoto(myProfile.photo);
-    // Carry the existing cover path so an edit that doesn't change the cover
-    // keeps it; paint the profile-style header (avatar + cover) for editing.
-    formState.coverFile = null;
-    formState.coverPath = myProfile.cover || "";
+    // Paint the profile-style header for editing. Only the avatar comes from
+    // the record — the banner beside it is generated from the form.
     if (typeof window._setEditHeader === "function") {
       const toUrl = (p) => p ? (String(p).startsWith("http") ? p : `${R2_BASE}/${p}`) : "";
-      window._setEditHeader(toUrl(myProfile.photo), toUrl(myProfile.cover));
+      window._setEditHeader(toUrl(myProfile.photo));
     }
 
     const live = myProfile.status === "live";
@@ -1635,8 +1633,6 @@ function hydrateProfileForm() {
     applyApprovalCopy(!!window.__autoApprove);
     if (btnLabel) btnLabel.innerHTML = `${ico("plus")} Create profile`;
     if (badge) badge.style.display = "none";
-    formState.coverFile = null;
-    formState.coverPath = "";
     if (typeof window._resetEditHeader === "function") window._resetEditHeader();
   }
 
@@ -1942,8 +1938,6 @@ let formState = {
   submissionType: "student",
   photoFile: null,
   photoPath: "",
-  coverFile: null,      // pending cover-photo upload (edit-page header)
-  coverPath: "",        // R2 path of the current/new cover photo
   // No colour is stamped on a profile any more. This used to be a hardcoded
   // gradient that every save wrote to students/{id}.color — and since no
   // colour picker was ever built, nothing could change it, so every account
@@ -2001,7 +1995,6 @@ function initSubmissionForm() {
   const editAvatar = $("editAvatar");
   const editAvatarInitials = $("editAvatarInitials");
   const editCover = $("editCover");
-  const coverInput = $("coverInput");
   const btnGenerate = $("btnGenerate");
   const uploadProgress = $("uploadProgress");
   const progressBar = $("progressBar");
@@ -2150,56 +2143,26 @@ function initSubmissionForm() {
     setEditAvatarImage("");
   }
 
-  /* — Cover photo (edit-page header banner) — */
-  function setEditCoverImage(src) {
-    if (!editCover) return;
-    if (src) {
-      editCover.style.backgroundImage = `url("${src}")`;
-      editCover.classList.add("has-cover");
-      if (typeof window.clearDefaultCover === "function") window.clearDefaultCover(editCover);
-    } else {
-      editCover.style.backgroundImage = "";
-      editCover.classList.remove("has-cover");
-      paintEditDefaultCover();
-    }
-  }
-
-  // With no cover picked, the edit header shows the banner the profile will
-  // actually wear — built from what is typed into the form right now, not from
-  // the saved record, so someone creating their first profile watches it fill
-  // in. Falls back to the plain gradient until there is a name to put on it.
+  /* — Cover banner (edit-page header) —
+     Generated, never uploaded. The banner is the same one the live profile
+     wears, built from the fields being typed right here, so the header is a
+     preview rather than a second thing to fill in. */
   function paintEditDefaultCover() {
     if (!editCover || typeof window.renderDefaultCover !== "function") return;
-    if (formState.coverFile || formState.coverPath) return;
     const otherYear = $("inputClassYearOther");
     const yearSel = $("inputClassYear");
     const year = yearSel && yearSel.value === "__other"
       ? (otherYear ? otherYear.value.trim() : "")
       : (yearSel ? yearSel.value : "");
-    const painted = window.renderDefaultCover(editCover, window.defaultCoverData({
+    // Painted even when the form is still blank — the banner is what this
+    // person's profile will wear, so it is there from the first frame of the
+    // create form and fills in as the name, department and year are typed.
+    window.renderDefaultCover(editCover, window.defaultCoverData({
       username: myProfile ? (myProfile.username || myProfile.slug) : "",
       name: $("inputName") ? $("inputName").value.trim() : "",
       department: $("inputDepartment") ? $("inputDepartment").value : "",
       classYear: year,
     }));
-    if (!painted && typeof window.clearDefaultCover === "function") window.clearDefaultCover(editCover);
-  }
-  async function applyCover(rawFile) {
-    if (!rawFile || !rawFile.type.startsWith("image/")) return;
-    if (rawFile.size > 5 * 1024 * 1024) {
-      showValidation(["Cover photo must be under 5 MB."]);
-      return;
-    }
-    // Same LinkedIn 4:1 frame the banner is rendered at, so the part the user
-    // frames here is the part the profile shows. Cancelling keeps the old one.
-    const file = typeof window.cropImageForUpload === "function"
-      ? await window.cropImageForUpload(rawFile, "cover")
-      : rawFile;
-    if (!file) return;
-    formState.coverFile = file;
-    const reader = new FileReader();
-    reader.onload = (e) => setEditCoverImage(e.target.result);
-    reader.readAsDataURL(file);
   }
 
   dropZone.addEventListener("click", () => photoInput.click());
@@ -2230,16 +2193,9 @@ function initSubmissionForm() {
     removePhoto();
   });
 
-  // Profile-style header: clicking the avatar uploads a photo, clicking the
-  // cover uploads a cover banner. Both feed the existing upload pipeline.
+  // Profile-style header: only the avatar is a picker. The banner beside it is
+  // generated from the form and carries no upload of its own.
   if (editAvatar) editAvatar.addEventListener("click", () => photoInput.click());
-  if (editCover) editCover.addEventListener("click", () => coverInput && coverInput.click());
-  if (coverInput) coverInput.addEventListener("change", async () => {
-    if (!coverInput.files.length) return;
-    const file = coverInput.files[0];
-    coverInput.value = "";   // same reason as photoInput above
-    await applyCover(file);
-  });
   // Keep avatar initials current as the name is typed (before a photo is set).
   if ($("inputName")) $("inputName").addEventListener("input", () => {
     if (editAvatar && !editAvatar.classList.contains("has-photo")) setEditAvatarImage("");
@@ -2253,12 +2209,15 @@ function initSubmissionForm() {
   });
 
   // Expose so hydrateProfileForm() (outside this closure) can paint the header
-  // for the existing profile when the edit form opens.
-  window._setEditHeader = (photoUrl, coverUrl) => {
+  // for the existing profile when the edit form opens. The banner takes no
+  // argument — it is generated from the form, whoever the form is about.
+  window._setEditHeader = (photoUrl) => {
     setEditAvatarImage(photoUrl || "");
-    setEditCoverImage(coverUrl || "");
+    paintEditDefaultCover();
   };
-  window._resetEditHeader = () => { setEditAvatarImage(""); setEditCoverImage(""); };
+  window._resetEditHeader = () => { setEditAvatarImage(""); paintEditDefaultCover(); };
+  // Also paint it for the form's own first open, before either of those runs.
+  paintEditDefaultCover();
 
   /* — Track multi-select (dropdown + chips + custom tracks) — */
   // Built-in tracks always offered. Custom tracks discovered from existing
@@ -2765,7 +2724,6 @@ function initSubmissionForm() {
           department: data.department,
           tracks: data.tracks || [],
           photo: data.photo || "",
-          cover: data.cover || "",
           skills: data.skills || [],
           social: {
             linkedin: data.linkedin || "",
@@ -2813,7 +2771,6 @@ function initSubmissionForm() {
         skills: data.skills || [],
         social: base.social,
         photo: data.photo || "",
-        cover: data.cover || "",
         color: data.color || "",
       }),
     });
@@ -2909,9 +2866,11 @@ function initSubmissionForm() {
         ? cleanText(f.email != null ? f.email : (base.email || "")).toLowerCase()
         : (base.email || currentUser.email || ""),
       gender: f.gender || base.gender || "",
-      // Keep existing photo/cover unless the inline editor provided new paths.
+      // Keep the existing photo unless the inline editor provided a new path.
       photo: f.photo != null ? f.photo : (base.photo || ""),
-      cover: f.cover != null ? f.cover : (base.cover || ""),
+      // The banner is generated from the record (default-cover.js), so a save
+      // never carries one — and clears whatever an old record still holds.
+      cover: "",
       color: base.color || "",
       tracks: canonTracks(f.tracks),
       skills: Array.isArray(f.skills) ? f.skills : (base.skills || []),
@@ -2992,19 +2951,13 @@ function initSubmissionForm() {
       const existing = adminEditTarget || myProfile;
       // Keep the existing photo if the user didn't pick a new one (edit mode).
       // A NEW upload has no path yet: /api/upload derives the key from the
-      // signed-in uid and returns it, so photoPath/coverPath are filled in
-      // from the upload response further down rather than guessed here. Only
-      // the "what am I replacing" bookkeeping can be settled at this point.
+      // signed-in uid and returns it, so photoPath is filled in from the
+      // upload response further down rather than guessed here. Only the
+      // "what am I replacing" bookkeeping can be settled at this point.
       if (formState.photoFile) {
         formState._replacedPhoto = (existing && existing.photo && !String(existing.photo).startsWith("http")) ? existing.photo : "";
       } else if (existing && existing.photo) {
         formState.photoPath = existing.photo;
-      }
-      // Cover photo: same deal — the key arrives with the upload response.
-      if (formState.coverFile) {
-        formState._replacedCover = (existing && existing.cover && !String(existing.cover).startsWith("http")) ? existing.cover : "";
-      } else if (existing && existing.cover) {
-        formState.coverPath = formState.coverPath || existing.cover;
       }
       data = {
         type: "student",
@@ -3016,7 +2969,11 @@ function initSubmissionForm() {
         email: ($("inputEmail") && (adminAddMode || adminEditTarget)) ? $("inputEmail").value.trim().toLowerCase() : (existing && existing.email) || "",
         gender: $("inputGender").value,
         photo: formState.photoPath,
-        cover: formState.coverPath || "",
+        // Always empty: the banner is generated from this record, never
+        // uploaded (default-cover.js). Written rather than omitted so a save
+        // also CLEARS whatever a record kept from before covers were dropped —
+        // the orphaned object is then swept by scripts/gc-assets.ts.
+        cover: "",
         // Canonicalise tracks against the known pool so case/space variants merge.
         tracks: canonTracks(getSelectedTracks()),
         skills: getSelectedSkills(),
@@ -3079,7 +3036,7 @@ function initSubmissionForm() {
     btnGenerate.querySelector(".btn-label").textContent = "⏳ Working…";
 
     try {
-      // A — Upload image(s) (students only): profile photo + optional cover.
+      // A — Upload the profile photo (students only; the only image there is).
       // The server names the object, so the key it returns is what the record
       // has to carry — `data` was assembled before the upload ran, so both it
       // and formState are updated here.
@@ -3089,13 +3046,6 @@ function initSubmissionForm() {
         btnGenerate.querySelector(".btn-label").textContent = "⏳ Uploading…";
         formState.photoPath = await uploadPhoto(compressed, "photo");
         data.photo = formState.photoPath;
-      }
-      if (formState.submissionType === "student" && formState.coverFile) {
-        btnGenerate.querySelector(".btn-label").textContent = "⏳ Uploading cover…";
-        // Covers are wide banners — keep more width than the square avatar.
-        const compressedCover = await compressImage(formState.coverFile, 1600, 0.82);
-        formState.coverPath = await uploadPhoto(compressedCover, "cover");
-        data.cover = formState.coverPath;
       }
       markStep($("step-photo"), stepPhotoStatus, true);
 
@@ -3119,11 +3069,7 @@ function initSubmissionForm() {
       if (formState._replacedPhoto && formState._replacedPhoto !== formState.photoPath) {
         deleteProfileImage(formState._replacedPhoto);
       }
-      if (formState._replacedCover && formState._replacedCover !== formState.coverPath) {
-        deleteProfileImage(formState._replacedCover);
-      }
       formState._replacedPhoto = "";
-      formState._replacedCover = "";
 
       // Success copy depends on whether it went live or to the queue.
       const fsTitle = firebaseSuccess.querySelector(".fs-title");
@@ -3175,9 +3121,6 @@ function initSubmissionForm() {
         // so the user sees their saved changes without us force-jumping anywhere.
         myProfile = { ...(myProfile || {}), ...buildProfileObject(data), status: savedLive ? "live" : "pending" };
         editMode = false;
-        // Cover is now persisted on the profile — clear the pending upload so a
-        // later edit doesn't needlessly re-upload it.
-        formState.coverFile = null;
         hydrateProfileForm();
         // Refresh the live site so an edit shows immediately.
         if (savedLive && typeof window.fetchFirebaseData === "function") window.fetchFirebaseData();
@@ -3260,15 +3203,13 @@ function fileToBase64(file) {
  * Exposed on window so the SPA editor can reuse the exact same pipeline as the
  * legacy form (one place for compression sizes + the /api/upload contract).
  */
-async function uploadProfileImage(file, { cover = false } = {}) {
-  const compressed = cover
-    ? await compressImage(file, 1600, 0.82)   // wide banner
-    : await compressImage(file, 800, 0.8);    // square-ish avatar
+async function uploadProfileImage(file) {
+  const compressed = await compressImage(file, 800, 0.8);   // square-ish avatar
   const fileBase64 = await fileToBase64(compressed);
   const res = await fetch("/api/upload", {
     method: "POST",
     headers: await apiAuthHeaders(),
-    body: JSON.stringify({ fileBase64, kind: cover ? "cover" : "photo" }),
+    body: JSON.stringify({ fileBase64, kind: "photo" }),
   });
   let json; try { json = await res.json(); } catch { throw new Error(`Upload server error (${res.status}).`); }
   if (!res.ok || !json.success) throw new Error(json?.error || `Upload error ${res.status}`);
@@ -3518,7 +3459,10 @@ function viewPendingProfile(id) {
     name: d.name || "",
     gender: d.gender || "",
     photo: d.photo || "",
-    cover: d.cover || "",
+    // Not from the payload: a submission queued before covers were removed can
+    // still carry one, and the preview has to show what approving it produces —
+    // the generated banner (default-cover.js), which is what "" selects.
+    cover: "",
     color: d.color || "",
     tracks,
     skills: d.skills || [],

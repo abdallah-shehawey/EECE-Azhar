@@ -118,7 +118,9 @@ export async function POST(request: Request) {
     skills?: unknown;
     social?: unknown;
     photo?: string;
-    cover?: string;
+    // No `cover`. A stale cached client can still send one — it is read
+    // nowhere and the field is written as "" below, so the request simply
+    // clears it like every other save does.
     color?: string;
   };
 
@@ -198,7 +200,12 @@ export async function POST(request: Request) {
       skills,
       social,
       photo: keepImage(body.photo, existing.photo),
-      cover: keepImage(body.cover, existing.cover),
+      // Always cleared, never carried: the banner is generated from the record
+      // (public/default-cover.js) and nothing can upload one any more. Written
+      // rather than left alone so an edit also drops whatever a record kept
+      // from before covers were removed — the R2 object then becomes a
+      // sweepable orphan (scripts/gc-assets.ts).
+      cover: "",
       color: cleanText(body.color, MAX_ITEM) || existing.color || "",
       updatedAt: now,
     };
@@ -262,7 +269,8 @@ export async function POST(request: Request) {
   }
 
   const photo = keepImage(body.photo, "");
-  const cover = keepImage(body.cover, "");
+  // See the edit branch above — a new card never carries one either.
+  const cover = "";
   const color = cleanText(body.color, MAX_ITEM);
   const settings = await getSiteSettings();
 

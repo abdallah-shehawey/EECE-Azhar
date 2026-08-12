@@ -69,7 +69,12 @@ service cloud.firestore {
       allow update: if isAdmin() || (
         signedIn() &&
         resource.data.ownerUid == request.auth.uid &&
-        onlyChanges(['name', 'photo', 'cover', 'color', 'skills', 'social', 'tracks', 'updatedAt'])
+        // No 'cover': the profile banner is generated from the record itself
+        // (public/default-cover.js), so there is no cover to upload and no
+        // client that has a reason to write one. Left in this list it would be
+        // the one door still open — every server route now writes "" — since a
+        // hand-built client can call Firestore directly.
+        onlyChanges(['name', 'photo', 'color', 'skills', 'social', 'tracks', 'updatedAt'])
       );
 
       // Self-claim: a signed-in user may set ownerUid on an UNCLAIMED record

@@ -339,6 +339,25 @@ describe("students — self-claim", () => {
       updateDoc(doc(tasneem.firestore(), "students/s1"), { department: "cse" })
     );
   });
+
+  it("the owner cannot set a cover — the banner is generated, not uploaded", async () => {
+    // Covers were removed on 2026-08-12 (public/default-cover.js draws every
+    // profile's banner from the record). The picker is gone and all three write
+    // routes force "", so this rule is the last door: Firestore is reachable
+    // directly from any signed-in client, and `cover` used to be on the owner's
+    // allowlist. The photo beside it still passes, so this pins the removal of
+    // one field rather than the allowlist going missing.
+    await seed(async (db) => {
+      await setDoc(doc(db, "students/s2"), { ...unclaimed, claimed: true, ownerUid: "tasneem-uid" });
+    });
+    const tasneem = testEnv.authenticatedContext("tasneem-uid");
+    await assertFails(
+      updateDoc(doc(tasneem.firestore(), "students/s2"), { cover: "u/tasneem-uid/cover-1.webp" })
+    );
+    await assertSucceeds(
+      updateDoc(doc(tasneem.firestore(), "students/s2"), { photo: "u/tasneem-uid/photo-1.webp" })
+    );
+  });
 });
 
 describe("pending", () => {

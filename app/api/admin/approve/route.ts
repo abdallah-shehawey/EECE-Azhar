@@ -44,12 +44,11 @@ export async function POST(request: Request) {
     tracks?: string[];
     skills?: string[];
     social?: Student["social"];
-    // Set when the submitter uploaded a photo/cover through the simple
-    // flat-key /api/upload route (the old vanilla-JS frontend's submission
-    // form) rather than the presigned staging pipeline below — already a
-    // valid bucket-relative key, used as-is if no staged photo exists.
+    // Set when the submitter uploaded a photo through the simple flat-key
+    // /api/upload route (the old vanilla-JS frontend's submission form) rather
+    // than the presigned staging pipeline below — already a valid
+    // bucket-relative key, used as-is if no staged photo exists.
     photo?: string;
-    cover?: string;
   };
 
   // The (gender, department) pair has to be one the faculty actually offers, or
@@ -119,7 +118,10 @@ export async function POST(request: Request) {
     sortOrder: now,
     slug,
     photo: photoKey ?? payload.photo,
-    cover: payload.cover,
+    // Never from the payload: covers are generated, not uploaded
+    // (public/default-cover.js). A submission queued before they were removed
+    // can still carry one, and approving it must not bring it back.
+    cover: "",
     skills: payload.skills ?? [],
     social: payload.social ?? {},
     email: normalizeEmail(pending.submittedByEmail),

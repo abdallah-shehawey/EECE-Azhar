@@ -516,6 +516,7 @@ html.route-projects #mode-projects { display: block; }
 .mode-view-next { animation-name: modeInNext; }
 .mode-view-prev { animation-name: modeInPrev; }
 
+
 @keyframes modeIn {
     from { opacity: 0; transform: translate3d(0, 14px, 0); }
     55%  { opacity: 1; }
@@ -6731,33 +6732,21 @@ body.profile-active .container { display: none; }
     position: relative;
     overflow: hidden;
 }
-/* The highlight existed to keep the flat gradient from reading as a dead
-   rectangle. The gradient is gone, and lighting a skeleton's corner only makes
-   it look like a picture that failed — so the sheen is now the cover PHOTO's
-   scrim and nothing else (see .has-cover::after). */
-.fp-cover::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-}
 /* The ground under the generated banner (default-cover.js). It shows only where
    the svg letterboxes — the phone breakpoint floors the band taller than the
    banner's own shape — so it is the banner's darkest stop, and the seam reads
-   as part of the artwork. Stated HERE, above the loading rule, on purpose:
-   the two carry equal weight, and a banner that is still decoding must win. */
+   as part of the artwork rather than as a gap. */
 .fp-cover.has-default-cover,
 .edit-cover.has-default-cover {
     background: #04121e;
 }
 
 /* The shimmer that makes the skeleton read as "loading" rather than as an empty
-   box. Stated as "nothing has resolved yet" instead of as the old .is-loading,
-   because there are TWO waits and only the second used to be dressed: the
-   profile header sits on this banner from the moment it opens until the shard
-   answers (which is the longer of the two), and only then does a cover photo
-   start decoding. Either of the two outcomes — a photo, or the generated
-   banner — stops it, so no JS has to remember to turn it off. */
-.fp-cover:not(.has-cover):not(.has-default-cover)::before {
+   box. Selected by "the banner has not been drawn yet" rather than by a class
+   the JS sets: the header sits here from the moment the profile opens until the
+   record arrives, and drawing the banner is the one thing that ends that wait —
+   so there is no loading flag to set, and none to forget to clear. */
+.fp-cover:not(.has-default-cover)::before {
     content: '';
     position: absolute;
     inset: 0;
@@ -6768,20 +6757,123 @@ body.profile-active .container { display: none; }
 }
 @keyframes fpCoverShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .fp-cover::before { animation: none; } }
-/* When a real cover photo is set, swap the highlight for a bottom scrim so the
-   avatar/name stay legible against any image. */
-.fp-cover.has-cover::after {
-    background: linear-gradient(180deg, rgba(0, 0, 0, 0.05) 0%, rgba(0, 0, 0, 0.35) 100%);
+
+/* ── The profile's own loading state (script.js showProfileLoading) ──────────
+   A deep link, a shared link or a refresh on /profile/<id> arrives before any
+   data does, and the page used to answer it with the YEARBOOK — skeleton grid,
+   then 31 cards, then finally a jump to the profile once the payload resolved
+   the id. This is the profile holding its own screen for that window instead.
+
+   Built out of the REAL elements rather than a parallel skeleton tree: the
+   avatar is already 140px, the tabs 42px, the info tiles their real size, so
+   the layout under the placeholders is the layout the record lands into and
+   nothing moves at the reveal. Only the values are unknown, so only the values
+   are bars — the labels ("University", "Department") are static text that never
+   needed loading, and showing them is what makes this read as this page rather
+   than as a grey rectangle. The cover needs no rule at all: it shimmers until
+   something draws a banner on it, which is exactly this wait.
+
+   Every bar is a pseudo-element inside an element that keeps its own min-height,
+   so the box the text will occupy is reserved by the box itself. */
+#fullProfile.is-loading .fp-name,
+#fullProfile.is-loading .fp-handle-row,
+#fullProfile.is-loading .fp-sub,
+#fullProfile.is-loading .fp-info-val {
+    /* Measured on a live profile at 1280px: 36 / 21 / 18 / 19px. */
+    min-height: 36px;
+}
+#fullProfile.is-loading .fp-handle-row { min-height: 21px; display: block; }
+#fullProfile.is-loading .fp-sub { min-height: 18px; }
+#fullProfile.is-loading .fp-info-val { min-height: 19px; }
+#fullProfile.is-loading .fp-name::after,
+#fullProfile.is-loading .fp-handle-row::after,
+#fullProfile.is-loading .fp-sub::after,
+#fullProfile.is-loading .fp-info-val::after {
+    content: '';
+    display: block;
+    border-radius: 5px;
+    /* The same two greys the card skeletons use — a primary line and a quieter
+       secondary one — so a profile and a grid are visibly the same page
+       loading, not two different loading screens. */
+    background: rgba(255, 255, 255, 0.05);
+}
+/* The bars' widths are stated in px, never in %: .fp-headtext is `flex: 0 1
+   auto` on a phone and collapses to ZERO width with no text in it, so every
+   percentage resolved to 0 and the header rendered as reserved empty space.
+   The container gets a width here for the same reason — a bar wider than its
+   0px parent would hang off the centre line the phone layout puts it on. */
+#fullProfile.is-loading .fp-headtext { min-width: 280px; max-width: 100%; }
+#fullProfile.is-loading .fp-name::after { width: 280px; max-width: 100%; height: 24px; margin-top: 6px; }
+#fullProfile.is-loading .fp-handle-row::after { width: 122px; height: 13px; margin-top: 4px; background: rgba(255, 255, 255, 0.03); }
+#fullProfile.is-loading .fp-sub::after { width: 210px; max-width: 100%; height: 13px; margin-top: 3px; background: rgba(255, 255, 255, 0.03); }
+#fullProfile.is-loading .fp-info-val::after { width: 68%; height: 13px; margin-top: 3px; }
+/* The avatar is a filled circle already — drop the gradient (which reads as a
+   real, if colourless, photo) for the placeholder grey. */
+#fullProfile.is-loading .fp-avatar {
+    background: rgba(255, 255, 255, 0.05);
+    box-shadow: none;
+}
+/* Owner-only controls can't be decided before the record is here, and a button
+   that appears a second late is worse than one that was never promised. */
+#fullProfile.is-loading .fp-edit,
+#fullProfile.is-loading .fp-handle-icon { display: none; }
+/* One band of light, over the panel — the same sweep, at the same speed, as the
+   one crossing each card of a loading grid. The cover has its own above; two
+   surfaces is the whole page. */
+#fullProfile.is-loading #fpAbout {
+    position: relative;
+    overflow: hidden;
+}
+#fullProfile.is-loading #fpAbout::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(
+        100deg,
+        transparent 20%,
+        rgba(255, 255, 255, 0.07) 42%,
+        rgba(34, 211, 238, 0.07) 52%,
+        transparent 78%
+    );
+    transform: translate3d(-100%, 0, 0);
+    animation: skeletonSweep 1.7s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+    #fullProfile.is-loading #fpAbout::after { animation: none; opacity: 0; }
+}
+/* The placeholder chips that ship inside #fpTracks / #fpSkills / #fpSocial
+   (index.html). They borrow .chip / .social-btn for their shape and give back
+   the accent — a coloured pill reads as a real, readable value that happens to
+   have lost its text. Height comes from the borrowed padding + line box, so
+   only the width is stated, inline, per chip. */
+.chip-sk,
+.social-sk {
+    background: rgba(255, 255, 255, 0.05);
+    border-color: rgba(255, 255, 255, 0.06);
+    color: transparent;
+    pointer-events: none;
+}
+.chip-sk::before { content: '\200b'; }   /* zero-width space: hold the line box */
+
+/* Phone geometry, measured the same way: name 28, sub 17, and the info value
+   wraps to two lines in a 170px tile. */
+@media (max-width: 768px) {
+    #fullProfile.is-loading .fp-name { min-height: 28px; }
+    #fullProfile.is-loading .fp-name::after { width: 200px; height: 20px; margin-top: 4px; }
+    #fullProfile.is-loading .fp-sub { min-height: 17px; }
+    #fullProfile.is-loading .fp-sub::after { width: 150px; }
+    #fullProfile.is-loading .fp-info-val { min-height: 38px; }
+    /* The header is a centred column here, so the bars centre with it. */
+    #fullProfile.is-loading .fp-name::after,
+    #fullProfile.is-loading .fp-handle-row::after,
+    #fullProfile.is-loading .fp-sub::after { margin-left: auto; margin-right: auto; }
 }
 
 /* ── The generated default cover (default-cover.js) ──────────────────────────
    Drawn when the record has no cover of its own. The banner is one inline
    <svg> on a 1584 x 280 viewBox, so every value below is in those units and
    scales with the element — the phone breakpoint needs no second set. */
-/* The gradient's white highlight was lighting the top-left of a picture that
-   now brings its own light. */
-.fp-cover.has-default-cover::after { background: none; }
-
 .fp-dc {
     position: absolute;
     inset: 0;
@@ -7277,16 +7369,6 @@ button.fp-edit {
        the phone and pushed its right-hand side off the screen. Dropping the
        ratio and stating the height is what keeps the box inside the viewport. */
     .fp-cover { aspect-ratio: auto; height: 92px; }
-    /* But the floor makes the BOX taller than the banner's shape, and filling it
-       would crop ~30% off the left and right — which on a banner is the middle
-       of someone's name. Fit the whole thing instead; the strip either side is
-       the page's own background (the photo replaces the gradient, so there is no
-       colour to clash with), which reads as a framed banner, not a broken one. */
-    .fp-cover.has-cover {
-        background-size: contain;
-        background-repeat: no-repeat;
-        background-position: center;
-    }
     /* The avatar moves to the centre here and rides up through the middle of
        the banner, so the generated cover swaps to its one-line layout across
        the top — the only band left clear. See default-cover.js. */
@@ -7390,33 +7472,7 @@ button.fp-edit {
     background-position: center;
     position: relative;
     overflow: hidden;
-    cursor: pointer;
     padding: 0;
-}
-.edit-cover::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(180deg, rgba(0,0,0,0) 40%, rgba(0,0,0,0.35) 100%);
-    opacity: 0;
-    transition: opacity 0.2s ease;
-}
-.edit-cover:hover::after { opacity: 1; }
-.edit-cover-hint {
-    position: absolute;
-    right: 12px;
-    top: 12px;
-    z-index: 2;
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 12px;
-    border-radius: 99px;
-    background: rgba(0, 0, 0, 0.5);
-    color: #fff;
-    font-size: 12.5px;
-    font-weight: 600;
-    backdrop-filter: blur(6px);
 }
 
 .edit-avatar {
@@ -7463,7 +7519,6 @@ button.fp-edit {
     /* Height stated outright, never min-height — see .fp-cover above: with an
        aspect-ratio, a min-height becomes a min-width and overflows the phone. */
     .edit-cover { aspect-ratio: auto; height: 92px; }
-    .edit-cover.has-cover { background-size: contain; background-repeat: no-repeat; }
     .edit-avatar { width: 92px; height: 92px; bottom: -48px; }
     .edit-profile-head { margin-bottom: 56px; }
 }

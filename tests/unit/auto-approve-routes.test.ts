@@ -310,14 +310,27 @@ describe("what a submission may not do", () => {
     const id = created.body.studentId as string;
     expect(db.peek("students", id)!.photo).toBe("");
 
-    await selfSubmit(req({ ...PROFILE, cover: "https://evil.example/tracker.png" }));
-    expect(db.peek("students", id)!.cover).toBe("");
-
     // …but its own upload is accepted, and survives an unrelated edit.
     await selfSubmit(req({ ...PROFILE, photo: "u/alice/photo-9.webp" }));
     expect(db.peek("students", id)!.photo).toBe("u/alice/photo-9.webp");
     await selfSubmit(req({ ...PROFILE, name: "Alice Again", photo: "u/alice/photo-9.webp" }));
     expect(db.peek("students", id)!.photo).toBe("u/alice/photo-9.webp");
+  });
+
+  it("never stores a cover, and clears one a record still carries", async () => {
+    // The banner is generated from the record (public/default-cover.js), so no
+    // save may set one — not another account's key, not an off-site URL, and
+    // not even an object this account really did upload. The seeded record
+    // stands in for the two students who had a cover before uploads were
+    // removed: their next save has to drop it rather than carry it forward.
+    const id = seedStudent("covered-1", { ownerUid: "alice", cover: "u/alice/cover-old.webp" });
+    as("alice", "alice@example.com");
+
+    await selfSubmit(req({ ...PROFILE, cover: "u/alice/cover-1.webp" }));
+    expect(db.peek("students", id)!.cover).toBe("");
+
+    await selfSubmit(req({ ...PROFILE, cover: "https://evil.example/tracker.png" }));
+    expect(db.peek("students", id)!.cover).toBe("");
   });
 
   it("keeps a legacy bucket-root photo through an unrelated edit", async () => {

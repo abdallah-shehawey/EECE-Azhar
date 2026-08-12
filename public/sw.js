@@ -70,7 +70,15 @@
 // pairing must be wiped, not degraded. (The grids' thumbnail URLs ride along:
 // a cached v15 script.js just requests full-size photos, which is slower but
 // not broken.)
-const CACHE_VERSION = "eece-v16";
+// v17: the profile banner is now DRAWN by public/default-cover.js, and cover
+// uploads are gone (the picker is off index.html, the styles that dressed it
+// off style.css). Two pairings force the wipe. A cached v16 index.html has no
+// <script src="default-cover.js"> — script.js guards the call, so the banner
+// simply never arrives, and the skeleton it left behind shimmers for as long as
+// the profile is open. And a cached v16 script.js beside a fresh index.html
+// looks for #coverInput, which no longer exists. The new file is precached
+// below so the offline shell can draw a banner at all.
+const CACHE_VERSION = "eece-v17";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -92,6 +100,10 @@ const PRECACHE_URLS = [
   "./auth-boot.js",
   "./script.js",
   "./portal.js",
+  // Draws the profile banner. Not optional decoration: it IS the cover for
+  // every student, so without it a profile opens on a shimmering placeholder
+  // that never resolves.
+  "./default-cover.js",
   "./thesis-upload.js",
   "./image-cropper.js",
   "./vendor/purify.min.js",

@@ -5,7 +5,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { rateLimit } from "@/lib/rate-limit.server";
 import { looksLikeWebp } from "@/lib/photo-upload/staging.server";
 import { r2Client, R2_BUCKET } from "@/lib/r2.server";
-import { isOwnedKey, isReserved, ownedKey } from "@/lib/upload-keys";
+import { isOwnedKey, isReserved, ownedKey, type PhotoKind } from "@/lib/upload-keys";
 
 // Profile photo / cover upload for the vanilla-JS frontend (portal.js's
 // uploadProfileImage / uploadPhoto / deleteProfileImage). Deliberately simpler
@@ -77,7 +77,10 @@ export async function POST(request: Request) {
   if (typeof body.fileBase64 !== "string" || !body.fileBase64) {
     return NextResponse.json({ error: "Missing fileBase64" }, { status: 400 });
   }
-  const kind: "photo" | "cover" = body.kind === "cover" ? "cover" : "photo";
+  // The only kind there is — see PhotoKind. `body.kind` is still accepted and
+  // ignored so an older cached client cannot 400 on a field that no longer means
+  // anything.
+  const kind: PhotoKind = "photo";
 
   // Reject on the encoded length before allocating the decoded buffer, so an
   // oversized body is refused rather than materialised.

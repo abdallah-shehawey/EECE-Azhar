@@ -26,15 +26,12 @@ describe("ownedKey", () => {
     expect(keys.size).toBe(50);
   });
 
-  it("distinguishes photo from cover", () => {
+  it("names the key after its kind", () => {
     expect(ownedKey("u", "photo")).toContain("/photo-");
-    expect(ownedKey("u", "cover")).toContain("/cover-");
   });
 
   it("produces a key its own owner check accepts", () => {
-    for (const kind of ["photo", "cover"] as const) {
-      expect(isOwnedKey("uid-alice", ownedKey("uid-alice", kind))).toBe(true);
-    }
+    expect(isOwnedKey("uid-alice", ownedKey("uid-alice", "photo"))).toBe(true);
   });
 });
 
@@ -116,7 +113,6 @@ describe("isPersistableImageKey", () => {
 
   it("accepts a key this account actually uploaded", () => {
     expect(isPersistableImageKey("alice", ownedKey("alice", "photo"))).toBe(true);
-    expect(isPersistableImageKey("alice", ownedKey("alice", "cover"))).toBe(true);
   });
 
   it("refuses another student's photo", () => {

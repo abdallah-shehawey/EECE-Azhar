@@ -53,6 +53,11 @@ export interface Student {
   // every write path assigns one, so in practice a live card always has it.
   username?: string;
   photo?: string; // R2 key (bucket-relative) or a bare filename at bucket root
+  // Legacy, and always "" on anything written since 2026-08-12: the profile
+  // banner is generated from this record (public/default-cover.js), so there
+  // is nothing to upload and nothing to store. Kept on the type because every
+  // write path sets it — that is what clears the two records that still had
+  // one — and because old documents carry the field.
   cover?: string;
   color?: string; // CSS gradient, avatar-placeholder fallback
   email?: string;

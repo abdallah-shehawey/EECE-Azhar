@@ -33,7 +33,6 @@ export async function POST(request: Request) {
     tracks?: string[];
     skills?: string[];
     photo?: string;
-    cover?: string;
     color?: string;
     social?: Student["social"];
     email?: string;
@@ -97,7 +96,11 @@ export async function POST(request: Request) {
     tracks: body.tracks ?? existing?.tracks ?? [],
     slug,
     photo: body.photo ?? existing?.photo,
-    cover: body.cover ?? existing?.cover,
+    // Not `body.cover ?? existing?.cover`: the banner is generated from the
+    // record (public/default-cover.js) and nothing uploads one, so an admin
+    // save clears the field like every other write path does — including on
+    // the records that still carried a cover from before.
+    cover: "",
     color: body.color ?? existing?.color,
     skills: body.skills ?? existing?.skills ?? [],
     social: body.social ?? existing?.social ?? {},

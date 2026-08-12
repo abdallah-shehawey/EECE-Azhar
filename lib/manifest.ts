@@ -36,14 +36,8 @@ export interface StudentCard {
   // resolve /profile/{username} without a round trip.
   username?: string;
   photo?: string;
-  // The banner, on the card for the same reason the photo is. Left to the
-  // on-open Firestore top-up, it arrived a round trip after the avatar beside
-  // it: the profile opened on a placeholder banner under a face that had
-  // already loaded, and an uploaded cover took visibly longer than the picture
-  // it sits behind. It also tells the profile, at first paint, whether this
-  // student HAS a cover — which is what stops the generated default banner
-  // from painting and then being replaced a moment later.
-  cover?: string;
+  // No `cover`: the profile banner is generated from these very fields
+  // (public/default-cover.js), so there is nothing about it to publish.
   department: string;
   tracks: string[];
   // On the card for the same reason `tracks` is: the profile's About tab paints

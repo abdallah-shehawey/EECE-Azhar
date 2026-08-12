@@ -713,15 +713,13 @@
 
                     <!-- STUDENT -->
                     <div id="studentFormContainer" class="form-section active">
-                        <!-- Profile-style header: editable cover + avatar. Click
-                             either to upload. Wired in portal.js (initSubmissionForm). -->
+                        <!-- Profile-style header. The banner is GENERATED from the
+                             fields below (default-cover.js) and is not uploadable —
+                             it is a preview, which is why it is a plain div with no
+                             control on it. Only the avatar is a picker. Wired in
+                             portal.js (initSubmissionForm). -->
                         <div class="edit-profile-head">
-                            <button type="button" class="edit-cover" id="editCover" aria-label="Change cover photo">
-                                <span class="edit-cover-hint">
-                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
-                                    Edit cover photo
-                                </span>
-                            </button>
+                            <div class="edit-cover" id="editCover" aria-hidden="true"></div>
                             <button type="button" class="edit-avatar" id="editAvatar" aria-label="Change profile photo">
                                 <span class="edit-avatar-initials" id="editAvatarInitials"></span>
                                 <span class="edit-avatar-cam" aria-hidden="true">
@@ -729,7 +727,6 @@
                                 </span>
                             </button>
                         </div>
-                        <input type="file" id="coverInput" accept="image/*" class="hidden-file" aria-hidden="true" tabindex="-1" />
 
                         <div class="edit-card">
                             <h3 class="edit-card-title">Basic info</h3>
@@ -1184,17 +1181,46 @@
                         <span class="fp-info-val" id="fpClassYear"></span>
                     </div>
                 </div>
+                <!-- The three chip rows ship with placeholders in them, for the
+                     same reason the grids ship with skeleton cards: a profile
+                     opened by URL stands here for a beat before its record
+                     arrives, and a panel that grows from 130px to 430px at the
+                     reveal moves the whole page under the reader. They are
+                     ordinary children of the containers the render assigns
+                     into, so the first real render removes them — there is no
+                     state to clear and nothing to forget. Sizes vary because a
+                     row of identical pills reads as a UI element rather than as
+                     text on its way. -->
                 <div class="fp-section" id="fpTracksWrap">
                     <h3 class="fp-section-title">Tracks</h3>
-                    <div class="chip-container" id="fpTracks"></div>
+                    <div class="chip-container" id="fpTracks">
+                        <span class="chip chip-sk" style="width:104px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:72px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:118px" aria-hidden="true"></span>
+                    </div>
                 </div>
                 <div class="fp-section" id="fpSkillsWrap">
                     <h3 class="fp-section-title">Skills</h3>
-                    <div class="chip-container" id="fpSkills"></div>
+                    <div class="chip-container" id="fpSkills">
+                        <span class="chip chip-sk" style="width:86px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:124px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:68px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:110px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:92px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:76px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:132px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:64px" aria-hidden="true"></span>
+                        <span class="chip chip-sk" style="width:98px" aria-hidden="true"></span>
+                    </div>
                 </div>
                 <div class="fp-section" id="fpSocialWrap">
                     <h3 class="fp-section-title">Connect</h3>
-                    <div class="social-links" id="fpSocial"></div>
+                    <div class="social-links" id="fpSocial">
+                        <span class="social-btn social-sk" aria-hidden="true"></span>
+                        <span class="social-btn social-sk" aria-hidden="true"></span>
+                        <span class="social-btn social-sk" aria-hidden="true"></span>
+                        <span class="social-btn social-sk" aria-hidden="true"></span>
+                    </div>
                 </div>
             </div>
 

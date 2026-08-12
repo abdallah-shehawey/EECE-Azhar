@@ -1,15 +1,18 @@
 /* ==========================================================================
- * default-cover.js — the banner a profile wears until someone uploads one.
+ * default-cover.js — the banner every profile wears. The only one there is.
  *
  * Every profile used to open on the same flat `--gradient-2` rectangle, and
- * almost nobody uploads a cover (at the time this was written: zero of the 27
- * students in EECE 2026), so the default WAS the profile header for practically
- * everyone. This draws one instead, from the record itself — name, department,
- * class year — in the site's own palette.
+ * almost nobody uploaded a cover (2 of 27 students in EECE 2026), so the
+ * default WAS the profile header for practically everyone. This draws one
+ * instead, from the record itself — name, department, class year — in the
+ * site's own palette.
  *
  * Generated, never stored: there is no image to upload, migrate or regenerate,
  * so a student who registers next year has a cover the moment they have a name.
- * A real uploaded cover always wins; this only ever fills an empty one.
+ * Uploading one is not possible any more — the picker, the /api/upload kind,
+ * the shard field and the Firestore write permission were all removed on
+ * 2026-08-12, and every save writes `cover: ""`. This is the banner, for
+ * everyone, always.
  *
  * Everything a student sees is derived from a hash of their handle — the colour
  * family, the circuit layout, the monogram — so their banner is theirs, is the
@@ -277,7 +280,14 @@
   };
 
   window.renderDefaultCover = function (el, data) {
-    if (!el || !data || !data.name) return false;
+    // A name is NOT required. It used to be, and the one place that shows is
+    // the create-profile form: its header sat empty until the first character
+    // was typed, which is the opposite of the promise — that the banner is
+    // there for everybody, with nothing to fill in. Everything the artwork is
+    // made of survives an empty name (the monogram is simply omitted, and the
+    // university line carries the block), so a nameless banner is the real one
+    // with the name still to come, and it fills in as they type.
+    if (!el || !data) return false;
 
     // Re-entrancy, not idempotence for its own sake: opening one profile paints
     // it three times in the first second (cached shard, auth, live payload), and

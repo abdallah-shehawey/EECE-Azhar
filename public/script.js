@@ -474,11 +474,16 @@ function applyDbPayload({ studentsData, projectsData, profilesData, departmentsD
       openFullProfile(s);
       _pendingProfileKey = null;
       _pendingProfileId = null;
-    } else if (_pendingProfileId) {
+    } else if (_pendingProfileId && !_payloadIsPartial) {
       // Data is now loaded but the id still doesn't resolve → the profile really
       // doesn't exist. Usually a handle whose owner has since renamed off it:
       // the name was released and nobody has taken it, so it names no one.
-      showProfileNotFound(_pendingProfileId);
+      //
+      // Unless this payload is missing shards (_payloadIncomplete), in which
+      // case the honest answer is that we couldn't finish loading — and while a
+      // retry is still coming (_payloadIsPartial) the right answer is to say
+      // nothing at all and leave the skeleton up.
+      showProfileNotFound(_pendingProfileId, { unreachable: _payloadIncomplete });
       _pendingProfileId = null;
       _pendingProfileKey = null;
     }
@@ -545,6 +550,17 @@ let _dataSettled = false;
 // the grid appears once, complete. The cache still populates the model
 // immediately (deep links, search and the profile page all need it) — it just
 // isn't allowed to paint a version of the page the network is about to change.
+// ── Is this payload the whole faculty? ──────────────────────────────────────
+// A shard that fails to load yields [] and then looks exactly like a cohort
+// with nobody in it, so by the time a payload is applied the difference is
+// gone. It matters in one place: a deep-linked /profile/<id> waiting for its
+// record. "That id isn't in the data" means the profile doesn't exist ONLY if
+// the data is complete — otherwise it means we haven't finished loading, and
+// answering "nobody goes by that name" is a confident lie about a student who
+// is right there. Measured by stalling the shard responses: the yearbook came
+// up with 4 of 31 students and a real profile rendered its 404.
+let _payloadIsPartial = false;    // shards missing AND another attempt is coming
+let _payloadIncomplete = false;   // shards missing, full stop (also: offline)
 let _liveDataLanded = false;   // the network answered; nothing better is coming
 let _gridsRevealed = false;    // the one-time switch from skeletons to content
 let _gridsRevealing = false;   // the photo warm-up is in flight — hold everything
@@ -803,14 +819,23 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
       });
     });
 
+    // How many shards this attempt failed to get. A shard that fails yields []
+    // and is indistinguishable from an empty cohort downstream, so the count is
+    // the only place the difference survives — and the difference decides
+    // whether "this id isn't in the payload" means "this person doesn't exist"
+    // or "we didn't finish loading". See _payloadIsPartial below.
+    let shardFailures = 0;
     const shards = await Promise.all(
       shardScopes.map(async ({ gender, classYear, deptId, rev }) => {
         const fetchShard = (kind) =>
           fetch(`${CLOUDFLARE_BASE_URL}/${kind}/${gender}/${classYear}/${deptId}.json?v=${rev}`, {
             signal: controller.signal,
           })
-            .then((r) => (r.ok ? r.json() : []))
-            .catch(() => []);
+            .then((r) => {
+              if (!r.ok) throw new Error(`shard HTTP ${r.status}`);
+              return r.json();
+            })
+            .catch(() => { shardFailures++; return []; });
         const [students, projects] = await Promise.all([fetchShard("index"), fetchShard("projects")]);
         return { gender, classYear, students, projects };
       })
@@ -853,12 +878,35 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
     // the grids may reveal themselves against it (applyDbPayload calls
     // maybeRevealGrids on the way out).
     _liveDataLanded = true;
+    // Some shards answered and some didn't: what we have is worth showing (it
+    // beats an empty page) but it is not the whole faculty, so nothing may
+    // conclude "this student doesn't exist" from it — see applyDbPayload's
+    // pending-profile branch. Cleared again below when a later attempt is
+    // complete, which is why it is assigned rather than only ever set.
+    const partial = shardFailures > 0 && attempt < maxAttempts;
+    _payloadIsPartial = partial;
+    _payloadIncomplete = shardFailures > 0;
     applyDbPayload({ studentsData, projectsData, profilesData: null, departmentsData });
 
-    // Persist the raw payload so the site renders fully offline next time.
-    saveOfflineCache({ studentsData, projectsData, profilesData: null, departmentsData });
+    // Only a COMPLETE payload is worth keeping for the next visit — caching a
+    // half-loaded faculty would hand the next offline load a yearbook that is
+    // quietly missing people, with nothing to say it is.
+    if (!shardFailures) {
+      saveOfflineCache({ studentsData, projectsData, profilesData: null, departmentsData });
+    }
 
-    console.log(`Manifest + shards loaded successfully! (attempt ${attempt})`);
+    if (shardFailures) {
+      console.warn(`Manifest loaded, ${shardFailures} shard(s) did not (attempt ${attempt}/${maxAttempts}).`);
+      // Try again for the rest. The partial payload is already on screen, so
+      // this is a top-up rather than a load: no skeletons come back, and if it
+      // succeeds the profile waiting on a missing id resolves normally.
+      if (partial) {
+        const delay = baseDelay * Math.pow(2, attempt - 1);
+        setTimeout(() => fetchFirebaseData({ attempt: attempt + 1, maxAttempts, baseDelay, fresh }), delay);
+      }
+    } else {
+      console.log(`Manifest + shards loaded successfully! (attempt ${attempt})`);
+    }
 
     // Now that data + critical re-renders are done, start caching yearbook
     // photos in the background. The prefetch function already uses
@@ -878,6 +926,12 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
       // Offline: the cache IS the final word — nothing better is coming, so it
       // may paint (the bootstrap's earlier replay deliberately did not).
       _liveDataLanded = true;
+      // …but it is a snapshot of an earlier visit, not the site. A deep link to
+      // someone who joined since would find nothing in it, and "nobody goes by
+      // that name" is the wrong thing to tell a reader whose connection is the
+      // actual problem.
+      _payloadIsPartial = false;
+      _payloadIncomplete = true;
       if (cached && applyDbPayload(cached)) {
         console.info("Offline — rendered yearbook/projects from the local cache.");
         maybeRevealGrids();
@@ -891,6 +945,18 @@ async function fetchFirebaseData({ attempt = 1, maxAttempts = 4, baseDelay = 200
         _gridsRevealed = true;
         if (typeof applyFilters === "function") applyFilters(false);
         if (typeof renderProjects === "function") renderProjects(false);
+        // And a deep link waiting on a record that is never coming has to be
+        // told so. Its skeleton is the one loading state nothing else can end:
+        // the grids answer to _dataSettled, but the profile is waiting for one
+        // specific id that no payload will ever carry now.
+        if (_pendingProfileId) {
+          const _id = _pendingProfileId;
+          _pendingProfileId = null;
+          _pendingProfileKey = null;
+          if (typeof showProfileNotFound === "function") showProfileNotFound(_id, { unreachable: true });
+        } else if (_fpLoadingId) {
+          clearProfileLoading();
+        }
       }
     }
   }
@@ -1455,7 +1521,9 @@ function _restoreScrollRobust(target) {
   const start = performance.now();
   const tick = () => {
     if (cancelled) return;
-    window.scrollTo(0, target);
+    // Instant for the same reason as switchMode's: re-asserting a target every
+    // frame against an animated scroll never lands.
+    window.scrollTo({ top: target, left: 0, behavior: "instant" });
     const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
     const reached = Math.abs(window.scrollY - target) <= 2 || target > maxScroll + 2;
     if (reached || performance.now() - start > 700) { cleanup(); return; }
@@ -1955,6 +2023,73 @@ function syncProfileUrlToCanonical() {
 // address stays on screen, an absent one falls back to the yearbook.
 let _fpNotFoundId = null;
 
+// Set while the profile page is standing on /profile/<id> with no record to
+// draw yet — see showProfileLoading.
+let _fpLoadingId = null;
+
+/**
+ * Put /profile/<id> back in the address bar and stand on it.
+ *
+ * Initial routing seeds the BASE section's path (/yearbook) before any data is
+ * in, so by the time a profile can be shown the bar has already been rewritten.
+ * Push in that case, so Back still has the section underneath to return to;
+ * replace when we are already standing on the entry (a Back that landed here),
+ * so no duplicate is added. Shared by the loading state and the 404 — both are
+ * the profile page showing something other than a person, at that person's URL.
+ */
+function _standOnProfileUrl(id) {
+  const want = `/profile/${id}`;
+  try {
+    let here = location.pathname;
+    try { here = decodeURIComponent(here); } catch (_) {}
+    if (here.replace(/\/+$/, "") === want) {
+      history.replaceState({ mode: "profile" }, "", want);
+    } else {
+      history.pushState({ mode: "profile" }, "", want);
+    }
+  } catch (_) {}
+}
+
+/**
+ * Show the profile page as a SKELETON for `id`, while the record is fetched.
+ *
+ * A deep link, a shared link or a refresh on /profile/<id> arrives before any
+ * data does, and the page used to answer it by showing the YEARBOOK: initial
+ * routing seeds the base section, paints its loading skeletons, reveals a full
+ * grid of 31 cards a second later, and only then — when the payload finally
+ * resolves the id — jumps to the profile. Asking for one person and being shown
+ * everybody, briefly, is the flicker; it is also just the wrong answer to the
+ * URL. The profile is what was asked for, so the profile is what holds the
+ * screen, in the same loading language the grids use, until its record lands.
+ *
+ * Returns false when there is no profile markup to fill (a cached index.html
+ * from before this existed), so the caller can leave the old behaviour alone.
+ */
+function showProfileLoading(id, opts = {}) {
+  const page = document.getElementById("fullProfile");
+  if (!page || !id) return false;
+  if (_fpNotFoundId) clearProfileNotFound();
+  _fpLoadingId = String(id);
+  _openProfileStudent = null;
+  page.classList.add("is-loading");
+  page.style.display = "";
+  document.body.classList.add("fp-open");
+  if (typeof switchMode === "function") switchMode("profile", true);
+  // A history replay is already standing on the right entry — correcting the
+  // URL there would push a duplicate (and /profile/<id>/edit doesn't even match
+  // the canonical path, so it would push every time).
+  if (!opts.fromHistory) _standOnProfileUrl(_fpLoadingId);
+  return true;
+}
+
+// Undo it. Called by whatever resolves the wait — a record to draw, a 404, or
+// the visitor navigating away before either arrived.
+function clearProfileLoading() {
+  _fpLoadingId = null;
+  const page = document.getElementById("fullProfile");
+  if (page) page.classList.remove("is-loading");
+}
+
 // The parts of the profile page that describe a person. Hidden as a group when
 // the address names nobody, so the 404 is the only thing on screen.
 const _FP_PERSON_PARTS = ["fpCover", "fpTabs", "fpAbout", "fpProject"];
@@ -1968,9 +2103,10 @@ const _FP_PERSON_PARTS = ["fpCover", "fpTabs", "fpAbout", "fpProject"];
  * simply landed somewhere else. It also destroyed the evidence: the person
  * who sent you the link could no longer be shown what you actually opened.
  */
-function showProfileNotFound(id) {
+function showProfileNotFound(id, opts = {}) {
   const page = document.getElementById("fullProfile");
   const missing = document.getElementById("fpMissing");
+  if (page) clearProfileLoading();
   if (!page || !missing) {
     // Markup from an older cached index.html — say something rather than
     // leave a blank screen.
@@ -1985,32 +2121,31 @@ function showProfileNotFound(id) {
   const head = page.querySelector(".fp-header");
   if (head) head.style.display = "none";
   const body = document.getElementById("fpMissingBody");
+  const title = page.querySelector(".fp-missing-title");
   if (body) {
     // Name the handle they tried. "@x isn't here" is checkable; "not found" on
     // its own leaves them wondering whether the site is broken.
-    body.textContent = _fpNotFoundId
-      ? `Nobody on this site goes by @${_fpNotFoundId}. Handles are released when a student changes theirs, so a link shared under an old one stops working.`
-      : "That link doesn't point to a profile on this site.";
+    //
+    // …unless we never got to look: `unreachable` means every fetch failed, and
+    // telling someone their friend's profile doesn't exist when the truth is
+    // that the network is down is a lie the page has no business telling. The
+    // two cases look identical from here — an id that didn't resolve — and only
+    // the caller knows which one it is.
+    if (opts.unreachable) {
+      body.textContent = "We couldn't reach the yearbook data, so this profile can't be loaded right now. Check your connection and refresh.";
+    } else {
+      body.textContent = _fpNotFoundId
+        ? `Nobody on this site goes by @${_fpNotFoundId}. Handles are released when a student changes theirs, so a link shared under an old one stops working.`
+        : "That link doesn't point to a profile on this site.";
+    }
   }
+  if (title) title.textContent = opts.unreachable ? "Couldn't load this profile" : "Profile not found";
   missing.style.display = "";
   page.style.display = "";
   document.body.classList.add("fp-open");
   if (typeof switchMode === "function") switchMode("profile", true);
-  // Put the dead address back. Initial routing seeds the base section's path
-  // BEFORE the data is in, so a cold load on a bad link has already rewritten
-  // the bar to /yearbook by the time we get here. Push in that case so Back
-  // still has the section underneath to return to; replace when we are already
-  // standing on the entry (a Back that landed here), so no duplicate is added.
-  const want = `/profile/${_fpNotFoundId}`;
-  try {
-    let here = location.pathname;
-    try { here = decodeURIComponent(here); } catch (_) {}
-    if (here.replace(/\/+$/, "") === want) {
-      history.replaceState({ mode: "profile" }, "", want);
-    } else {
-      history.pushState({ mode: "profile" }, "", want);
-    }
-  } catch (_) {}
+  // The dead address stays on screen — see the doc comment.
+  _standOnProfileUrl(_fpNotFoundId);
 }
 
 // Undo showProfileNotFound so the page can render a real person again.
@@ -2145,9 +2280,11 @@ function openFullProfile(student, opts = {}) {
 function _renderFullProfileSync(student, opts = {}) {
   const page = document.getElementById("fullProfile");
   if (!page || !student) return;
-  // A real person is about to be rendered into the same page a 404 may be
-  // occupying — put the person-shaped parts back before touching them.
+  // A real person is about to be rendered into the same page a 404 — or a
+  // skeleton waiting for exactly this record — may be occupying. Put the
+  // person-shaped parts back before touching them.
   if (_fpNotFoundId) clearProfileNotFound();
+  if (_fpLoadingId) clearProfileLoading();
   // Re-rendering the profile that's ALREADY on screen (auth resolved, fresh
   // Firebase data, history replay) must keep the tab the user is on — only a
   // genuinely different profile starts back at About.
@@ -2185,100 +2322,25 @@ function _renderFullProfileSync(student, opts = {}) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const initials = (student.name || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
 
-  // Cover photo — robust lifecycle so it never "disappears":
-  //   • no cover set        → gradient banner (clean default)
-  //   • cover set           → show a loading shimmer, PRELOAD the image off-DOM,
-  //                           apply it only once it actually decodes (so we never
-  //                           paint a broken/empty box), retrying .jpg→.jpeg→.webp
-  //                           like the avatar/yearbook photos. On total failure we
-  //                           fall back to the gradient instead of a blank box.
+  // The cover banner. Generated from this record every time (default-cover.js)
+  // — covers are not uploadable, so there is no image to preload, no decode to
+  // wait on and no failure to fall back from. The whole retry/shimmer lifecycle
+  // this used to carry went with the upload.
   const cover = document.getElementById("fpCover");
-  // The banner nobody uploaded (default-cover.js). Generated from this record
-  // instead of stored, so every student has one — including whoever registers
-  // tomorrow — and it follows them through a rename. An uploaded cover always
-  // wins: every branch that has a real image to show drops this first.
-  const paintDefaultCover = () => {
-    if (!cover || typeof window.renderDefaultCover !== "function") return;
+  if (cover && typeof window.renderDefaultCover === "function") {
+    // Called on every render rather than behind a "did it change" guard: a warm
+    // open applies three payloads and the earlier ones can carry a stale name
+    // (or none, on a profile being created). The generator compares its own
+    // inputs and no-ops when nothing moved.
     window.renderDefaultCover(cover, window.defaultCoverData(student));
-  };
-  const dropDefaultCover = () => {
-    if (cover && typeof window.clearDefaultCover === "function") window.clearDefaultCover(cover);
-  };
-  if (cover && _fpEditing && cover._previewUrl) {
-    // Mid-edit with a cover already picked: a re-render (a fresh Firebase
-    // payload landing, say) must not wipe the preview back to the saved image —
-    // the picked FILE is still queued in the editor, so reverting the picture
-    // reads as "my upload was lost". Cancel/Save both clear _fpEditing, and the
-    // branch below then repaints from the record as usual.
-    cover.style.backgroundImage = `url("${cover._previewUrl}")`;
-    cover.classList.remove("is-loading");
-    cover.classList.add("has-cover");
-    dropDefaultCover();
-    cover._coverSrc = null; // a preview is not the saved banner — repaint on exit
-  } else if (cover && cover._coverSrc !== r2PhotoUrl(student.cover || "")) {
-    // Guarded on the cover the record points at, because opening ONE profile
-    // renders it three times (the cached payload reopens it, auth resolves, then
-    // the live payload lands) and this block used to run every time: it stripped
-    // the applied image, put the shimmer back, and re-decoded the same picture,
-    // so the banner blinked out and in twice on the way in. Only a cover that is
-    // actually different is worth taking off the screen.
-    // Compared RESOLVED, never raw: the shard card carries a bucket-relative key
-    // and the Firestore top-up an absolute URL, so the same banner arrives under
-    // two spellings and a raw comparison would call it a change on every open.
-    cover._coverSrc = r2PhotoUrl(student.cover || "");
-    cover.classList.remove("is-loading", "has-cover");
-    cover.style.backgroundImage = "";
-    // Bumped even when there is no cover: an in-flight load belonging to the
-    // profile we just left must not paint itself over this one's gradient.
-    // Token guards against a stale load winning after the user opened another
-    // profile (race): only the latest open for this element may apply.
-    const token = (cover._coverToken = (cover._coverToken || 0) + 1);
-    if (student.cover) {
-      // Off the screen now, not when the photo decodes: without this the
-      // banner of the profile just closed sits under the shimmer of this one.
-      dropDefaultCover();
-      const base = r2PhotoUrl(student.cover);
-      cover.classList.add("is-loading");
-      let attempt = 0;
-      const DELAYS = [0, 1500, 3500];
-      const loadCover = () => {
-        if (cover._coverToken !== token) return; // superseded
-        let url = base;
-        if (attempt === 1) url = base.replace(/\.jpg$/i, ".jpeg");
-        else if (attempt === 2) url = base.replace(/\.jpg$/i, ".webp");
-        else if (attempt > 2) { const sep = base.includes("?") ? "&" : "?"; url = base.replace(/\.jpg$/i, ".webp") + sep + "_r=" + attempt; }
-        const img = new Image();
-        // The banner is the largest thing above the fold and it now starts
-        // loading at first paint (the shard carries `cover`), so it competes
-        // with every other image the page wants — say which one matters.
-        img.fetchPriority = "high";
-        img.onload = () => {
-          if (cover._coverToken !== token) return;
-          cover.style.backgroundImage = `url("${url}")`;
-          // Sizing/position deliberately left to the stylesheet: .fp-cover fills
-          // the strip on a desktop but has to LETTERBOX on a phone (where the
-          // band is floored taller than the banner's own shape), and an inline
-          // `cover` here would out-rank that media query and crop the sides off.
-          cover.classList.remove("is-loading");
-          cover.classList.add("has-cover");
-        };
-        img.onerror = () => {
-          if (cover._coverToken !== token) return;
-          if (attempt < 3) { attempt++; setTimeout(loadCover, DELAYS[attempt] || 4000); }
-          // Given up on an image that will not decode — the generated banner is
-          // a better landing place than the bare gradient it used to fall to.
-          else { cover.classList.remove("is-loading"); paintDefaultCover(); }
-        };
-        img.src = url;
-      };
-      loadCover();
-    }
+  } else if (cover) {
+    // default-cover.js didn't load — an offline shell cached before it existed,
+    // say. The banner is the ONLY thing that ends the skeleton (see .fp-cover's
+    // shimmer rule), so without this the header shimmers for as long as the
+    // profile is open, advertising a wait that will never end. Settle for the
+    // banner's own ground colour instead.
+    cover.classList.add("has-default-cover");
   }
-  // Outside the guard above on purpose: that block only runs when the cover
-  // PATH changed, and a warm open applies three payloads whose earlier ones can
-  // carry a stale name (or none at all, on a profile being created). The
-  // generator compares its own inputs and no-ops when nothing moved.
-  if (cover && !student.cover && !(_fpEditing && cover._previewUrl)) paintDefaultCover();
 
   // Avatar
   const av = document.getElementById("fpAvatar");
@@ -2685,6 +2747,13 @@ function closeFullProfile() {
   _openProfileStudent = null;
   _fpEditing = false;
   if (_fpNotFoundId) clearProfileNotFound();
+  // Leaving while the record was still on its way cancels the wait outright.
+  // Without this the payload lands a second later and openFullProfile drags
+  // the visitor back onto a profile they had already navigated away from.
+  if (_fpLoadingId) clearProfileLoading();
+  _pendingProfileId = null;
+  _pendingProfileKey = null;
+  _pendingEditAfterOpen = false;
   if (typeof window._exitAdminProfileEdit === "function") window._exitAdminProfileEdit();
   try { sessionStorage.removeItem("eece-open-profile"); } catch (_) {}
 }
@@ -2796,11 +2865,6 @@ function _knownSkillPoolJS() {
 function _renderProfileEditInline(student) {
   const about = document.getElementById("fpAbout");
   if (!about) return;
-  // Fresh editing session: forget any cover preview a previous one left behind,
-  // or a re-render during THIS session would resurrect an image the user
-  // already cancelled (see the _previewUrl branch in openFullProfile).
-  const coverEl = document.getElementById("fpCover");
-  if (coverEl) coverEl._previewUrl = null;
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // Working copy of the editable fields.
@@ -3209,19 +3273,20 @@ function _renderProfileEditInline(student) {
     return sel ? sel.value : "";
   };
 
-  // ── Photo + cover editing (camera buttons over the hero) ────────────────
-  // Picked files are held until Save; the hero shows an instant local preview.
-  const imgState = { photoFile: null, coverFile: null };
-  const cover = document.getElementById("fpCover");
+  // ── Profile photo editing (camera button over the avatar) ───────────────
+  // The picked file is held until Save; the hero shows an instant local preview.
+  // Only the avatar: the banner beside it is generated from the record and has
+  // no upload of its own (default-cover.js).
+  const imgState = { photoFile: null };
   const avatar = document.getElementById("fpAvatar");
-  // Inject a camera button + hidden file input onto a hero element once.
-  const addPicker = (host, kind) => {
+  // Inject a camera button + hidden file input onto the avatar once.
+  const addPicker = (host) => {
     if (!host || host.querySelector(".fp-cam")) return;
     host.classList.add("fp-editable-img");
     const inp = document.createElement("input");
     inp.type = "file"; inp.accept = "image/*"; inp.className = "fp-cam-input"; inp.style.display = "none";
     const btn = document.createElement("button");
-    btn.type = "button"; btn.className = "fp-cam"; btn.setAttribute("aria-label", `Change ${kind}`);
+    btn.type = "button"; btn.className = "fp-cam"; btn.setAttribute("aria-label", "Change photo");
     btn.innerHTML = uiIcon("camera", { size: 16 });
     btn.addEventListener("click", (e) => { e.stopPropagation(); inp.click(); });
     inp.addEventListener("change", async () => {
@@ -3232,52 +3297,34 @@ function _renderProfileEditInline(student) {
       // reject files so large that decoding them into a canvas could hang/OOM.
       if (file.size > 25 * 1024 * 1024) { alert("Image is too large (over 25 MB). Please pick a smaller one."); inp.value = ""; return; }
       // Let the user choose WHICH part of the photo is kept, at the exact shape
-      // the profile renders (4:1 banner / 1:1 circle). The file that comes back
-      // IS the crop, so nothing is left for `background-size: cover` to decide.
+      // the profile renders (a 1:1 circle). The file that comes back IS the
+      // crop, so nothing is left for `background-size: cover` to decide.
       // Cancelling returns null — keep whatever image was already there.
       let picked = file;
       if (typeof window.cropImageForUpload === "function") {
-        picked = await window.cropImageForUpload(file, kind === "cover" ? "cover" : "avatar");
+        picked = await window.cropImageForUpload(file, "avatar");
       }
       // Always clear the input: without it, re-picking the same file after a
       // cancel fires no `change` event and the picker looks dead.
       inp.value = "";
       if (!picked) return;
-      imgState[kind === "cover" ? "coverFile" : "photoFile"] = picked;
+      imgState.photoFile = picked;
       const url = URL.createObjectURL(picked);
-      // The read-only render preloads the saved cover off-DOM and applies it
-      // when it decodes; on a slow connection that can land AFTER this pick and
-      // paint the old banner over the new preview. Bumping the token is exactly
-      // how openFullProfile supersedes a stale load (see its _coverToken race
-      // guard) — the in-flight one now returns without touching the element.
-      host._coverToken = (host._coverToken || 0) + 1;
-      if (kind === "cover") host._previewUrl = url;
       // .fp-avatar carries no background-size of its own (the read-only render
       // uses the `background` shorthand), so a bare backgroundImage preview
-      // tiled the picture at full size — set the sizing inline for it. The
-      // cover is left to the stylesheet on purpose (see the loader above: the
-      // phone breakpoint letterboxes, and an inline value would beat it).
-      // Also drop the initials text the photo is replacing — text nodes only,
-      // since the camera button and file input are children too.
+      // tiled the picture at full size — set the sizing inline for it. Also
+      // drop the initials text the photo is replacing — text nodes only, since
+      // the camera button and file input are children too.
       host.style.backgroundImage = `url("${url}")`;
-      if (kind !== "cover") {
-        host.style.backgroundSize = "cover";
-        host.style.backgroundPosition = "center";
-        host.style.backgroundRepeat = "no-repeat";
-      }
+      host.style.backgroundSize = "cover";
+      host.style.backgroundPosition = "center";
+      host.style.backgroundRepeat = "no-repeat";
       Array.from(host.childNodes).forEach((n) => { if (n.nodeType === 3) host.removeChild(n); });
       host.classList.add("has-img");
-      if (kind === "cover") {
-        // The generated banner is a real element, not a background — the
-        // preview would otherwise be painted UNDER it and the pick look dead.
-        if (typeof window.clearDefaultCover === "function") window.clearDefaultCover(host);
-        host.classList.add("has-cover");
-      }
     });
     host.appendChild(inp); host.appendChild(btn);
   };
-  addPicker(cover, "cover");
-  addPicker(avatar, "avatar");
+  addPicker(avatar);
 
   // Cancel → for an existing profile, back to its read-only view; for a brand-new
   // profile (nothing to show yet) leave to the yearbook instead. Admin add/edit
@@ -3331,17 +3378,16 @@ function _renderProfileEditInline(student) {
     // delete them after the profile save succeeds (so we never orphan the live
     // image if the save fails).
     const oldPhoto = student.photo || "";
+    // The cover this record may still carry from before covers were removed.
+    // The save writes "" for it server-side, so the object it points at is
+    // about to belong to nobody — delete it on the way past.
     const oldCover = student.cover || "";
     try {
       // The R2 key comes back from /api/upload — the client no longer picks it
       // (that let any signed-in account overwrite any object in the bucket).
       if (imgState.photoFile && typeof window.uploadProfileImage === "function") {
         statusEl.textContent = "Uploading photo…";
-        fields.photo = await window.uploadProfileImage(imgState.photoFile, { cover: false });
-      }
-      if (imgState.coverFile && typeof window.uploadProfileImage === "function") {
-        statusEl.textContent = "Uploading cover…";
-        fields.cover = await window.uploadProfileImage(imgState.coverFile, { cover: true });
+        fields.photo = await window.uploadProfileImage(imgState.photoFile);
       }
     } catch (e) {
       return fail("Image upload failed: " + (e.message || e));
@@ -3366,7 +3412,11 @@ function _renderProfileEditInline(student) {
     // Save succeeded — clean up replaced images from Cloudflare (best-effort).
     if (typeof window.deleteProfileImage === "function") {
       if (fields.photo && oldPhoto && oldPhoto !== fields.photo) window.deleteProfileImage(oldPhoto);
-      if (fields.cover && oldCover && oldCover !== fields.cover) window.deleteProfileImage(oldCover);
+      // Unconditional, unlike the photo: the save cleared the field outright,
+      // so there is no "replaced by" to compare against — only a bucket object
+      // nothing points at any more. Bucket-relative keys only; a record from
+      // the era of absolute URLs isn't ours to delete.
+      if (oldCover && !String(oldCover).startsWith("http")) window.deleteProfileImage(oldCover);
     }
     // Re-render the read-only profile with the saved values (no nav jump).
     _fpEditing = false;
@@ -3386,7 +3436,9 @@ function _renderProfileEditInline(student) {
       username: (res.profile && res.profile.username) || fields.username || student.username || "",
       department: (res.profile && res.profile.department) || fields.department,
       photo: fields.photo != null ? fields.photo : student.photo,
-      cover: fields.cover != null ? fields.cover : student.cover,
+      // Mirrors what the server just stored, so the re-render below doesn't
+      // hand the record its old cover back.
+      cover: "",
       // A brand-new card has just been created server-side; carry its real id
       // and owner back onto the record so the re-render below is a live
       // profile (Edit button, project tab) rather than the "__new__" seed.
@@ -6805,7 +6857,11 @@ function openProjectFromId(id) {
   // still has to find its own card.
   const card = grid.querySelector(`[data-proj-key="${CSS.escape(proj._key || "")}"]`);
   if (!card) return false;
-  card.scrollIntoView({ behavior: "auto", block: "center" });
+  // "instant", not "auto": `auto` defers to the CSS scroll-behavior, and `html`
+  // sets that to smooth for in-page anchors — so this animated the grid
+  // sideways under a detail card that was already opening over it. Same reason
+  // switchMode's scroll is pinned instant.
+  card.scrollIntoView({ behavior: "instant", block: "center" });
   card.classList.add("project-card-highlight");
   setTimeout(() => card.classList.remove("project-card-highlight"), 2400);
   return true;
@@ -6980,7 +7036,7 @@ function initKeyboardNav() {
 
 // ===== Initialize =====
 document.addEventListener("DOMContentLoaded", async () => {
-  window.scrollTo(0, 0);
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   initSwipeGesture(); // Init immediately — no need to wait for Firebase
   initKeyboardNav();
   initNavMenu();
@@ -7100,9 +7156,12 @@ document.addEventListener("DOMContentLoaded", async () => {
       if (s && typeof openFullProfile === "function") {
         openFullProfile(s, { fromHistory: true });
       } else if (urlId) {
-        // Data not loaded yet (cold Back) → stash so applyDbPayload reopens it.
+        // Data not loaded yet (cold Back) → stash so applyDbPayload reopens it,
+        // and hold the profile page on its skeleton meanwhile, exactly as a
+        // cold deep link does.
         _pendingProfileId = urlId;
         _pendingEditAfterOpen = _fpEditing;
+        showProfileLoading(urlId, { fromHistory: true });
       }
       return;
     }
@@ -7241,6 +7300,11 @@ document.addEventListener("DOMContentLoaded", async () => {
       // Same rule once the data arrives: stand in only for the id it was saved
       // under, never for whatever this tab happened to look at last.
       _pendingProfileKey = savedProfileIsThisOne ? savedProfile.student : null;
+      // Hold the screen on the profile itself rather than on the base section
+      // seeded above. The section is still built and still loads underneath —
+      // it is the page Back returns to — it just isn't what this URL asked for,
+      // so it isn't what gets shown while the answer is on its way.
+      showProfileLoading(urlProfileId);
     }
   } else if (urlProjectId) {
     _pendingProjectId = urlProjectId;
@@ -7603,7 +7667,13 @@ function switchMode(mode, fromHistory = false) {
     if (el) el.style.display = "none";
   });
 
-  window.scrollTo(0, 0);
+  // Instant, never smooth. `html` sets scroll-behavior: smooth for in-page
+  // anchors, and it applied here too: opening a profile from halfway down the
+  // yearbook animated the whole way back to the top first, so the section's own
+  // 300ms entrance played at the end of a long scroll that the user never asked
+  // for. From the top it was a no-op, which is why it only felt wrong after
+  // scrolling. The new section starts at its top; the entrance is the motion.
+  window.scrollTo({ top: 0, left: 0, behavior: "instant" });
   if (mode === "home" && sections.home) {
     sections.home.style.display = "block";
     renderHomeStats();
