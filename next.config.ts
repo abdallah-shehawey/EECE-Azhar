@@ -112,10 +112,12 @@ const nextConfig: NextConfig = {
    * has ~40 photos, so the transformation count is bounded and tiny.
    *
    * `imageSizes` is the list the `w=` parameter must come from — anything else
-   * is rejected with 400. These are the four the site actually asks for:
-   * 96 (team pills, home faces), 160 (member strips), 256 (yearbook card at
-   * DPR 3), 384 (project cover strip). The full-res original is still used
-   * wherever the photo is shown large; see `sizedPhotoUrl` in script.js.
+   * is rejected with 400. These are the ones the site actually asks for:
+   * 96 (team pills, home faces), 160 (member strips), 384 (a student's own
+   * face — ONE width for the yearbook card, the quick card's portrait and the
+   * profile avatar alike, because three widths meant the same photo downloaded
+   * three times; see PHOTO_W_FACE in script.js). 256 stays in the list as
+   * sizedPhotoUrl's fallback for an unrecognised width.
    */
   images: {
     remotePatterns: [{ protocol: "https", hostname: "**.r2.dev" }],

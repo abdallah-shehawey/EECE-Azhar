@@ -1031,19 +1031,30 @@ function r2PhotoUrl(v) {
 // Both lists are the ones declared in next.config.ts. The optimizer answers a
 // width or a quality outside them with 400 — a broken photo, not a rounded
 // request — so they have to be kept in step with that file.
-// 640 comes from `deviceSizes` rather than `imageSizes`; the optimizer accepts a
-// `w` from either list, and no photo the site holds is wider than ~800px, so
-// there is nothing above it worth asking for.
-const PHOTO_WIDTHS = [96, 160, 256, 384, 640];
+const PHOTO_WIDTHS = [96, 160, 256, 384];
 const PHOTO_QUALITY = 70;
 
-// The five renders, each named after the box it fills, measured at DPR 3 (the
-// phone) and DPR 2 (the laptop) — whichever needs more pixels picks the width.
+// The renders, each named after the box it fills, measured at DPR 3 (the phone)
+// and DPR 2 (the laptop) — whichever needs more pixels picks the width.
 const PHOTO_W_PILL = 96;    // 24px team pill / home project face  -> 72 device px
 const PHOTO_W_MEMBER = 160; // 42-48px member avatar on a card      -> 144
-const PHOTO_W_CARD = 256;   // 70px phone card / 120px laptop card  -> 240
-const PHOTO_W_AVATAR = 384; // 140px profile header circle          -> 420
-const PHOTO_W_PORTRAIT = 640; // 250px quick-card portrait          -> 750
+
+// ── ONE render for a student's own face ────────────────────────────────────
+// The yearbook card (70px on a phone, 120 on a laptop), the quick card's 250px
+// portrait and the profile header's 140px avatar are the SAME PERSON'S PHOTO,
+// so they are one url. Giving each the width its own box wanted — 256, 640,
+// 384 — was tried on 2026-08-12 and is exactly wrong: three urls is three
+// downloads, so a face you had already watched load in the grid loaded AGAIN
+// when you opened the card, and a THIRD time on the profile behind it. Cheaper
+// per request, worse at the only moment anyone notices.
+//
+// 384 is the one width, chosen as the largest box's real need on the laptop and
+// a deliberate 2x under it on a DPR-3 phone's modal — a portrait a shade soft
+// for the second it is open beats a portrait that isn't there yet. Everything
+// downstream follows for free: warmFirstScreenPhotos and prefetchStudentPhotos
+// fill the same cache entry the card, the modal and the profile all read, so
+// after the yearbook has painted, opening either costs no request at all.
+const PHOTO_W_FACE = 384;
 
 function sizedPhotoUrl(v, w) {
   const url = r2PhotoUrl(v);
@@ -1182,7 +1193,7 @@ function warmFirstScreenPhotos() {
     });
   } else {
     campusStudents().slice(0, firstScreenCardCount()).forEach((s) => {
-      if (s.photo) push(s.photo, PHOTO_W_CARD);
+      if (s.photo) push(s.photo, PHOTO_W_FACE);
     });
   }
   if (!urls.length) return Promise.resolve();
@@ -1286,19 +1297,23 @@ function dissolveVeil(entry) {
 
 function prefetchStudentPhotos() {
   const BATCH_SIZE = 10;
-  // The CARD's url, not the bucket original. This function predates
-  // sizedPhotoUrl() and kept asking for the full-size file long after every
-  // grid had moved to thumbnails — so a yearbook visit quietly pulled 2.4 MB of
-  // 800x800 originals that nothing on the page ever displayed, on top of the
-  // ~250 KB of thumbnails it did. On a phone those two were the same pipe: the
-  // faces you were waiting for queued behind 40 files you would never see.
-  // Measured on the live site at Fast 4G: 2460 KB of raw originals, against
-  // 249 KB of the sized renders the cards actually paint.
+  // THE url for a face (PHOTO_W_FACE) — the one the card, the quick card and
+  // the profile header all read. That is what makes this function worth having:
+  // once the yearbook has settled, every face on the site is already here, and
+  // opening anything costs no request.
+  //
+  // It predates sizedPhotoUrl() and kept asking for the full-size file long
+  // after every grid had moved to thumbnails — so a yearbook visit quietly
+  // pulled 2.4 MB of 800x800 originals that nothing on the page ever displayed,
+  // on top of the ~250 KB of thumbnails it did. On a phone those two were the
+  // same pipe: the faces you were waiting for queued behind 40 files you would
+  // never see. Measured on the live site at Fast 4G: 2460 KB of raw originals,
+  // against 249 KB of the sized renders the cards actually paint.
   const seen = new Set();
   const photos = [];
   STUDENTS.forEach((s) => {
     if (!s.photo) return;
-    const url = sizedPhotoUrl(s.photo, PHOTO_W_CARD);
+    const url = sizedPhotoUrl(s.photo, PHOTO_W_FACE);
     // Already decoded by warmFirstScreenPhotos, or already queued here.
     if (!url || seen.has(url) || _warmPhotos.has(url)) return;
     seen.add(url);
@@ -1313,6 +1328,16 @@ function prefetchStudentPhotos() {
     batchIndex += BATCH_SIZE;
     batch.forEach((src) => {
       const img = new Image();
+      img.decoding = "async";
+      // Kept in _warmPhotos, not dropped on the floor. An <img> that goes out
+      // of scope leaves its BYTES in the http cache but not its bitmap, and a
+      // fresh element pointed at cached bytes is still `complete === false` for
+      // one frame — which is one frame of coloured initials every time a card
+      // or a quick card is opened. Held here, the card adopts the decoded
+      // element (adoptWarmedPhoto) and the quick card paints on the frame it
+      // opens. At 384px that is ~0.6 MB of bitmap per face, so a 37-student
+      // cohort is ~20 MB — the reason this width is not larger.
+      _warmPhotos.set(src, img);
       img.src = src;
     });
     // Schedule next batch during next idle window (generous timeout so it
@@ -1811,11 +1836,19 @@ function openPhotoModal(student) {
           }, MODAL_DELAYS[modalRetry] || 8000);
         }
       };
-      // A 250px circle, so a 640px render at DPR 3 and change. This used to
-      // fetch the ORIGINAL — 150-200 KB and an 800x800 bitmap to decode — for a
-      // box a quarter of that, which is what made tapping a face on a phone feel
-      // like the card stuck before it opened.
-      modalImg.src = sizedPhotoUrl(url, PHOTO_W_PORTRAIT); // set src last — handlers already in place
+      // The SAME url the card behind this modal is already showing (see
+      // PHOTO_W_FACE) — so on a face the yearbook has painted, this is a cache
+      // hit and the portrait is simply there. It used to fetch the ORIGINAL,
+      // 150-200 KB and an 800x800 bitmap to decode, which is what made tapping
+      // a face feel like the card stuck before it opened.
+      const sized = sizedPhotoUrl(url, PHOTO_W_FACE);
+      modalImg.src = sized; // set src last — handlers already in place
+      // Already decoded (the grid warmed it): show it on THIS frame instead of
+      // waiting for onload. A fresh <img> is `complete === false` for one more
+      // frame even when the bytes are in memory, and that frame is a full-size
+      // ring of coloured initials flashing before the face — the same reason
+      // adoptWarmedPhoto() exists for the cards.
+      if (modalImg.complete && modalImg.naturalWidth > 0) modalImg.onload();
     }
     tryModalLoad();
   }
@@ -2394,11 +2427,12 @@ function _renderFullProfileSync(student, opts = {}) {
     // decoded the circle was a transparent hole in the header that the face
     // then popped into — the colour underneath turns that into a placeholder
     // the photo simply covers.
-    // A 140px circle on a laptop, ~94px on a phone — 384 covers both at DPR 3.
-    // The original went here until 2026-08-12, which meant opening a profile
-    // downloaded a 200 KB, 800x800 photo to paint a thumbnail-sized disc.
+    // Again the one face url (PHOTO_W_FACE), so arriving here from a card — or
+    // from the yearbook at all — costs no request. The original went here until
+    // 2026-08-12, which meant opening a profile downloaded a 200 KB, 800x800
+    // photo to paint a 140px disc.
     const wantAv = student.photo
-      ? `center/cover no-repeat url("${sizedPhotoUrl(student.photo, PHOTO_W_AVATAR)}"), ${avatarColor(student)}`
+      ? `center/cover no-repeat url("${sizedPhotoUrl(student.photo, PHOTO_W_FACE)}"), ${avatarColor(student)}`
       : avatarColor(student);
     if (av._appliedAv !== wantAv) {
       av._appliedAv = wantAv;
@@ -2415,7 +2449,7 @@ function _renderFullProfileSync(student, opts = {}) {
           av._appliedAv = raw;
           av.style.background = raw;
         };
-        probe.src = sizedPhotoUrl(student.photo, PHOTO_W_AVATAR);
+        probe.src = sizedPhotoUrl(student.photo, PHOTO_W_FACE);
       }
     }
     av.textContent = student.photo ? "" : initials;
@@ -3932,7 +3966,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
     // every load while the IntersectionObserver caught up — that observer
     // cannot fire until the grid has painted once, so even a fully cached photo
     // used to cost a frame of initials.
-    const warmImg = student.photo ? adoptWarmedPhoto(sizedPhotoUrl(student.photo, PHOTO_W_CARD)) : null;
+    const warmImg = student.photo ? adoptWarmedPhoto(sizedPhotoUrl(student.photo, PHOTO_W_FACE)) : null;
     if (warmImg) {
       warmImg.className = "student-photo";
       warmImg.alt = student.name;
@@ -3990,7 +4024,7 @@ function renderYearbook(list = campusStudents(), animate = true) {
             setTimeout(() => { retryCount++; tryLoad(); }, RETRY_DELAYS[retryCount] || 8000);
           }
         };
-        img.src = sizedPhotoUrl(url, PHOTO_W_CARD);
+        img.src = sizedPhotoUrl(url, PHOTO_W_FACE);
       }
 
       // ── Lazy load: start fetching only when card enters the viewport ──
