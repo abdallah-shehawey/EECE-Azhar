@@ -2333,6 +2333,27 @@ window.onSiteSettingsResolved = function (autoApprove) {
 // would stay destroyed and setEl() would silently no-op.
 let _fpAboutTemplate = null;
 
+// The initials inside #fpAvatar, written WITHOUT touching the circle's element
+// children. Those children are not decoration: the inline editor injects the
+// camera button and its file input into the avatar itself, and a plain
+// `textContent = initials` deletes them both. That is what removed the photo
+// picker from every create/add flow — a brand-new profile has no photo, so the
+// header repaint takes the initials branch on each keystroke, and the button
+// disappeared on the first letter typed. Replace only the text.
+function setAvatarInitials(el, text) {
+  if (!el) return;
+  let node = null;
+  Array.from(el.childNodes).forEach((n) => {
+    if (n.nodeType !== 3) return;          // element children stay put
+    if (node) el.removeChild(n); else node = n;
+  });
+  if (!text) { if (node) el.removeChild(node); return; }
+  if (node) { if (node.nodeValue !== text) node.nodeValue = text; return; }
+  // Before the button/input so the letters keep their place in the flex box;
+  // both of those are display:none / absolutely positioned anyway.
+  el.insertBefore(document.createTextNode(text), el.firstChild);
+}
+
 // The public grid/search shards from R2 carry what the CARD and the About tab
 // render — {id,name,slug,username,photo,department,tracks,skills,color,social}
 // — lean on purpose (see Rewrite-architecture-plan.md §5.1). Opening a specific
@@ -2466,7 +2487,7 @@ function _renderFullProfileSync(student, opts = {}) {
         probe.src = sizedPhotoUrl(student.photo, PHOTO_W_FACE);
       }
     }
-    av.textContent = student.photo ? "" : initials;
+    setAvatarInitials(av, student.photo ? "" : initials);
   }
   setEl("fpName", student.name || "");
   // The handle, when there is one. Rendered for everybody — the owner and any
@@ -3451,9 +3472,11 @@ function _renderProfileEditInline(student) {
     // Initials only while the circle IS the placeholder: a photo — stored, or
     // one just picked in this session (the picker below stamps `has-img`) — is
     // painted as a background and must not have letters written back over it.
+    // Written through setAvatarInitials because the camera button lives in this
+    // very element and a textContent write would take it out with the letters.
     const avEl = document.getElementById("fpAvatar");
     if (avEl && !student.photo && !avEl.classList.contains("has-img")) {
-      avEl.textContent = (nameV || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase();
+      setAvatarInitials(avEl, (nameV || "?").split(/\s+/).map((w) => w[0]).slice(0, 2).join("").toUpperCase());
     }
     // NOT the @handle row: it is a copy-link button and the address it copies is
     // the one that resolves today, not the one being typed. What the typed
