@@ -41,28 +41,67 @@ body {
     /* Promote to its own GPU compositing layer so scroll never triggers a repaint */
     -webkit-transform: translateZ(0);
     transform: translateZ(0);
-    will-change: transform;
+    /* `will-change: transform` here was a standing promise that this layer was
+       about to move. Nothing inside it moves on a phone any more (see 3b), and
+       an unkept promise just pins a full-viewport texture in GPU memory. */
+    will-change: auto;
 }
 
-/* Reduce blur cost on mobile — 80px blur on a fixed element is the main scroll-glitch cause */
+/* ── 3b. The orbs hold still on a phone, and stop being filter layers ──
+ *
+ * Measured on the owner's device (Honor, Snapdragon 778G, 60Hz, Opera and
+ * Chrome, over a real USB debugging connection — not an emulator):
+ *
+ *   an IDLE page, nobody touching it, drew 62 full-viewport frames per SECOND
+ *   and burned 271-343ms of GPU per second, forever.
+ *
+ * Nothing on screen was changing except these three orbs drifting. But
+ * `.bg-orbs` sits at the bottom of the stack with ~39 painted backdrop-filter
+ * elements above it (navbar, cards, footer, search, campus tabs), and a
+ * backdrop-filter has to be recomputed whenever its backdrop moves. So the
+ * slowest possible thing — re-blurring most of the viewport — was running at
+ * 60fps permanently, and every animation the user started had to be squeezed
+ * into whatever budget was left. That is why the site felt heavy on
+ * "anything with an animation" rather than on one particular screen.
+ *
+ * Holding them still takes the idle page to literally ZERO draws and ZERO GPU
+ * time (measured, not estimated). Two separate costs are being removed here:
+ *
+ *   `animation: none`  — stops the permanent 60fps recomposite. This is the
+ *                        big one, and it is also a battery/heat fix.
+ *   `filter: none`     — a filtered element is its own compositing render
+ *                        pass. These three accounted for 2 of the 4 render
+ *                        passes the compositor rebuilt on EVERY drawn frame
+ *                        (4.0 -> 2.0 measured), so they were taxing every
+ *                        card open and tab switch too, not just idle.
+ *
+ * The blur is replaced by widening the gradient's own falloff (70% -> 62%),
+ * because a radial-gradient fading to transparent is already a soft blob —
+ * the blur on top of it was buying almost nothing. Verified by screenshot
+ * A/B on the device at 1080x2340: RMSE 0.46 on a 0-255 scale, maximum
+ * per-channel difference 8. Invisible.
+ *
+ * Desktop keeps the drift and the blur untouched — it has the GPU budget for
+ * it, and this file never reaches desktop.
+ */
 .orb {
-    filter: blur(45px);
+    animation: none;
+    filter: none;
     /* Each orb on its own layer — prevents the fixed container from repainting on scroll */
     -webkit-transform: translateZ(0);
     transform: translateZ(0);
-    will-change: transform;
+    /* Nothing animates any more, so don't hint for a transform that never comes. */
+    will-change: auto;
 }
+.orb-1 { background: radial-gradient(circle, #22d3ee, transparent 62%); }
+.orb-2 { background: radial-gradient(circle, #3b82f6, transparent 62%); }
+.orb-3 { background: radial-gradient(circle, #f59e0b, transparent 62%); }
 
 /* On very small screens, shrink and simplify orbs even further */
 @media (max-width: 480px) {
-    .orb-1 { width: 280px; height: 280px; filter: blur(35px); }
-    .orb-2 { width: 240px; height: 240px; filter: blur(30px); }
-    .orb-3 { width: 200px; height: 200px; filter: blur(25px); }
-}
-
-/* Kill all orb animation for users who prefer reduced motion */
-@media (prefers-reduced-motion: reduce) {
-    .orb { animation: none !important; }
+    .orb-1 { width: 280px; height: 280px; }
+    .orb-2 { width: 240px; height: 240px; }
+    .orb-3 { width: 200px; height: 200px; }
 }
 
 /* ── 4. Compositing ──
@@ -120,6 +159,83 @@ body {
     /* Nothing moves, so don't promote for a transform that never happens. */
     will-change: opacity;
     transition: opacity 0.16s ease;
+}
+
+/* ── The student card gets the same treatment (it was missed above) ──
+ *
+ * The note above says the small student card "got away with it because its
+ * panel covers a fraction of the screen". On the owner's phone it does not:
+ * .photo-modal-content is a portrait card that fills most of a 423px-wide
+ * viewport, and it scales 0.9 -> 1 sitting directly on top of .photo-modal's
+ * OWN full-viewport `backdrop-filter: blur(8px)`. That is the exact pattern
+ * the block above exists to avoid — something moving over a backdrop-filter,
+ * which forces the blur to be recomputed for every frame of the open.
+ *
+ * Measured on the device, opening a student card (worst frame gap / fps):
+ *
+ *   baseline                    83.5ms / 37.8
+ *   drop the overlay's blur     64.3ms / 41.6
+ *   stop the card scaling       56.5ms / 46.0   <- this rule
+ *   both together              54.1ms / 46.9
+ *
+ * So the movement was the cost, not the glass: taking the blur away as well
+ * bought ~2ms more and turned the frosted overlay into a flat tint (screenshot
+ * A/B: RMSE 2.03, per-channel differences up to 115 — clearly visible). The
+ * blur STAYS. Only the scale goes, which is exactly the trade the .pd-panel
+ * block above already makes.
+ *
+ * The overlay keeps its blur from the first frame for the same reason given
+ * above: while the card is semi-transparent you would otherwise read a sharp
+ * page through it. And it is free now, because after this rule nothing moves
+ * over that blur for it to be recomputed against.
+ */
+.photo-modal-content,
+.photo-modal.active .photo-modal-content {
+    transform: none;
+}
+.photo-modal-content {
+    /* Nothing moves, so don't promote for a transform that never happens. */
+    will-change: opacity;
+}
+
+/* ── 4b. The cards' own glass becomes the colour that glass was producing ──
+ *
+ * This is the single biggest scroll win on a real phone, and it reverses an
+ * earlier conclusion that was drawn on a desktop with a software rasteriser.
+ * Measured here on the device, one continuous 2.2s finger drag down the
+ * yearbook, median of 3 (Chrome):
+ *
+ *                              fps    frames >25ms    GPU per frame
+ *   with the card blur        50.0        13.5%          5.26ms
+ *   without it                59.5         0.0%          2.23ms
+ *
+ * Scrolling is the case that hurts: `content-visibility` means a card is
+ * rasterised as it comes into view, and a backdrop-filter makes that raster
+ * depend on the pixels behind it, so every card entering the screen costs a
+ * blur of its own patch of background — while the finger is down.
+ *
+ * Taking the blur away is free VISUALLY because of what the blur was actually
+ * producing. `.student-card` is `rgba(255,255,255,0.03)` over a near-uniform
+ * dark backdrop, and blurring something uniform returns... that same uniform
+ * colour. Sampled off a device screenshot, the inside of both a student card
+ * and a project card renders as exactly rgb(10,19,25) at every point. So the
+ * glass is replaced by the colour it was computing.
+ *
+ * Full-page A/B on the device, three scroll positions on both grids: RMSE
+ * 0.82-1.22 on a 0-255 scale. The control (same CSS captured twice) is 0.000,
+ * so that residual is real but tiny — it is the faint PCB pattern that used to
+ * show blurred THROUGH the card and is now hidden behind it.
+ *
+ * Opaque, not translucent, and this was swept rather than assumed: alpha 1.0
+ * scored 1.216, and 0.96/0.92/0.88 got progressively WORSE (1.34/1.44/1.55),
+ * because letting the pattern through sharp is further from a blur than
+ * covering it. Same ordering on both grids.
+ */
+.student-card,
+.project-card {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: rgb(10, 19, 25);
 }
 
 
