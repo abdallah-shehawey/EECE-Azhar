@@ -4499,7 +4499,8 @@ function campusStudents(gender = currentCampus) {
 function campusProjects(gender = currentCampus) {
   return (GRADUATION_PROJECTS || []).filter((p) => p.gender === gender);
 }
-// Restore the campus for a path like /yearbook/girls (or the remembered one).
+// Restore the campus for a path like /yearbook/girls. The path is the only
+// source — nothing else carries a campus between visits.
 function readCampusFromPath(pathname = location.pathname) {
   const m = (pathname || "").match(/^\/(?:yearbook|projects)\/([^/]+)/);
   return m ? campusFromSlug(m[1]) : null;
@@ -4923,7 +4924,8 @@ function setCampus(gender, { fromHistory = false } = {}) {
   if (!gender || !CAMPUSES.some((c) => c.gender === gender)) return;
   const changed = gender !== currentCampus;
   currentCampus = gender;
-  try { localStorage.setItem("eece-campus", campusSlug(gender)); } catch (_) {}
+  // The choice lives in the URL for as long as this visit lasts; it is not
+  // persisted, so the next visit starts on Boys again (see boot in init()).
   if (changed) {
     // Filter selections are campus-specific values (a department id, a track a
     // cohort uses). Carrying them across would leave the other campus looking
@@ -7534,14 +7536,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   //                          object we don't have cold, so it falls back to the
   //                          yearbook section underneath.
   const rawPath = (location.pathname || "/").replace(/^\/+|\/+$/g, "");
-  // Campus scope, in priority order: the URL (a shared link decides), then the
-  // last one this browser used, then Boys. Resolved before the first render so
-  // the grid never paints the wrong campus and then swaps.
-  let _startCampus = readCampusFromPath();
-  if (!_startCampus) {
-    try { _startCampus = campusFromSlug(localStorage.getItem("eece-campus")); } catch (_) {}
-  }
-  currentCampus = _startCampus || DEFAULT_CAMPUS;
+  // Campus scope: the URL decides (a shared link lands where it points),
+  // otherwise Boys. Deliberately NOT remembered across visits — a campus picked
+  // once used to stick forever, so the site kept opening on the other faculty
+  // with no sign why. Resolved before the first render so the grid never paints
+  // the wrong campus and then swaps.
+  currentCampus = readCampusFromPath() || DEFAULT_CAMPUS;
   const urlProfileId = profileIdFromPath();          // set on /profile/<id>[/edit]
   const isProfilePath = !!urlProfileId;
   const isEditPath = isProfilePath && /\/edit$/.test(rawPath);
