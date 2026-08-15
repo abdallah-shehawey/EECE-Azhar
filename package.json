@@ -22,6 +22,7 @@
     "restore": "tsx scripts/restore.ts",
     "restore:assets": "tsx scripts/restore-assets.ts",
     "gc:assets": "tsx scripts/gc-assets.ts",
+    "repair:mirror": "tsx scripts/repair-mirror.ts",
     "trash": "tsx scripts/trash.ts",
     "preview:emails": "tsx --conditions=react-server scripts/preview-emails.ts",
     "no-profile-emails": "tsx scripts/list-no-profile-emails.ts"

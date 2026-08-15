@@ -185,7 +185,44 @@ the shards keep the old shape and the site keeps rendering the old fields.
 
 ---
 
-## 6. Deleting, and undoing a delete
+## 6. When archive.org refuses a PDF
+
+A document can sit at **"Live — mirror pending"** with an error like
+`archive.org 400: BadContent — Syntax error detected in pdf data`. archive.org
+runs its own PDF parser before accepting a `texts` upload and refuses files
+that every reader opens fine. Zenodo is laxer, so at this point the **DOI is
+live and the document is safe** — only the mirror is missing. The same bytes
+earn the same refusal every time, so the retry is recorded as `mirrorRejected`
+and the cron stops offering it.
+
+Getting the mirror needs *different bytes*. **Do not use Replace for this**: it
+uploads a fresh document with no DOI, so the Zenodo leg runs again and mints a
+**second permanent DOI** while the first record can never be deleted.
+
+```bash
+npm run repair:mirror -- <projectId|slug>                    # dry run — writes nothing
+npm run repair:mirror -- <slug> --commit                     # do it
+npm run repair:mirror -- <slug> --pdf=fixed.pdf --commit     # your own repaired file
+```
+
+It re-exports the staged PDF with Ghostscript (`gs` must be installed), checks
+the result has the **same page count**, overwrites the staged file in place,
+clears the flag, and triggers the mirror run — so the project keeps its one
+DOI. The dry run does everything except the writes; run it first and read what
+it says it will overwrite.
+
+Ghostscript drops the PDF's tag/structure tree, so the archive.org copy can be
+slightly less accessible than the Zenodo one. That is the trade for having a
+mirror at all, and it is why this is not run on every upload.
+
+Useful flags: `--kind=thesis|proposal|presentation` (needed only if more than
+one is repairable), `--force` (repair before archive.org has actually refused
+it — a merely *stalled* mirror is retried by the cron on its own, so check
+first), `--no-cron` (write, but leave the mirror to the next scheduled run).
+
+---
+
+## 7. Deleting, and undoing a delete
 
 Deletions are recoverable for **60 days**. Every one of them copies the
 documents into `trash` before removing them, is capped at 6 per 10 minutes, and
@@ -207,7 +244,7 @@ migration.
 
 ---
 
-## 6. Health check
+## 8. Health check
 
 ```bash
 npm run doctor
