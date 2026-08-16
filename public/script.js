@@ -2360,6 +2360,29 @@ function setAvatarInitials(el, text) {
   el.insertBefore(document.createTextNode(text), el.firstChild);
 }
 
+// The undo of the editor's addPicker(). #fpAvatar belongs to the read-only page
+// and outlives the editor panel, so the camera button and its file input stayed
+// on the circle after a save or a cancel: the read-only profile offered a photo
+// change that no Edit profile step had asked for — and one that led nowhere,
+// since only the editor's Save uploads the picked file. Called from the
+// read-only avatar render, which every exit from the editor passes through.
+function stripAvatarPicker(el) {
+  if (!el) return;
+  const chrome = el.querySelectorAll(".fp-cam, .fp-cam-input");
+  if (!chrome.length && !el.classList.contains("has-img")) return;
+  chrome.forEach((n) => n.remove());
+  el.classList.remove("fp-editable-img", "has-img");
+  // A picked-but-unsaved photo lives in inline background properties the
+  // preview wrote straight onto the element, and `_appliedAv` still names the
+  // background of the record — so without this the render below would see its
+  // own value already applied and leave the abandoned preview on screen.
+  el.style.backgroundImage = "";
+  el.style.backgroundSize = "";
+  el.style.backgroundPosition = "";
+  el.style.backgroundRepeat = "";
+  el._appliedAv = null;
+}
+
 // The public grid/search shards from R2 carry what the CARD and the About tab
 // render — {id,name,slug,username,photo,department,tracks,skills,color,social}
 // — lean on purpose (see Rewrite-architecture-plan.md §5.1). Opening a specific
@@ -2460,6 +2483,10 @@ function _renderFullProfileSync(student, opts = {}) {
   // Avatar
   const av = document.getElementById("fpAvatar");
   if (av) {
+    // Any photo picker left over from an editor session goes first: this render
+    // is the read-only page, and when the editor is about to be re-opened it
+    // re-injects its own picker further down (_renderProfileEditInline).
+    stripAvatarPicker(av);
     // Assigned only when it actually changes — same reasoning as the cover: on
     // the three renders one profile open costs, re-setting an identical
     // background makes Chrome re-resolve the image and the face can blink.
