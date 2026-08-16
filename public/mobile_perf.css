@@ -379,9 +379,9 @@ html {
     height: 14px;
 }
 
-/* Five buttons (a contact set plus the blog link) at 28px + 5px gaps is 160px
-   and this row may not wrap — past the card's edges on anything narrow. Only
-   the rows that actually have a fifth button are compacted. */
+/* Five buttons (a contact set plus a PERSONAL_LINKS one) at 28px + 5px gaps is
+   160px and this row may not wrap — past the card's edges on anything narrow.
+   Only the rows that actually have a fifth button are compacted. */
 .student-card .social-links:has(.social-btn:nth-child(5)) {
     gap: 4px;
 }

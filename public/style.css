@@ -1785,9 +1785,10 @@ html.route-projects #mode-projects { display: block; }
 }
 
 /* A grid card's contact footer is ~194px wide, which is exactly four 36px
-   buttons and their gaps. A fifth (the blog link below) dropped a lone icon
-   onto a second row, so compact the row to fit it — `:has` keeps this to the
-   cards that actually have five, leaving every four-button card untouched. */
+   buttons and their gaps. A fifth (a PERSONAL_LINKS button — the blog, the
+   YouTube channel) dropped a lone icon onto a second row, so compact the row to
+   fit it — `:has` keeps this to the cards that actually have five, leaving
+   every four-button card untouched. */
 .student-card .social-links:has(.social-btn:nth-child(5)) {
     gap: 6px;
 }
@@ -1830,6 +1831,12 @@ html.route-projects #mode-projects { display: block; }
     background: rgba(225, 48, 108, 0.2);
     border-color: #e1306c;
     box-shadow: 0 6px 18px rgba(225, 48, 108, 0.3);
+}
+
+.social-youtube:hover {
+    background: rgba(255, 0, 0, 0.2);
+    border-color: #ff0000;
+    box-shadow: 0 6px 18px rgba(255, 0, 0, 0.3);
 }
 
 /* shehaweyblog — the terminal-prompt green its own site uses. */

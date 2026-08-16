@@ -42,7 +42,12 @@
     <!-- Preload logos as WebP for fast first paint -->
     <link rel="preload" href="icons/logo-faculty.webp" as="image" type="image/webp" />
     <link rel="preload" href="icons/logo-university.webp" as="image" type="image/webp" />
-    <link rel="icon" type="image/x-icon" href="icons/favicon.ico" />
+    <!-- All four are the same mark (scripts/make-icons.py). The SVG is what a
+         modern browser picks and it stays sharp on any display; the .ico keeps
+         its own 16/32/48 bitmaps for the tab, and the PNG is the fallback for
+         the browsers that still ignore an SVG favicon. -->
+    <link rel="icon" type="image/svg+xml" href="icons/favicon.svg" />
+    <link rel="icon" type="image/x-icon" href="icons/favicon.ico" sizes="16x16 32x32 48x48" />
     <link rel="icon" type="image/png" sizes="64x64" href="icons/websiteicon.png" />
     <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
 

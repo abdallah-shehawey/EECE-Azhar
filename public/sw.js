@@ -85,7 +85,11 @@
 // v17 style.css beside a fresh default-cover.js pins the band back to 92px and
 // leaves the new text block unstyled, which is a worse banner than either
 // version on its own.
-const CACHE_VERSION = "eece-v18";
+// v19: the icon set was redrawn (scripts/make-icons.py). No pairing breaks
+// here — a stale icon is only ever wrong, never broken — but the precached
+// favicon/PWA icons are exactly the files an installed app keeps showing until
+// the cache is dropped, which is the one thing a bump can fix.
+const CACHE_VERSION = "eece-v19";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.
@@ -119,6 +123,7 @@ const PRECACHE_URLS = [
   "./icons/logo-faculty.webp",
   "./icons/logo-university.webp",
   "./icons/favicon.ico",
+  "./icons/favicon.svg",
   "./icons/websiteicon.png",
   "./icons/icon-192.png",
   "./icons/icon-512.png",

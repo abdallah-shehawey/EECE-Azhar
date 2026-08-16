@@ -1499,26 +1499,32 @@ const SOCIAL_CONFIG = {
     // mailto's scheme is fixed here; esc() at the emit site handles quoting.
     buildUrl: (v) => `mailto:${v}`,
   },
-  // Not a profile field — see PERSONAL_LINKS below. Nothing a student types can
-  // produce this button; it only ever comes from that table. Last on purpose:
-  // it's the odd one out, so it sits after the contact methods everyone has.
+  // Neither of these is a profile field — see PERSONAL_LINKS below. Nothing a
+  // student types can produce these buttons; they only ever come from that
+  // table. Last on purpose: they're the odd ones out, so they sit after the
+  // contact methods everyone has.
+  youtube: { icon: "icons/youtube.svg", title: "YouTube", buildUrl: safeExternalUrl },
   blog: { icon: "icons/blog.svg", title: "Blog", buildUrl: safeExternalUrl },
 };
 
 // Platform keys in display order — see SOCIAL_CONFIG above.
 const SOCIAL_ORDER = Object.keys(SOCIAL_CONFIG);
 
-// The site's one deliberate person-specific exception: the maintainer's card
-// carries a link to his own blog beside the contact buttons. Keeping it here
-// rather than in the `social` schema is the whole point — `blog` is not a
-// profile field, so this stays a hand-written exception for one person instead
-// of an input everyone has to be offered and told not to use.
+// The site's deliberate person-specific exceptions: a link one particular
+// person publishes and nobody else here does — the maintainer's blog, Mahmoud
+// Karem's teaching channel. Keeping them here rather than in the `social`
+// schema is the whole point: neither `blog` nor `youtube` is a profile field,
+// so each stays a hand-written entry for one person instead of an input
+// everyone has to be offered and told to leave blank.
 //
 // Keyed by lowercased full name, the same identity the yearbook's PINNED sort
 // already matches on (renderYearbook's sort) — the card shard carries no
 // account uid, and a handle can be renamed.
 const PERSONAL_LINKS = {
   "abdallah shehawey": { blog: "https://shehaweyblog.vercel.app/" },
+  // Query string dropped: `?si=` is YouTube's share-attribution token, which
+  // would follow every visitor from every card.
+  "mahmoud karem": { youtube: "https://www.youtube.com/@learnplusplus-mahmoudkarem" },
 };
 
 // Every contact button a card should paint, ALWAYS in SOCIAL_ORDER: the
