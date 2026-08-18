@@ -89,7 +89,7 @@
 // here — a stale icon is only ever wrong, never broken — but the precached
 // favicon/PWA icons are exactly the files an installed app keeps showing until
 // the cache is dropped, which is the one thing a bump can fix.
-const CACHE_VERSION = "eece-v19";
+const CACHE_VERSION = "eece-v20";
 const CACHE_NAME = `eece-cache-${CACHE_VERSION}`;
 
 // App shell precached on install so the very first offline load still works.

@@ -732,6 +732,15 @@
                                 </span>
                             </button>
                         </div>
+                        <!-- The picker the avatar button opens. It lives HERE,
+                             next to the only control that opens it, and not in
+                             the legacy uploader below: that block is
+                             display:none, and a file input inside a hidden
+                             subtree is the case mobile Safari (and Android
+                             in-app browsers) refuse to open a picker for — the
+                             avatar would look tappable and do nothing. See
+                             .hidden-file in style.css. -->
+                        <input type="file" id="photoInput" accept="image/*" class="hidden-file" aria-hidden="true" tabindex="-1" />
 
                         <div class="edit-card">
                             <h3 class="edit-card-title">Basic info</h3>
@@ -815,7 +824,6 @@
                                     </div>
                                 </div>
                             </div>
-                            <input type="file" id="photoInput" accept="image/*" class="hidden-file" aria-hidden="true" tabindex="-1" />
                             <span class="field-hint" id="photoPathDisplay">Generated path will appear here after upload</span>
                         </div>
 

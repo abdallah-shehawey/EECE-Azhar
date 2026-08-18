@@ -3561,7 +3561,11 @@ function _renderProfileEditInline(student) {
     if (!host || host.querySelector(".fp-cam")) return;
     host.classList.add("fp-editable-img");
     const inp = document.createElement("input");
-    inp.type = "file"; inp.accept = "image/*"; inp.className = "fp-cam-input"; inp.style.display = "none";
+    // `hidden-file`, not display:none: the camera button opens this input with
+    // .click(), and an input that isn't rendered is the case mobile Safari and
+    // several Android in-app browsers refuse to open a picker for — the camera
+    // would look tappable and do nothing on the phone. See style.css.
+    inp.type = "file"; inp.accept = "image/*"; inp.className = "fp-cam-input hidden-file";
     const btn = document.createElement("button");
     btn.type = "button"; btn.className = "fp-cam"; btn.setAttribute("aria-label", "Change photo");
     btn.innerHTML = uiIcon("camera", { size: 16 });

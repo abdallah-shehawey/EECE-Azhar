@@ -12,7 +12,7 @@ export interface CohortScopeLabel {
 export const COPY = {
   site: {
     name: "Azhar Engineers",
-    tagline: "The people and projects of Al-Azhar Engineering.",
+    tagline: "The people and projects of Al-Azhar University.",
   },
 
   home: {

@@ -4941,7 +4941,21 @@ body.reader-open .proj-detail-overlay {
 #mode-submit .hidden,
 #mode-admin .hidden,
 #projectEditor .hidden { display: none !important; }   /* editor is appended to <body>, outside #mode-admin */
-.hidden-file { display: none; }
+/* The photo picker's <input type="file">. NOT display:none — the avatar button
+   opens it with .click(), and a file input that isn't rendered is exactly the
+   case iOS Safari and several Android in-app browsers refuse to open a picker
+   for. So it is rendered, at zero size, out of the layout and untouchable. */
+.hidden-file {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+    border: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+}
 
 /* ── Header auth area ──
    ONE control for everybody: a generic person glyph + a chevron. It is the
