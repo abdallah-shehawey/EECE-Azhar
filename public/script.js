@@ -1521,7 +1521,7 @@ const SOCIAL_ORDER = Object.keys(SOCIAL_CONFIG);
 // already matches on (renderYearbook's sort) — the card shard carries no
 // account uid, and a handle can be renamed.
 const PERSONAL_LINKS = {
-  "abdallah shehawey": { blog: "https://shehaweyblog.vercel.app/" },
+  "abdallah shehawey": { blog: "https://shinux.vercel.app/" },
   // Query string dropped: `?si=` is YouTube's share-attribution token, which
   // would follow every visitor from every card.
   "mahmoud karem": { youtube: "https://www.youtube.com/@learnplusplus-mahmoudkarem" },

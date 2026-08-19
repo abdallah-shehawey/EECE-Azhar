@@ -1839,7 +1839,7 @@ html.route-projects #mode-projects { display: block; }
     box-shadow: 0 6px 18px rgba(255, 0, 0, 0.3);
 }
 
-/* shehaweyblog — the terminal-prompt green its own site uses. */
+/* shinux — the terminal-prompt green its own site uses. */
 .social-blog:hover {
     background: rgba(63, 185, 80, 0.2);
     border-color: #3fb950;

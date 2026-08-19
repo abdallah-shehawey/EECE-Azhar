@@ -17,7 +17,7 @@ technical vocabulary.
 
 **Direction:** dark-first, flat, engineering-instrument. The visual world is the
 schematic and the terminal — hairline rules, reference labels, monospace data,
-no ornament. Reference points the owner picked: `shehaweyblog.vercel.app` and
+no ornament. Reference points the owner picked: `shinux.vercel.app` and
 `scholar-phi.vercel.app`, both built on a GitHub-dark foundation.
 
 **Dark is not a toggle.** It is the only theme. Do not build a light mode, do not add a
@@ -397,7 +397,7 @@ The theme extends to words. Plain, active, specific, sentence case.
 
 **The eye test**
 
-- [ ] Screenshot the home page beside `shehaweyblog.vercel.app`. It should read as the
+- [ ] Screenshot the home page beside `shinux.vercel.app`. It should read as the
       same family of design without being a copy of it.
 - [ ] Screenshot it beside a generic AI-generated dark landing page. The differences
       should be obvious and nameable.
