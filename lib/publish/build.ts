@@ -321,6 +321,30 @@ export async function runPublish(
     }
   }
 
+  // Drop class years that no longer hold a single department, and rebuild
+  // `classYears` from what is actually left.
+  //
+  // Both were append-only: a year was added the first time any cohort used it
+  // and never removed, so `cohorts.female["2022"] = {}` and a `classYears`
+  // entry survived every student in that year being deleted. Nothing reads
+  // `classYears` (script.js walks `cohorts[gender]` and derives its filters
+  // from the students it loaded), and an empty year contributes nothing to
+  // that walk — so this was invisible rather than harmful. It still meant the
+  // manifest kept a growing list of years the site has no people for, which is
+  // exactly the sort of drift that makes the file untrustworthy later.
+  for (const gender of Object.keys(manifest.cohorts) as Gender[]) {
+    for (const classYear of Object.keys(manifest.cohorts[gender])) {
+      if (!Object.keys(manifest.cohorts[gender][classYear]).length) {
+        delete manifest.cohorts[gender][classYear];
+      }
+    }
+  }
+  manifest.classYears = [
+    ...new Set(
+      (Object.keys(manifest.cohorts) as Gender[]).flatMap((g) => Object.keys(manifest.cohorts[g]))
+    ),
+  ].sort();
+
   // A cohort that just lost its last student has to be un-published, not
   // merely un-listed.
   //

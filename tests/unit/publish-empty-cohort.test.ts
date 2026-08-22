@@ -38,7 +38,8 @@ const { runPublish } = await import("@/lib/publish/build");
 
 /** Just enough of the manifest shape for these assertions. */
 type CohortMap = Record<string, Record<string, Record<string, { n: number; rev: number }>>>;
-const cohorts = () => (bucket.get("manifest.json") as { cohorts: CohortMap }).cohorts;
+const manifest = () => bucket.get("manifest.json") as { cohorts: CohortMap; classYears: string[] };
+const cohorts = () => manifest().cohorts;
 
 const deps = () => ({ db: db as never, r2: {} as never, bucket: "test-bucket" });
 const SCOPE = { gender: "male", classYear: "2030", department: "epm" } as const;
@@ -125,7 +126,8 @@ describe("a cohort whose last member is deleted", () => {
   });
 
   it("drops it from the manifest", () => {
-    expect(cohorts().male["2030"].epm).toBeUndefined();
+    // The year itself goes with its last department, so reach through it.
+    expect(cohorts().male["2030"]?.epm).toBeUndefined();
   });
 
   it("stops serving them from the search index", () => {
@@ -165,11 +167,35 @@ describe("a cohort whose last member is deleted", () => {
     // The manifest entry is student-counted, so it still goes — but the shard
     // is the only published copy of that project, and deleting it on a student
     // count alone would destroy it.
-    expect(cohorts().male["2030"].epm).toBeUndefined();
+    // The year itself goes with its last department, so reach through it.
+    expect(cohorts().male["2030"]?.epm).toBeUndefined();
     expect(deleted).not.toContain(PROJECTS_KEY);
     expect(deleted).not.toContain(INDEX_KEY);
     // The person still leaves the search index — it only ever holds students.
     expect(bucket.get(SEARCH_KEY)).toEqual([]);
+  });
+
+  it("drops the class year itself once nothing is left in it", () => {
+    expect(cohorts().male["2030"]).toBeUndefined();
+  });
+
+  it("keeps classYears to the years that actually have people", async () => {
+    db.reset();
+    bucket.clear();
+    deleted.length = 0;
+    seedDepartment();
+    seedStudent("stu-1", "Alice");                                   // male/2030/epm
+    seedStudent("stu-9", "Carol", { department: "ece", classYear: "2026" });
+    await runPublish(deps(), "all");
+    expect(manifest().classYears).toEqual(["2026", "2030"]);
+
+    await db.collection("students").doc("stu-1").delete();
+    await runPublish(deps(), "all");
+
+    // 2030 emptied — it should leave the list, not linger as an empty shell.
+    expect(manifest().classYears).toEqual(["2026"]);
+    expect(cohorts().male["2030"]).toBeUndefined();
+    expect(cohorts().male["2026"].ece.n).toBe(1);
   });
 
   it("leaves other cohorts in the same gender's search index alone", async () => {
