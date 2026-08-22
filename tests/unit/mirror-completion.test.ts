@@ -9,7 +9,7 @@
  *    the document entirely — taking a live, citable book off the public card.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import type { S3Client } from "@aws-sdk/client-s3";
 import { FakeFieldValue, FakeFirestore } from "./fake-firestore";
 import type { ProjectCard } from "@/lib/manifest";
@@ -92,6 +92,13 @@ function fakeR2() {
         const body = objects.get(cmd.input.Key!);
         if (body === undefined) throw Object.assign(new Error("missing"), { name: "NoSuchKey" });
         return { Body: { transformToString: async () => body } };
+      }
+      // The publisher un-publishes a cohort that has lost its last student —
+      // see tests/unit/publish-empty-cohort.test.ts. This fixture's project has
+      // no student cards, so its scope empties and the shards are deleted.
+      if (cmd instanceof DeleteObjectCommand) {
+        objects.delete(cmd.input.Key!);
+        return {};
       }
       throw new Error("unexpected command");
     },

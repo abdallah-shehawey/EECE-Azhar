@@ -11,7 +11,7 @@
 import { FieldPath, type Firestore } from "firebase-admin/firestore";
 import type { S3Client } from "@aws-sdk/client-s3";
 import { R2_KEYS } from "../r2-keys";
-import { getJson, putJson } from "./r2-json";
+import { deleteJson, getJson, putJson } from "./r2-json";
 import {
   emptyManifest,
   scopeKey,
@@ -204,6 +204,10 @@ export async function runPublish(
   // Per-gender patch lists for the search index (§5.1) — replaces just the
   // entries for the scopes touched this run, never a full rebuild.
   const searchPatch = new Map<Gender, { removeDeptYear: Set<string>; add: SearchEntry[] }>();
+  // Cohorts the self-heal below finds have gone to zero students. Their search
+  // entries always go; their shard files go only when no project is left
+  // behind either — see there.
+  const emptied: { scope: CohortScope; dropShards: boolean }[] = [];
 
   for (const scope of dirtyScopes) {
     const dept = departments.find((d) => d.id === scope.department);
@@ -292,11 +296,62 @@ export async function runPublish(
         const n = agg.data().count;
         if (n === 0) {
           delete manifest.cohorts[gender][classYear][department];
+          // Whether the SHARDS may go is a stricter question than whether the
+          // manifest entry may — `n` counts students, and a cohort can hold
+          // projects with no student cards behind them. Deleting
+          // projects/{…}.json on a student count alone would destroy the only
+          // published copy of those.
+          const projectCount = (
+            await db
+              .collection(COLLECTIONS.projects)
+              .where("gender", "==", gender)
+              .where("classYear", "==", classYear)
+              .where("department", "==", department)
+              .count()
+              .get()
+          ).data().count;
+          emptied.push({
+            scope: { gender: gender as Gender, classYear, department },
+            dropShards: projectCount === 0,
+          });
         } else {
           manifest.cohorts[gender][classYear][department].n = n;
         }
       }
     }
+  }
+
+  // A cohort that just lost its last student has to be un-published, not
+  // merely un-listed.
+  //
+  // Dropping the manifest entry above is only half of it, and the missing half
+  // was visible on the live site: discoverAllScopes() derives its work list
+  // from the students and projects that EXIST, so an empty cohort is never a
+  // dirty scope, never processed, and therefore never contributes to
+  // `removeDeptYear` below — leaving its people in search/{gender}.json
+  // through every subsequent publish, `--scope=all` included. They stayed
+  // searchable on the public site indefinitely. (Found with an entry that had
+  // been sitting in the live search index for thirteen days.) Their
+  // index/ and projects/ shards were stranded in the bucket for the same
+  // reason.
+  //
+  // Both are handled here rather than in the loop above because this is the
+  // only place that knows a cohort is empty: the count() is the authority, and
+  // it is exactly the condition that removes the manifest entry.
+  for (const { scope, dropShards } of emptied) {
+    if (dropShards) {
+      await Promise.all([
+        deleteJson(r2, bucket, R2_KEYS.index(scope.gender, scope.classYear, scope.department)),
+        deleteJson(r2, bucket, R2_KEYS.projects(scope.gender, scope.classYear, scope.department)),
+      ]);
+    }
+    const patch = searchPatch.get(scope.gender) ?? { removeDeptYear: new Set<string>(), add: [] };
+    // No `add` — that is the point. The entries for this dept|year are dropped
+    // and nothing replaces them. Unconditional, unlike the shards above: the
+    // search index only ever holds students, so zero students means nothing of
+    // this cohort belongs in it either way.
+    patch.removeDeptYear.add(`${scope.department}|${scope.classYear}`);
+    searchPatch.set(scope.gender, patch);
   }
 
   // Patch (not rebuild) search/{gender}.json for every touched gender.

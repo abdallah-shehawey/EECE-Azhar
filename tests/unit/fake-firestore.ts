@@ -9,7 +9,7 @@
  * need to be tested somewhere that runs in CI without a 130 MB Java download.
  *
  * Deliberately narrow: it implements exactly the surface lib/ and app/api/ use
- * (==, array-contains, limit, batch, transactions, subcollections, the two
+ * (==, array-contains, limit, select, count, batch, transactions, subcollections, the two
  * FieldValue sentinels) and throws on anything else, so a route that starts
  * relying on a new Firestore feature fails loudly here rather than passing
  * against a fake that quietly guessed.
@@ -97,18 +97,29 @@ class FakeQuery {
     protected path: string,
     protected filters: Filter[] = [],
     protected lim = 0,
-    protected orders: Order[] = []
+    protected orders: Order[] = [],
+    /** Set by .select(): the only fields get() will hand back. */
+    protected fields: string[] | null = null
   ) {}
 
   where(field: string, op: string, value: unknown): FakeQuery {
     if (op !== "==" && op !== "array-contains" && op !== "<") {
       throw new Error(`fake-firestore: unsupported operator "${op}" — add it deliberately`);
     }
-    return new FakeQuery(this.store, this.path, [...this.filters, [field, op, value]], this.lim, this.orders);
+    return new FakeQuery(this.store, this.path, [...this.filters, [field, op, value]], this.lim, this.orders, this.fields);
   }
 
   limit(n: number): FakeQuery {
-    return new FakeQuery(this.store, this.path, this.filters, n, this.orders);
+    return new FakeQuery(this.store, this.path, this.filters, n, this.orders, this.fields);
+  }
+
+  /** A projection — `.select("gender", "classYear")` narrows the FIELDS each
+   *  document returns, never which documents come back. discoverAllScopes()
+   *  uses it to sweep both collections cheaply. Implemented as a real
+   *  projection rather than a no-op so a caller that reads a field it did not
+   *  ask for fails here, the way it would against Firestore. */
+  select(...fields: string[]): FakeQuery {
+    return new FakeQuery(this.store, this.path, this.filters, this.lim, this.orders, fields);
   }
 
   /** The aggregation query — `.count().get()`, whose result is read through
@@ -126,7 +137,7 @@ class FakeQuery {
    *  the publish pipeline relies on that (`sortOrder`), so a fixture that
    *  forgets the field should fail loudly here rather than silently reorder. */
   orderBy(field: string, dir: "asc" | "desc" = "asc"): FakeQuery {
-    return new FakeQuery(this.store, this.path, this.filters, this.lim, [...this.orders, [field, dir]]);
+    return new FakeQuery(this.store, this.path, this.filters, this.lim, [...this.orders, [field, dir]], this.fields);
   }
 
   async get(): Promise<{ empty: boolean; size: number; docs: FakeSnapshot[] }> {
@@ -161,6 +172,16 @@ class FakeQuery {
       });
     }
     if (this.lim > 0) rows = rows.slice(0, this.lim);
+    // A .select() projection really does drop the other fields, so a caller
+    // that reads one it did not ask for gets undefined here exactly as it
+    // would from Firestore.
+    if (this.fields) {
+      const keep = this.fields;
+      rows = rows.map(([id, doc]) => [
+        id,
+        Object.fromEntries(keep.filter((f) => f in doc).map((f) => [f, doc[f]])),
+      ]);
+    }
     const docs = rows.map(([id, doc]) => new FakeSnapshot(id, doc, new FakeDocRef(this.store, this.path, id)));
     return { empty: docs.length === 0, size: docs.length, docs };
   }

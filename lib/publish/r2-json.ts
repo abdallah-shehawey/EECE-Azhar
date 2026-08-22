@@ -2,7 +2,7 @@
 // or secret access of its own, so it's safe to import from both the Next.js
 // app (via lib/r2.server.ts's client) and standalone scripts (via
 // scripts/lib/r2.ts's client). See lib/publish/build.ts for why.
-import { GetObjectCommand, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, type S3Client } from "@aws-sdk/client-s3";
 
 async function streamToString(body: unknown): Promise<string> {
   // The Node runtime returns a Readable; the browser/edge runtime returns a
@@ -53,4 +53,21 @@ export async function putJson(
       CacheControl: cacheControl,
     })
   );
+}
+
+/**
+ * Remove a shard the manifest no longer advertises.
+ *
+ * Deleting an object that isn't there is not an error worth propagating —
+ * "make sure this key is gone" is the whole intent, and a publish must not
+ * fail because a shard was already cleaned up by an earlier run.
+ */
+export async function deleteJson(r2: S3Client, bucket: string, key: string): Promise<void> {
+  try {
+    await r2.send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+  } catch (err: unknown) {
+    const code = (err as { name?: string; Code?: string })?.name ?? (err as { Code?: string })?.Code;
+    if (code === "NoSuchKey" || code === "NotFound") return;
+    throw err;
+  }
 }
