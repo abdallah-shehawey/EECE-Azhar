@@ -9,6 +9,7 @@ import "server-only";
 // Kept in one module because create and join must agree on every clause. They
 // are the same permission asked two ways, and the failure mode of letting
 // them drift is a student getting in through whichever one was updated last.
+import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { getSiteSettings } from "@/lib/settings.server";
 import type { AuthedUser } from "@/lib/auth/require-admin.server";
@@ -67,7 +68,25 @@ export async function requireSelfServeStudent(user: AuthedUser): Promise<SelfSer
  */
 export async function assertNoExistingProject(actor: SelfServeActor): Promise<void> {
   const already = "You're already on a graduation project. Ask a teammate or the admin to remove you from it first.";
-  if (actor.student.graduationProject?.id) throw new SelfServeError(409, already);
+  const pointer = actor.student.graduationProject?.id;
+  if (pointer) {
+    // Trust the pointer only as far as the document it names. A card can
+    // outlive its project — /api/admin/projects/delete did not used to clear
+    // this field — and a stale pointer here is indistinguishable from a real
+    // membership to everything downstream, so it locked the student out of
+    // creating OR joining anything, permanently, with a message telling them
+    // to ask a teammate they no longer have. Clearing it costs one read on a
+    // path that already does several, and it is the only place that sees the
+    // contradiction: sync-membership never looks, because no project lists
+    // them.
+    const still = await adminDb.collection("projects").doc(pointer).get();
+    if (still.exists) throw new SelfServeError(409, already);
+    await adminDb.collection("students").doc(actor.studentId).update({
+      graduationProject: FieldValue.delete(),
+      updatedAt: Date.now(),
+    });
+    delete actor.student.graduationProject;
+  }
   const snap = await adminDb
     .collection("projects")
     .where("memberStudentIds", "array-contains", actor.studentId)

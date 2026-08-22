@@ -5,6 +5,7 @@ import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
 import { rateLimit } from "@/lib/rate-limit.server";
 import { getSiteSettings } from "@/lib/settings.server";
+import { dropReplacedPhoto } from "@/lib/photo-upload/replace.server";
 import { normalizeEmail } from "@/lib/students/identity.server";
 import { UsernameError, ensureUsername, releaseUsernames } from "@/lib/students/username.server";
 import { isPersistableImageKey } from "@/lib/upload-keys";
@@ -224,6 +225,10 @@ export async function POST(request: Request) {
       });
     }
     await batch.commit();
+
+    // Only after the card points at the new object: while it still pointed at
+    // the old one, that key was the picture the site was serving.
+    await dropReplacedPhoto(user.uid, existing.photo, updates.photo);
 
     const scope = {
       gender: existing.gender,

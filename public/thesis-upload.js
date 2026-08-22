@@ -654,7 +654,10 @@
         if (isSlot && !sec.dataset.liveKind) claimSlot(sec, kind);
         const handle = handles[kind] || (handles[kind] = {});
         if (file.size > WARN_BYTES && file.size <= MAX_BYTES) {
-          say(`الملف كبير شوية (${fmtSize(file.size)}) — لو تقدر تضغطه هيبقى أسهل على زمايلك يحمّلوه.`, "warn");
+          // English, like every other string the site shows. This was the one
+          // Arabic sentence in the whole interface, and it only appeared for
+          // files over 30 MB — so it read as a glitch rather than a choice.
+          say(`That's a big file (${fmtSize(file.size)}). It will still upload — compressing it just makes it quicker for your classmates to download.`, "warn");
         }
         if (progress) progress.hidden = false;
         if (drop) drop.classList.add("is-busy");

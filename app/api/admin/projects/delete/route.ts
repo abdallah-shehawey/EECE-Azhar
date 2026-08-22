@@ -4,6 +4,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { markDirty } from "@/lib/publish-queue.server";
 import { publishScopeInline } from "@/lib/publish/inline.server";
 import { appendProjectAudit, resolveActor } from "@/lib/projects/audit.server";
+import { syncTeamDenormalization } from "@/lib/projects/team-sync.server";
 import { moveToTrash } from "@/lib/trash.server";
 import { guardDelete } from "@/lib/delete-guard.server";
 import { notifyAdmin } from "@/lib/notify.server";
@@ -72,6 +73,30 @@ export async function POST(request: Request) {
   });
 
   await ref.delete();
+
+  // Take the project off every member's card. Student.graduationProject is a
+  // denormalized copy, and leaving it pointing at a document that no longer
+  // exists is not cosmetic: assertNoExistingProject (lib/projects/
+  // self-serve.server.ts) reads that field FIRST, before it looks at the
+  // projects collection, so every former member was then refused both
+  // /api/projects/create and /api/projects/[id]/join with "you're already on a
+  // graduation project — ask a teammate or the admin to remove you from it",
+  // advice nobody could act on: there was no teammate and no project left. The
+  // profile's GP tab stopped offering "Add my graduation project" too, so there
+  // was no way back through the UI either.
+  //
+  // syncTeamDenormalization already clears the field for anyone who leaves a
+  // team, so an empty next team is exactly this case — and it skips cards that
+  // no longer exist, so a member the admin deleted first can't fail the delete.
+  // The mirror direction has always done this (/api/admin/students/delete takes
+  // the person off every team); this side simply never did.
+  await syncTeamDenormalization({
+    projectId,
+    name: project.name ?? "",
+    category: project.category ?? "",
+    previousTeam: project.team ?? [],
+    nextTeam: [],
+  });
 
   const scope = {
     gender: project.gender,

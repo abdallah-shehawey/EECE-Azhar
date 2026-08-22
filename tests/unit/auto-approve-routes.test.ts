@@ -580,12 +580,48 @@ describe("joining an existing graduation project", () => {
   it("refuses a student already on a different project", async () => {
     await setAutoApprove(true);
     await seedProject();
+    // The other project has to actually exist. The pointer alone is no longer
+    // proof of membership: a card can outlive its project (that is what
+    // /api/admin/projects/delete used to leave behind), and assertNoExistingProject
+    // now confirms the document before it refuses anyone — see
+    // tests/unit/project-delete-clears-cards.test.ts.
+    db.seed("projects", "other", {
+      name: "Other",
+      slug: "other",
+      category: "X",
+      gender: "male",
+      department: "ece",
+      classYear: "2026",
+      tracks: [],
+      description: "",
+      sortOrder: 1,
+      team: [{ studentId: "bob-card", name: "Bob", leader: true, uid: "bob" }],
+      memberUids: { bob: true },
+      memberStudentIds: ["bob-card"],
+      createdAt: 1,
+      updatedAt: 1,
+    });
     seedStudent("bob-card", { ownerUid: "bob", name: "Bob", graduationProject: { id: "other", name: "Other", category: "X" } });
     as("bob", "bob@example.com");
 
     const res = await json(await joinProject(req(), { params: Promise.resolve({ id: "proj-1" }) }));
     expect(res.status).toBe(409);
     expect(db.peek("projects", "proj-1")!.team).toHaveLength(1);
+  });
+
+  it("lets in a student whose old project was deleted out from under them", async () => {
+    await setAutoApprove(true);
+    await seedProject();
+    // Same shape as above, minus the project — the state an admin delete left
+    // on every team member's card. It used to be indistinguishable from real
+    // membership, so it refused them here AND at /api/projects/create, forever.
+    seedStudent("bob-card", { ownerUid: "bob", name: "Bob", graduationProject: { id: "gone", name: "Gone", category: "X" } });
+    as("bob", "bob@example.com");
+
+    const res = await json(await joinProject(req(), { params: Promise.resolve({ id: "proj-1" }) }));
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(db.peek("projects", "proj-1")!.team).toHaveLength(2);
+    expect(db.peek("students", "bob-card")!.graduationProject.id).toBe("proj-1");
   });
 
   it("refuses an account with no card, and a project that isn't there", async () => {

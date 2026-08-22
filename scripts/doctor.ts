@@ -196,6 +196,26 @@ async function main() {
     }
   }
 
+  // ── 7b. a card pointing at a project that is gone ──────────────────────
+  //
+  // Silent and total: assertNoExistingProject reads graduationProject.id before
+  // it queries anything, so a card left pointing at a deleted project refuses
+  // its owner BOTH "create a project" and "join a project" — and the profile's
+  // GP tab stops offering either. The routes now clear it (the delete route on
+  // the way out, the self-serve guard on the way in), but a card stranded
+  // before that shipped only heals when its owner next tries, so it is worth
+  // naming here rather than waiting for the complaint.
+  const projectIds = new Set(projects.map((p) => p.id));
+  for (const s of students) {
+    const pointer = s.graduationProject?.id;
+    if (!pointer || projectIds.has(pointer)) continue;
+    findings.push({
+      severity: "BROKEN",
+      what: `${s.name}'s card points at graduation project ${pointer}, which no longer exists — they cannot create or join another one`,
+      fix: "It clears itself the next time they try to add a project. To fix it now, delete the graduationProject field on their card.",
+    });
+  }
+
   // ── 8. cards with no email — can never be claimed ───────────────────────
   const noEmail = students.filter((s) => !norm(s.email) && !s.ownerUid);
   for (const s of noEmail) {
